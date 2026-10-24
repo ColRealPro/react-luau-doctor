@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `react-luau-doctor skill install` adds a skill to `.agents/skills` that tells coding agents how to run Doctor before committing React-Luau code and to tell you when an update is available
+
 ## 0.22.1
 
 ### New rules

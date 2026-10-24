@@ -87,6 +87,14 @@ Use `--base` to choose the Git baseline. Add `--include-untracked` to include ne
 
 `--staged` checks the staged file contents. Other files in the working tree still provide project context
 
+## Agent skill
+
+```bash
+react-luau-doctor skill install
+```
+
+Installs a short skill into `.agents/skills/react-luau-doctor` that tells coding agents how to run Doctor before committing React-Luau code. Run it again after updating to refresh the skill
+
 ## Output and exit codes
 
 ```bash

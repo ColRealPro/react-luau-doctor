@@ -47,6 +47,7 @@ import { enableTimings, takeTimings } from "./timings";
 
 import { rules } from "./rules";
 import { scanPath } from "./scanner";
+import { runSkillCommand } from "./skill";
 import { aggregateReports, scanProjectWithScope } from "./scope";
 
 import type {
@@ -115,6 +116,7 @@ Usage:
   react-luau-doctor why <file:line>
   react-luau-doctor update [--check]
   react-luau-doctor rules <command>
+  react-luau-doctor skill install
 
 Scan options:
   --verbose                              Show every finding and per-file details
@@ -168,6 +170,9 @@ Rules commands:
   rules enable <rule> [--severity <level>]
   rules disable <rule>
   rules category <category> <severity>
+
+Skill commands:
+  skill install [--cwd <cwd>]            Install the agent skill into .agents/skills
 
 Config:
   react-luau-doctor.config.json
@@ -1366,6 +1371,13 @@ async function main(): Promise<void> {
 
     if (argv[0] === "rules") {
       runRulesCommand(argv.slice(1));
+
+      return;
+    }
+
+    if (argv[0] === "skill") {
+      const { cwd, remaining } = parseCommandCwd(argv.slice(1));
+      runSkillCommand(remaining, cwd);
 
       return;
     }

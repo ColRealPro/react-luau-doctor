@@ -160,6 +160,20 @@ test("rules list JSON and rules configuration commands operate on project config
   }]);
 });
 
+test("skill install writes and refreshes the agent skill", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "react-luau-doctor-skill-"));
+  onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+  const filename = path.join(root, ".agents/skills/react-luau-doctor/SKILL.md");
+
+  expect(run(["skill", "install", "--cwd", root]).stdout).toContain("Installed skill");
+  const content = fs.readFileSync(filename, "utf8");
+  expect(content).toContain("name: react-luau-doctor");
+
+  fs.writeFileSync(filename, "stale");
+  expect(run(["skill", "install", "--cwd", root]).stdout).toContain("Updated skill");
+  expect(fs.readFileSync(filename, "utf8")).toBe(content);
+});
+
 test("max-duration can return an explicit partial report", () => {
   const result = run([fixtures, "--json", "--max-duration", "0.000001", "--blocking", "none"]);
   expect(result.status, result.stderr).toBe(0);
