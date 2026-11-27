@@ -1,7 +1,7 @@
 import type { SyntaxNode } from "../syntax";
 import type { RuleContext } from "../types";
 import { resolveLocalFunction } from "../ast/local-values";
-import { variableListTargets } from "../ast/walk";
+import { nodeKey, sameNode, variableListTargets } from "../ast/walk";
 import { assignmentLeft, declarationNames } from "./helpers";
 
 export type CollectionKeyKind = "array" | "dictionary" | "unknown";
@@ -199,6 +199,16 @@ export function collectionKeyKindResolver(context: RuleContext): (expression: Sy
     if (seen.has(expression.id)) return "unknown";
     seen.add(expression.id);
 
+    if (expression.type === "parenthesized_expression" && expression.namedChildren[0]) {
+      return resolve(expression.namedChildren[0], site, seen);
+    }
+
+    if (expression.type === "cast_expression" || expression.type === "type_cast_expression") {
+      const [value, type] = expression.namedChildren;
+      const kind = type ? typeKind(type.text, [], site) : "unknown";
+      return kind === "unknown" && value ? resolve(value, site, seen) : kind;
+    }
+
     if (expression.type === "function_call" && context.resolveCallPath(context.getCallPath(expression) ?? "") === "React.useMemo") {
       return memoResult(expression, seen);
     }
@@ -252,6 +262,10 @@ export function collectionKeyKindResolver(context: RuleContext): (expression: Sy
           child.namedChildren[0]?.text === name
         );
         if (parameter) {
+          // Props are always keyed by name, whatever their annotation says
+          const isProps = fields.length === 0 && sameNode(parameter, current.childForFieldName("parameters")?.namedChildren[0]) &&
+            context.model.functionByNode.get(nodeKey(current))?.isComponent;
+          if (isProps) return "dictionary";
           const annotation = parameter.text.match(/^[A-Za-z_][A-Za-z0-9_]*\s*:\s*([\s\S]+)$/)?.[1];
           return annotation ? typeKind(annotation, fields, current) : "unknown";
         }

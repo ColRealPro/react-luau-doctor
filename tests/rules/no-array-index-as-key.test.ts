@@ -3,6 +3,92 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-array-index-as-key", {
   valid: [
     {
+      name: "cast to a string-keyed table proves dictionary keys",
+      code: dedent`
+        local function Component(props)
+          local items = props.items :: { [string]: Item }
+          local children = {}
+          for key, item in items do
+            children[key] = React.createElement(Row, {})
+          end
+          return React.createElement("Frame", nil, children)
+        end
+      `,
+    },
+    {
+      name: "cast in the loop header proves dictionary keys",
+      code: dedent`
+        local function Component(props)
+          local children = {}
+          for key, item in props.items :: { [string]: Item } do
+            children[key] = React.createElement(Row, {})
+          end
+          return React.createElement("Frame", nil, children)
+        end
+      `,
+    },
+    {
+      name: "string annotation on the loop key proves dictionary keys",
+      code: dedent`
+        local function Component(props)
+          local children = {}
+          for key: string, item in props.items do
+            children[key] = React.createElement(Row, {})
+          end
+          return React.createElement("Frame", nil, children)
+        end
+      `,
+    },
+    {
+      name: "string-keyed target table proves dictionary keys",
+      code: dedent`
+        local function Component(props)
+          local children: { [string]: React.ReactNode } = {}
+          for key, item in props.items do
+            children[key] = React.createElement(Row, {})
+          end
+          return React.createElement("Frame", nil, children)
+        end
+      `,
+    },
+    {
+      name: "looping over props yields prop names",
+      code: dedent`
+        local function Component(props)
+          local children = {}
+          for key, value in props do
+            children[key] = React.createElement(Row, {})
+          end
+          return React.createElement("Frame", nil, children)
+        end
+      `,
+    },
+    {
+      name: "constant module array never moves its items",
+      code: dedent`
+        local ITEMS = { "a", "b" }
+        local function Component()
+          local children = {}
+          for index, item in ITEMS do
+            children[index] = React.createElement(Row, { Text = item })
+          end
+          return React.createElement("Frame", nil, children)
+        end
+      `,
+    },
+    {
+      name: "elements inside a data row are not children at that index",
+      code: dedent`
+        local function Component(props)
+          local rows = {}
+          for index, item in props.items do
+            rows[index] = { label = React.createElement(Row, {}) }
+          end
+          return React.createElement(Table, { rows = rows })
+        end
+      `,
+    },
+    {
       name: "ordinary table copy loop does not create React keys",
       code: dedent`
         local function DeepCopy(input)
@@ -145,6 +231,36 @@ ruleTester("react-luau/no-array-index-as-key", {
     },
   ],
   invalid: [
+    {
+      name: "module array that gets sorted can move its items",
+      code: dedent`
+        local ITEMS = { "b", "a" }
+        local function Component()
+          table.sort(ITEMS)
+          local children = {}
+          for index, item in ipairs(ITEMS) do
+            children[index] = React.createElement(Row, { Text = item })
+          end
+          return React.createElement("Frame", nil, children)
+        end
+      `,
+      errors: [{ line: 6, column: 14 }],
+    },
+    {
+      name: "module array handed to other code can change",
+      code: dedent`
+        local ITEMS = { "b", "a" }
+        register(ITEMS)
+        local function Component()
+          local children = {}
+          for index, item in ipairs(ITEMS) do
+            children[index] = React.createElement(Row, { Text = item })
+          end
+          return React.createElement("Frame", nil, children)
+        end
+      `,
+      errors: [{ line: 6, column: 14 }],
+    },
     {
       name: "positional loop index is a child key",
       code: dedent`

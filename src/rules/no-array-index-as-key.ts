@@ -1,5 +1,7 @@
 import type { SyntaxNode } from "../syntax";
 import type { RuleContext, RuleDefinition } from "../types";
+import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
+import { sameNode, variableListTargets } from "../ast/walk";
 import { assignmentLeft, fieldName, fieldValue } from "./helpers";
 import { collectionKeyKindResolver, isUnshadowedBuiltin, type CollectionKeyKind } from "./collection-key-kind";
 
@@ -19,6 +21,71 @@ function followsCollection(context: RuleContext, loop: SyntaxNode, clause: Synta
   );
 }
 
+const READ_ONLY_COLLECTION_CALLS = new Set(["pairs", "ipairs", "next", "unpack", "table.find", "table.concat", "table.clone", "table.unpack"]);
+
+function onlyReadsCollection(context: RuleContext, occurrence: SyntaxNode): boolean {
+  const parent = occurrence.parent;
+  if (!parent) return false;
+
+  switch (parent.type) {
+    case "variable_list":
+      return parent.parent?.parent?.type === "variable_declaration";
+    case "dot_index_expression":
+      if (!sameNode(parent.namedChildren[0], occurrence)) return true;
+      return parent.parent?.type !== "variable_list";
+    case "bracket_index_expression":
+      return parent.parent?.type !== "variable_list";
+    case "unary_expression":
+      return true;
+    case "field":
+      return sameNode(parent.childForFieldName("name"), occurrence);
+    case "expression_list":
+      return parent.parent?.type === "for_generic_clause";
+    case "arguments": {
+      const call = parent.parent;
+      return Boolean(call && READ_ONLY_COLLECTION_CALLS.has(context.getCallPath(call) ?? ""));
+    }
+    default:
+      return false;
+  }
+}
+
+function holdsOnlyLiterals(table: SyntaxNode): boolean {
+  return table.namedChildren.every((field) => {
+    const value = field.type === "field" ? fieldValue(field) : null;
+    if (!value) return false;
+    if (value.type === "table_constructor") return holdsOnlyLiterals(value);
+    return ["string", "number", "true", "false"].includes(value.type);
+  });
+}
+
+// Render values can leave gaps or change which item sits in a slot, so only constants count
+function isConstantTable(context: RuleContext, expression: SyntaxNode): boolean {
+  let node = unwrapExpression(expression);
+
+  if (node.type === "function_call" && context.getCallPath(node) === "table.freeze") {
+    const frozen = context.callArguments(node)[0];
+    if (!frozen) return false;
+    node = unwrapExpression(frozen);
+  }
+
+  return node.type === "table_constructor" && (!context.nearestFunction(node) || holdsOnlyLiterals(node));
+}
+
+// Nothing can move an item in a constant table that is only ever read, so its positions are stable
+function isFixedCollection(context: RuleContext, expression: SyntaxNode): boolean {
+  const node = unwrapExpression(expression);
+  if (isConstantTable(context, node)) return true;
+  if (node.type !== "identifier") return false;
+
+  const binding = resolveLocalValue(context, node);
+  if (!binding || !isConstantTable(context, binding.value)) return false;
+
+  return [...context.walk()].every((candidate) =>
+    candidate.type !== "identifier" || candidate.text !== node.text || onlyReadsCollection(context, candidate)
+  );
+}
+
 function loopIdentity(
   context: RuleContext,
   loop: SyntaxNode,
@@ -27,19 +94,30 @@ function loopIdentity(
   const numeric = loop.namedChildren.find((child) => child.type === "for_numeric_clause");
   if (numeric) {
     const index = numeric.namedChildren[0]?.text;
-    return index && followsCollection(context, loop, numeric, index) ? { index, kind: "array" } : null;
+    if (!index || !followsCollection(context, loop, numeric, index)) return null;
+    const length = numeric.namedChildren.slice(1).flatMap((bound) => [...context.walk(bound)])
+      .find((node) => node.type === "unary_expression" && node.text.trimStart().startsWith("#"));
+    const measured = length?.namedChildren[0];
+    return measured && isFixedCollection(context, measured) ? null : { index, kind: "array" };
   }
   const clause = loop.namedChildren.find((child) => child.type === "for_generic_clause");
-  const variables = clause?.namedChildren.find((child) => child.type === "variable_list")?.namedChildren;
-  if (!variables || variables.length < 2) return null;
+  const variableList = clause?.namedChildren.find((child) => child.type === "variable_list");
+  const variables = variableListTargets(variableList);
+  if (variables.length < 2) return null;
+  const annotation = variableList?.namedChildren[1];
+  if (annotation && !sameNode(annotation, variables[1]) && annotation.text.trim() === "string") return null;
   let collection = clause?.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0];
   if (!collection) return null;
   if (collection.type === "function_call") {
     const path = context.getCallPath(collection);
-    if (path === "ipairs" && isUnshadowedBuiltin(collection, "ipairs")) return { index: variables[0].text, kind: "array" };
+    if (path === "ipairs" && isUnshadowedBuiltin(collection, "ipairs")) {
+      const source = context.callArguments(collection)[0];
+      return source && isFixedCollection(context, source) ? null : { index: variables[0].text, kind: "array" };
+    }
     if (path === "pairs" && isUnshadowedBuiltin(collection, "pairs")) collection = context.callArguments(collection)[0];
   }
-  return collection ? { index: variables[0].text, kind: kindFor(collection, loop) } : null;
+  if (!collection || isFixedCollection(context, collection)) return null;
+  return { index: variables[0].text, kind: kindFor(collection, loop) };
 }
 
 function assignmentAncestor(call: SyntaxNode, loop: SyntaxNode): SyntaxNode | null {
@@ -50,6 +128,14 @@ function assignmentAncestor(call: SyntaxNode, loop: SyntaxNode): SyntaxNode | nu
     current = current.parent;
   }
   return null;
+}
+
+// An element inside a table constructor is a field of that row, not the child stored at this index
+function assignsElementDirectly(call: SyntaxNode, assignment: SyntaxNode): boolean {
+  for (let current = call.parent; current && current.id !== assignment.id; current = current.parent) {
+    if (current.type === "table_constructor") return false;
+  }
+  return true;
 }
 
 function createElementCallsInLoop(context: RuleContext, loop: SyntaxNode): SyntaxNode[] {
@@ -93,7 +179,13 @@ export const noArrayIndexAsKey: RuleDefinition = {
         }
 
         const assignment = assignmentAncestor(call, node);
-        if (assignment && indexedTarget.test(assignmentLeft(assignment.text))) {
+        const targetTable = assignment?.namedChildren.find((child) => child.type === "variable_list")?.namedChildren[0]?.namedChildren[0];
+        if (
+          assignment &&
+          indexedTarget.test(assignmentLeft(assignment.text)) &&
+          assignsElementDirectly(call, assignment) &&
+          !(targetTable && kindFor(targetTable, assignment) === "dictionary")
+        ) {
           const indexNode = [...context.walk(assignment)].find((candidate) =>
             candidate.type === "identifier" && candidate.text === index && candidate.startIndex < call.startIndex
           );
