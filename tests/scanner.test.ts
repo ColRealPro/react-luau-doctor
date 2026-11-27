@@ -604,3 +604,34 @@ test("diagnostics have deterministic file and source order", async () => {
   ]);
   expect(first.diagnostics.map(d => d.id)).toEqual(second.diagnostics.map(d => d.id));
 });
+
+const COUNTER_MODULE = dedent`
+  local count = 0
+  local function counter()
+    count += 1
+    return count
+  end
+  return counter
+`;
+
+const COUNTER_VIEW = dedent`
+  local React = require("@pkg/React")
+  local counter = require("@root/Common/counter")
+  local function View()
+    return React.createElement("Frame", { LayoutOrder = counter() })
+  end
+  return View
+`;
+
+test("copies of the project in hidden folders are not scanned and do not hide cross-file findings", async () => {
+  const project = {
+    ".luaurc": JSON.stringify({ aliases: { root: "./src" } }),
+    "src/Common/counter.luau": COUNTER_MODULE,
+    "src/View.luau": COUNTER_VIEW,
+  };
+  const report = await lint({
+    ...project,
+    ...Object.fromEntries(Object.entries(project).map(([file, code]) => [`.worktrees/copy/${file}`, code])),
+  });
+  expect(report.diagnostics.map(d => [d.file, d.rule])).toEqual([["src/View.luau", "react-luau/no-side-effects-in-render"]]);
+});

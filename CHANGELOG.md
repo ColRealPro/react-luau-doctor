@@ -11,6 +11,10 @@
 - `react-luau-doctor skill install` adds a skill to `.agents/skills` that tells coding agents how to run Doctor before committing React-Luau code and to tell you when an update is available
 - `why` and editor hovers label fixes written for your code that may not keep every behavior as "Suggested change, check before applying"
 
+### Changed
+
+- Directory scans skip hidden folders such as `.worktrees`
+
 ## 0.22.1
 
 ### New rules

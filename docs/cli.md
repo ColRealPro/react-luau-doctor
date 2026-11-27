@@ -12,7 +12,7 @@ react-luau-doctor src/interface/Label.luau
 
 The default output summarizes findings. `--verbose` shows each finding with its location and guidance
 
-Directory scans look for React-Luau code and skip dependency folders such as `Packages` and `node_modules`. Passing a file checks it even if your include/ignore filters would exclude it
+Directory scans look for React-Luau code and skip dependency folders such as `Packages` and `node_modules`, along with hidden folders such as `.worktrees`. Passing a file checks it even if your include/ignore filters would exclude it
 
 ## Configuration
 

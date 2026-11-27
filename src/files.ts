@@ -15,6 +15,11 @@ const DEFAULT_IGNORES = new Set([
   "coverage",
 ]);
 
+// Hidden folders hold tooling and worktrees, whose module copies would shadow the real ones
+function isIgnoredDirectory(name: string): boolean {
+  return DEFAULT_IGNORES.has(name) || (name.startsWith(".") && name !== "." && name !== "..");
+}
+
 function normalize(value: string): string {
   return value.split(path.sep).join("/");
 }
@@ -82,7 +87,7 @@ export function isSelectedLuauPath(relativePath: string, config: DoctorConfig): 
   const segments = normalized.split("/");
   let directory = "";
   for (const segment of segments.slice(0, -1)) {
-    if (DEFAULT_IGNORES.has(segment)) return false;
+    if (isIgnoredDirectory(segment)) return false;
     directory = directory ? `${directory}/${segment}` : segment;
     if (matchesAny(`${directory}/`, config.ignore)) return false;
   }
@@ -107,7 +112,7 @@ export function discoverLuauFiles(root: string, config: DoctorConfig, patternRoo
       const relative = path.relative(patternRoot, absolute);
 
       if (entry.isDirectory()) {
-        if (DEFAULT_IGNORES.has(entry.name) || matchesAny(`${normalize(relative)}/`, config.ignore)) continue;
+        if (isIgnoredDirectory(entry.name) || matchesAny(`${normalize(relative)}/`, config.ignore)) continue;
         visit(absolute);
         continue;
       }
