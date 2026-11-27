@@ -82,7 +82,7 @@ function topLevelImports(context: RuleContext): Map<string, ImportBinding> {
       if (expression?.type !== "function_call") continue;
       const match = expression.text.match(/^\s*require\s*\((.*?)\)\s*$/s);
       if (!match) continue;
-      const summary = resolveModuleReference(normalizeRequireTarget(match[1]), context.project.sourceEffects);
+      const summary = resolveModuleReference(normalizeRequireTarget(match[1], context), context.project.sourceEffects);
       if (summary) result.set(names[index], { declaration: node, summary });
     }
   }

@@ -28,7 +28,7 @@ function refTarget(context: RuleContext, expression: SyntaxNode, seen = new Set<
 
   if (context.getCallPath(value) !== "require") return "unknown";
 
-  const summary = resolveModuleReference(normalizeRequireTarget(argument.text), context.project.componentExports);
+  const summary = resolveModuleReference(normalizeRequireTarget(argument.text, context), context.project.componentExports);
   if (!summary) return "unknown";
 
   return summary.forwardsRef ? "forwards" : "drops";

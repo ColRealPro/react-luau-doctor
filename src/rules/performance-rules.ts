@@ -274,7 +274,7 @@ function memoizedComponentKind(
 
   return (
     resolveModuleReference(
-      normalizeRequireTarget(target.text),
+      normalizeRequireTarget(target.text, context),
       context.project.memoizedModules,
     ) ?? null
   );

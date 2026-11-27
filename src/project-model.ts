@@ -5,9 +5,11 @@ import { sourceWithoutComments } from "./source-comments";
 import {
   buildUniqueFeatureAliases,
   moduleKeys,
+  clearLuauConfigCache,
   normalizeRequireTarget,
   resolveModuleReference,
   type ModuleIdentity,
+  type RequireOrigin,
 } from "./module-resolution";
 
 import { sourceHasHighFrequencyRobloxEvent } from "./roblox-semantics";
@@ -57,7 +59,7 @@ const PURE_MIRROR_EXPRESSION_ROOTS = new Set([
 const CALLBACK_PARAMETER_NAME =
   /^(?:callback|handler|listener|subscriber|observer|effect|fn)$/i;
 
-interface SourceRecord extends ModuleIdentity {
+interface SourceRecord extends ModuleIdentity, RequireOrigin {
   source: string;
   // `source` with strings and comments blanked, keeping every offset
   code: string;
@@ -637,7 +639,7 @@ function collectConditionalHookModeCallSites(
       /\blocal\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*require\s*\((.*?)\)/gs,
     )) {
       const summary = resolveModuleReference(
-        normalizeRequireTarget(match[2]),
+        normalizeRequireTarget(match[2], record),
         aliases,
       );
 
@@ -933,6 +935,7 @@ function findBindingCandidateHook(
 
 function findDerivedBindingCandidateHook(
   source: string,
+  origin: RequireOrigin,
   bindingCandidateHooks: Map<string, BindingCandidateHookSummary>,
 ): BindingCandidateHookSummary | null {
   const exported = exportedHookName(source);
@@ -963,7 +966,7 @@ function findDerivedBindingCandidateHook(
     const localName = match[1];
 
     const summary = resolveModuleReference(
-      normalizeRequireTarget(match[2]),
+      normalizeRequireTarget(match[2], origin),
       bindingCandidateHooks,
     );
 
@@ -1026,6 +1029,7 @@ function findSnapshotHook(source: string): string | null {
 
 function findForwardedSnapshotHook(
   source: string,
+  origin: RequireOrigin,
   snapshotHooks: Map<string, string>,
 ): string | null {
   const exported = exportedHookName(source);
@@ -1038,7 +1042,7 @@ function findForwardedSnapshotHook(
   for (const match of source.matchAll(requirePattern)) {
     const localName = match[1];
 
-    if (!resolveModuleReference(normalizeRequireTarget(match[2]), snapshotHooks))
+    if (!resolveModuleReference(normalizeRequireTarget(match[2], origin), snapshotHooks))
       continue;
 
     if (new RegExp(`\\breturn\\s+${localName}\\s*\\(`).test(source)) return exported;
@@ -1624,6 +1628,7 @@ function directReactHookUsage(source: string): boolean {
 
 function calledRequiredModules(
   source: string,
+  origin: RequireOrigin,
 ): Array<{ localName: string; target: string }> {
   const result: Array<{ localName: string; target: string }> = [];
   const requirePattern =
@@ -1640,7 +1645,7 @@ function calledRequiredModules(
     )
       continue;
 
-    result.push({ localName, target: normalizeRequireTarget(match[2]) });
+    result.push({ localName, target: normalizeRequireTarget(match[2], origin) });
   }
 
   return result;
@@ -1665,7 +1670,7 @@ function findReactHookModules(records: SourceRecord[]): Map<string, boolean> {
     for (const record of hookRecords) {
       if (provenReact.has(record.id)) continue;
 
-      const callsReactHookModule = calledRequiredModules(record.source).some(
+      const callsReactHookModule = calledRequiredModules(record.source, record).some(
         ({ target }) => resolveModuleReference(target, aliases) === true,
       );
 
@@ -1872,7 +1877,7 @@ function invalidateExternalFieldWrites(
       if (close === null) continue;
 
       const fields = resolveModuleReference(
-        normalizeRequireTarget(code.slice(open + 1, close)),
+        normalizeRequireTarget(record.source.slice(open + 1, close), record),
         loadTimeFields,
       );
       if (!fields || fields.size === 0) continue;
@@ -1906,6 +1911,8 @@ export function buildProjectModel(
 ): ProjectModel {
   const analyses: ProjectModelModuleAnalysis[] = [];
 
+  clearLuauConfigCache();
+
   for (const candidate of candidates) {
     if (
       candidate.source === undefined &&
@@ -1931,7 +1938,14 @@ export function buildProjectModel(
       candidate.source ?? fs.readFileSync(candidate.absolutePath, "utf8");
     const source = sourceWithoutComments(originalSource);
     const id = relativePath.toLowerCase();
-    const record: SourceRecord = { id, source, code: maskLuauNonCode(source), keys: moduleKeys(relativePath) };
+    const record: SourceRecord = {
+      id,
+      source,
+      code: maskLuauNonCode(source),
+      keys: moduleKeys(relativePath),
+      absolutePath: candidate.absolutePath,
+      relativePath,
+    };
     const memoArguments = findMemoCall(source);
 
     const analysis: ProjectModelModuleAnalysis = {
@@ -2063,7 +2077,7 @@ export function buildProjectModel(
     for (const record of records) {
       if (bindingHooksByModule.has(record.id)) continue;
 
-      const derived = findDerivedBindingCandidateHook(record.source, aliases);
+      const derived = findDerivedBindingCandidateHook(record.source, record, aliases);
 
       if (!derived) continue;
 
@@ -2081,7 +2095,7 @@ export function buildProjectModel(
     for (const record of records) {
       if (snapshotHooksByModule.has(record.id)) continue;
 
-      const forwarded = findForwardedSnapshotHook(record.source, aliases);
+      const forwarded = findForwardedSnapshotHook(record.source, record, aliases);
 
       if (!forwarded) continue;
 

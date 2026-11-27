@@ -136,7 +136,7 @@ export async function analyzeReactFile(
   const parsedTree = tree ?? (await parseLuau(input.source));
 
   try {
-    const model = timeWork("React model", () => buildReactModel(parsedTree.rootNode, input.project));
+    const model = timeWork("React model", () => buildReactModel(parsedTree.rootNode, input.project, input));
 
     if (!input.forceScan && !model.isReactFile) {
       return {

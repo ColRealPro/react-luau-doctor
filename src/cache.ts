@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { luauAliasFingerprint } from "./module-resolution";
 import type { CachedSourceEffectModule } from "./project-effects";
 
 import type {
@@ -92,6 +93,7 @@ interface ProjectCachePayload {
   analyzerHash: string;
   root: string;
   fingerprint: string;
+  luauAliases?: string;
   files: Record<string, CachedFileState>;
   projectModel?: SerializedProjectModel;
   effectModules?: Record<string, CachedSourceEffectModule>;
@@ -105,6 +107,7 @@ export interface ProjectCacheSession {
   root: string;
   filename: string | null;
   fingerprint: string;
+  luauAliases: string;
   files: Record<string, CachedFileState>;
   sources: Map<string, string>;
   previous: ProjectCachePayload | null;
@@ -335,7 +338,11 @@ export async function prepareProjectCache(
     enabled && process.env.REACT_LUAU_DOCTOR_DISABLE_CACHE !== "1";
 
   const filename = cacheEnabled ? projectCacheFilename(root, namespace) : null;
-  const previous = filename ? readPayload(filename, root, namespace) : null;
+  const luauAliases = hashText(luauAliasFingerprint(candidates.map((candidate) => candidate.absolutePath)));
+  const stored = filename ? readPayload(filename, root, namespace) : null;
+
+  // Requires resolve through .luaurc, so nothing cached survives an alias change
+  const previous = stored?.luauAliases === luauAliases ? stored : null;
   const files: Record<string, CachedFileState> = {};
   const sources = new Map<string, string>();
   const fingerprintParts: string[] = [];
@@ -435,6 +442,7 @@ export async function prepareProjectCache(
     root,
     filename,
     fingerprint,
+    luauAliases,
     files,
     sources,
     previous,
@@ -808,6 +816,7 @@ export function saveProjectCache(
     analyzerHash: currentAnalyzerHash(session.namespace),
     root: path.resolve(session.root),
     fingerprint: session.fingerprint,
+    luauAliases: session.luauAliases,
     files: session.files,
     projectModel: serializeProjectModel(project),
     effectModules,

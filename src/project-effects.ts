@@ -7,6 +7,7 @@ import {
   moduleKeys,
   normalizeRequireTarget,
   resolveModuleReference,
+  type RequireOrigin,
   type ModuleIdentity,
 } from "./module-resolution";
 import { apiFunctionReference, apiInstanceMethodReference } from "./api-reference";
@@ -78,6 +79,7 @@ export interface ProjectSourceEffectsBuildResult {
 }
 
 export interface EffectWorkerIndexInput extends ModuleIdentity {
+  absolutePath: string;
   relativePath: string;
   source: string;
 }
@@ -183,7 +185,7 @@ function topLevelReturnName(root: SyntaxNode): string | null {
   return null;
 }
 
-function topLevelImports(root: SyntaxNode, moduleAliases: Map<string, string>): Map<string, string> {
+function topLevelImports(root: SyntaxNode, moduleAliases: Map<string, string>, origin: RequireOrigin): Map<string, string> {
   const imports = new Map<string, string>();
   for (const node of root.namedChildren) {
     if (node.type !== "variable_declaration") continue;
@@ -194,7 +196,7 @@ function topLevelImports(root: SyntaxNode, moduleAliases: Map<string, string>): 
       const text = expression.text.trim();
       const match = text.match(/^require\s*\((.*?)\)\s*$/s);
       if (!match) continue;
-      const moduleId = resolveModuleReference(normalizeRequireTarget(match[1]), moduleAliases);
+      const moduleId = resolveModuleReference(normalizeRequireTarget(match[1], origin), moduleAliases);
       if (moduleId) imports.set(names[index], moduleId);
     }
   }
@@ -1238,7 +1240,7 @@ export async function indexEffectModuleForWorker(
   moduleAliases: Map<string, string>,
 ): Promise<{ indexed: IndexedEffectWorkerModule; state: EffectWorkerState; tree: SyntaxTree }> {
   const tree = await parseLuau(input.source);
-  const imports = topLevelImports(tree.rootNode, moduleAliases);
+  const imports = topLevelImports(tree.rootNode, moduleAliases, input);
 
   const record: ParsedRecord = {
     id: input.id,
@@ -1398,6 +1400,7 @@ export async function buildProjectSourceEffects(
         workerInputs.push({
           id: identity.id,
           keys: identity.keys,
+          absolutePath: candidate.absolutePath,
           relativePath: identity.relativePath,
           source: candidate.source ?? fs.readFileSync(candidate.absolutePath, "utf8"),
         });
@@ -1487,7 +1490,7 @@ export async function buildProjectSourceEffects(
           const source = candidate.source ?? fs.readFileSync(candidate.absolutePath, "utf8");
           const tree = await parseLuau(source);
           parseCache?.set(relativePath, { source, tree });
-          const imports = topLevelImports(tree.rootNode, moduleAliases);
+          const imports = topLevelImports(tree.rootNode, moduleAliases, { absolutePath: candidate.absolutePath, relativePath });
           rawRecords.set(identity.id, {
             id: identity.id,
             keys: identity.keys,

@@ -624,6 +624,44 @@ const COUNTER_VIEW = dedent`
   return View
 `;
 
+test(".luaurc aliases resolve the module next to each package when module names collide", async () => {
+  const report = await lint({
+    "a/.luaurc": JSON.stringify({ aliases: { root: "./src" } }),
+    "a/src/Common/counter.luau": COUNTER_MODULE,
+    "a/src/View.luau": COUNTER_VIEW,
+    "b/.luaurc": JSON.stringify({ aliases: { root: "./src" } }),
+    "b/src/Common/counter.luau": COUNTER_MODULE,
+    "b/src/View.luau": COUNTER_VIEW,
+  });
+  expect(report.diagnostics.filter(d => d.rule === "react-luau/no-side-effects-in-render").map(d => d.file).sort()).toEqual([
+    "a/src/View.luau",
+    "b/src/View.luau",
+  ]);
+});
+
+test("relative string and instance requires resolve the exact module when names collide", async () => {
+  const view = (target: string) => dedent`
+    local React = require(script.Parent.React)
+    local counter = require(${target})
+    local function View()
+      return React.createElement("Frame", { LayoutOrder = counter() })
+    end
+    return View
+  `;
+  const report = await lint({
+    "a/counter.luau": COUNTER_MODULE,
+    "a/View.luau": view('"./counter"'),
+    "b/counter.luau": "return function() return 1 end",
+    "b/View.luau": view("script.Parent.counter"),
+    "c/counter.luau": COUNTER_MODULE,
+    "c/View/init.luau": view('"@self/../counter"'),
+  });
+  expect(report.diagnostics.filter(d => d.rule === "react-luau/no-side-effects-in-render").map(d => d.file).sort()).toEqual([
+    "a/View.luau",
+    "c/View/init.luau",
+  ]);
+});
+
 test("copies of the project in hidden folders are not scanned and do not hide cross-file findings", async () => {
   const project = {
     ".luaurc": JSON.stringify({ aliases: { root: "./src" } }),
@@ -657,4 +695,23 @@ test("findings from one root cause keep every call site but count once in the sc
   expect(report.score).toBeGreaterThan(single.score);
   expect(renderTextReport(report, true, false, false)).toContain("5 findings come from 1 root cause, each counted once in the score");
   expect(renderTextReport(report, true, false, false)).toContain("5 call sites reach the same code at src/Common/counter.luau:3");
+});
+
+test("changing a .luaurc alias does not reuse results resolved through the old one", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "doctor-luaurc-"));
+  onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+  const write = (file: string, code: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), code);
+  };
+  write(".luaurc", JSON.stringify({ aliases: { root: "./src" } }));
+  write("src/Common/counter.luau", COUNTER_MODULE);
+  write("other/Common/counter.luau", "return function() return 1 end");
+  write("src/View.luau", COUNTER_VIEW);
+  const options = { cache: true, parallel: false };
+  expect((await scanPath(root, options)).diagnostics.length).toBe(1);
+  write(".luaurc", JSON.stringify({ aliases: { root: "./other" } }));
+  expect((await scanPath(root, options)).diagnostics.length).toBe(0);
+  write(".luaurc", JSON.stringify({ aliases: { root: "./src" } }));
+  expect((await scanPath(root, options)).diagnostics.length).toBe(1);
 });

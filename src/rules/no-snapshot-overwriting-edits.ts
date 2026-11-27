@@ -63,7 +63,7 @@ function snapshotHookName(context: RuleContext, dependency: SyntaxNode): string 
 
   const target = context.callArguments(hook.value)[0];
 
-  return target ? resolveModuleReference(normalizeRequireTarget(target.text), context.project.snapshotHooks) : null;
+  return target ? resolveModuleReference(normalizeRequireTarget(target.text, context), context.project.snapshotHooks) : null;
 }
 
 function callReceivingFunction(context: RuleContext, fn: FunctionInfo): string | null {

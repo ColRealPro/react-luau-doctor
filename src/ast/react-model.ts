@@ -1,4 +1,4 @@
-import { normalizeRequireTarget, resolveModuleReference } from "../module-resolution";
+import { normalizeRequireTarget, resolveModuleReference, type RequireOrigin } from "../module-resolution";
 import type { SyntaxNode } from "../syntax";
 import type { FunctionInfo, ProjectModel, ReactModel, StateBinding } from "../types";
 import { nodeKey, normalizeExpressionText, parameterBindingNames, sameNode, variableListTargets, walk } from "./walk";
@@ -285,6 +285,7 @@ function isEmptyDependencyTable(node: SyntaxNode | undefined): boolean {
 function importedHookKinds(
   declarations: SyntaxNode[],
   project: ProjectModel | undefined,
+  origin: RequireOrigin | undefined,
 ): Map<string, boolean> {
   const result = new Map<string, boolean>();
   if (!project) return result;
@@ -295,7 +296,7 @@ function importedHookKinds(
     );
     if (!match || !/^use[A-Z0-9_]/.test(match[1])) continue;
     const kind = resolveModuleReference(
-      normalizeRequireTarget(match[2]),
+      normalizeRequireTarget(match[2], origin),
       project.reactHookModules,
     );
     if (kind !== null) result.set(match[1], kind);
@@ -303,7 +304,7 @@ function importedHookKinds(
   return result;
 }
 
-export function buildReactModel(root: SyntaxNode, project?: ProjectModel): ReactModel {
+export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin?: RequireOrigin): ReactModel {
   const reactNamespaces = new Set<string>();
   const reactRobloxNamespaces = new Set<string>();
   const aliases = new Map<string, string>();
@@ -320,7 +321,7 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel): React
 
   const allNodes = [...walk(root)];
   const declarations = allNodes.filter((node) => node.type === "variable_declaration");
-  const projectHookKinds = importedHookKinds(declarations, project);
+  const projectHookKinds = importedHookKinds(declarations, project, origin);
   let isReactFile = false;
 
   for (const declaration of declarations) {

@@ -253,7 +253,7 @@ function sourceEffectImports(
 
       const summary = requireMatch
         ? resolveModuleReference(
-            normalizeRequireTarget(requireMatch[1]),
+            normalizeRequireTarget(requireMatch[1], context),
             context.project.sourceEffects,
           )
         : null;

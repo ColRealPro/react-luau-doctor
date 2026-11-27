@@ -188,7 +188,7 @@ function importedBindingSummaries(
     if (!match) continue;
 
     const [, localName, target] = match;
-    const normalizedTarget = normalizeRequireTarget(target);
+    const normalizedTarget = normalizeRequireTarget(target, context);
 
     const hook = resolveModuleReference(
       normalizedTarget,

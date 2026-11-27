@@ -46,7 +46,7 @@ function staticIterationImports(
     if (!match) continue;
 
     const summary = resolveModuleReference(
-      normalizeRequireTarget(match[2]),
+      normalizeRequireTarget(match[2], context),
       context.project.staticIterationTables,
     );
 
@@ -69,7 +69,7 @@ function nonReactHookImports(context: RuleContext): Set<string> {
     if (!match || !/^use[A-Z0-9_]/.test(match[1])) continue;
 
     const kind = resolveModuleReference(
-      normalizeRequireTarget(match[2]),
+      normalizeRequireTarget(match[2], context),
       context.project.reactHookModules,
     );
 
@@ -94,7 +94,7 @@ function conditionalHookModeImports(
     if (!match) continue;
 
     const summary = resolveModuleReference(
-      normalizeRequireTarget(match[2]),
+      normalizeRequireTarget(match[2], context),
       context.project.conditionalHookModes,
     );
 
@@ -561,7 +561,7 @@ function loadTimeFieldImports(context: RuleContext): Map<string, Set<string>> {
     if (!match) continue;
 
     const fields = resolveModuleReference(
-      normalizeRequireTarget(match[2]),
+      normalizeRequireTarget(match[2], context),
       context.project.loadTimeModuleFields,
     );
 
