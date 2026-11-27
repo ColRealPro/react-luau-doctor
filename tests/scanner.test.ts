@@ -675,6 +675,26 @@ test("copies of the project in hidden folders are not scanned and do not hide cr
   expect(report.diagnostics.map(d => [d.file, d.rule])).toEqual([["src/View.luau", "react-luau/no-side-effects-in-render"]]);
 });
 
+test("only the package itself or its port counts as React", async () => {
+  const report = await lint({
+    "Port.luau": dedent`
+      local Core = require(script.Parent.Parent["react-lua"])
+      local function Port(props)
+        Core.useEffect(function() print(props.value) end, {})
+      end
+      return Port
+    `,
+    "Other.luau": dedent`
+      local Spring = require(script.Parent.Parent["react-spring"])
+      local function Other(props)
+        Spring.useEffect(function() print(props.value) end, {})
+      end
+      return Other
+    `,
+  });
+  expect(report.diagnostics.filter(d => d.rule === "react-luau/exhaustive-deps").map(d => d.file)).toEqual(["Port.luau"]);
+});
+
 test("findings from one root cause keep every call site but count once in the score", async () => {
   const views = Object.fromEntries(Array.from({ length: 5 }, (_, index) => [
     `src/View${index}.luau`,

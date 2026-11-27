@@ -1,4 +1,4 @@
-import { normalizeRequireTarget, resolveModuleReference, type RequireOrigin } from "../module-resolution";
+import { normalizeRequireTarget, requireTargetSegments, resolveModuleReference, type RequireOrigin } from "../module-resolution";
 import type { SyntaxNode } from "../syntax";
 import type { FunctionInfo, ProjectModel, ReactModel, StateBinding } from "../types";
 import { nodeKey, normalizeExpressionText, parameterBindingNames, sameNode, variableListTargets, walk } from "./walk";
@@ -58,9 +58,14 @@ function getFunctionName(node: SyntaxNode): string | null {
   return wrappedMatch?.[1] ?? null;
 }
 
+// A port takes the name of what it ports, such as react-lua or ReactLuau
+function packageIdentity(name: string): string {
+  return name.replace(/[-_]/g, "").toLowerCase().replace(/(.)luau?$/, "$1");
+}
+
 function requireTargetContainsModule(target: string, moduleName: string): boolean {
-  return (target.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [])
-    .some((token) => token.toLowerCase() === moduleName.toLowerCase());
+  return requireTargetSegments(target)
+    .some((segment) => packageIdentity(segment) === packageIdentity(moduleName));
 }
 
 // RoactCompat re-exports React's element, ref, context, and binding APIs, and

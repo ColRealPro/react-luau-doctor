@@ -19,6 +19,7 @@
 ### Fixed
 
 - Requires resolve to the exact file through `.luaurc` aliases, `@self`, relative paths and `script.Parent`. Before, two modules with the same name, as in monorepos, turned off the checks that follow code across files
+- React packages with hyphenated names, such as `react-lua`, are recognized as React, and packages that only start with `react-`, such as `react-ripple`, no longer are
 
 ## 0.22.1
 
