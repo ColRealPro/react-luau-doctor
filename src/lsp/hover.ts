@@ -1,6 +1,6 @@
 import type { Diagnostic, Hover, Position } from "vscode-languageserver/node";
 import type { ResolvedPresentation } from "../presentation";
-import { compactFixPreview } from "../fix-preview";
+import { compactFixPreview, fixPreviewTitle } from "../fix-preview";
 
 function contains(diagnostic: Diagnostic, position: Position): boolean {
   const { start, end } = diagnostic.range;
@@ -55,8 +55,7 @@ export function diagnosticHover(
   if (detail.example) {
     const preview = compactFixPreview(detail.example);
 
-    const title =
-      detail.example.kind === "exact" ? "Suggested change" : "Example pattern";
+    const title = fixPreviewTitle(detail.example);
 
     parts.push(
       `**${title}**`,

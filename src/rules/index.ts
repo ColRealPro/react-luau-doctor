@@ -5,6 +5,7 @@ import {
 } from "./binding-rules";
 import { noCallComponentAsFunction } from "./no-call-component-as-function";
 import { noMutatingStateUpdater } from "./no-mutating-state-updater";
+import { noDerivedStateInUpdater } from "./no-derived-state-in-updater";
 import { useMemoMustReturn } from "./usememo-must-return";
 import { fixExampleForRule } from "./examples";
 import { effectNeedsCleanup } from "./effect-needs-cleanup";
@@ -98,6 +99,7 @@ const definitions: RuleDefinition[] = [
   rerenderStateOnlyInHandlers,
   noSetStateInRender,
   noMutatingStateUpdater,
+  noDerivedStateInUpdater,
   noSetterAsEventHandler,
   noInstanceAsEventValue,
   noRefOnFunctionComponent,

@@ -24,7 +24,9 @@ export interface FixPreview {
   before: string;
   after: string;
   note?: string;
-  kind?: "exact" | "pattern";
+  // exact: safe to apply as shown. review: a concrete change to this code that
+  // may not keep every behavior. pattern: shows the shape of the fix
+  kind?: "exact" | "review" | "pattern";
 }
 
 export interface RuleGuidance {

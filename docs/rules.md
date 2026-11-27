@@ -39,6 +39,7 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | `parse-error`                   | error      | Doctor cannot parse the file                                                             |
 | `no-set-state-in-render`        | warning    | A component calls its state setter during render without a condition                     |
 | `no-mutating-state-updater`     | error      | A state updater changes the previous state table in place                                |
+| `no-derived-state-in-updater`   | warning    | A state updater reads a value computed from its own state, which lags until render       |
 | `no-setter-as-event-handler`    | error      | A setter is passed directly as a `React.Change` or `React.Event` handler                 |
 | `no-ref-on-function-component`  | error      | A ref is passed to a function component that does not use `React.forwardRef`             |
 | `no-call-component-as-function` | warning    | Code calls a component directly instead of creating an element                           |

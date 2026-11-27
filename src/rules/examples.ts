@@ -14,6 +14,30 @@ end)`,
     note: "Copy any nested table being changed as well",
   },
 
+  "react-luau/no-derived-state-in-updater": {
+    before: `local count = React.useMemo(function()
+\treturn #items
+end, { items })
+
+local function addItem(item)
+\tsetItems(function(previous)
+\t\tif count >= MAX_ITEMS then
+\t\t\treturn previous
+\t\tend
+\t\treturn appendItem(previous, item)
+\tend)
+end`,
+    after: `local function addItem(item)
+\tsetItems(function(previous)
+\t\tif #previous >= MAX_ITEMS then
+\t\t\treturn previous
+\t\tend
+\t\treturn appendItem(previous, item)
+\tend)
+end`,
+    note: "Fast clicks run several updaters before the next render. They all saw the same count, so the limit could be passed. #previous counts every earlier click",
+  },
+
   "react-luau/no-call-component-as-function": {
     before: `local child = Child({ value = value })`,
     after: `local child = React.createElement(Child, { value = value })`,

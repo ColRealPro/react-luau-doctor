@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+### New rules
+
+- `react-luau/no-derived-state-in-updater` catches state updaters that read a value computed from the same state with `useMemo` or an effect. That value only refreshes after a render, so fast repeated updates all check the same old value and can pass limits like a max item count
+
 ### Added
 
 - `react-luau-doctor skill install` adds a skill to `.agents/skills` that tells coding agents how to run Doctor before committing React-Luau code and to tell you when an update is available
+- `why` and editor hovers label fixes written for your code that may not keep every behavior as "Suggested change, check before applying"
 
 ## 0.22.1
 

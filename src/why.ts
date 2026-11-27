@@ -1,5 +1,9 @@
 import { presentationFor } from "./presentation";
-import { compactFixPreview, previewLineMatches } from "./fix-preview";
+import {
+  compactFixPreview,
+  fixPreviewTitle,
+  previewLineMatches,
+} from "./fix-preview";
 import { rulesById } from "./rules";
 import type { Diagnostic, Severity } from "./types";
 
@@ -823,8 +827,7 @@ export function renderWhyDiagnostic(
   const fixPreview = presentation.example;
 
   if (fixPreview) {
-    const previewTitle =
-      fixPreview.kind === "exact" ? "Suggested change" : "Example pattern";
+    const previewTitle = fixPreviewTitle(fixPreview);
 
     lines.push(
       "",

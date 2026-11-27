@@ -1,5 +1,13 @@
 import type { FixPreview } from "./types";
 
+export function fixPreviewTitle(preview: FixPreview): string {
+  if (preview.kind === "exact") return "Suggested change";
+  if (preview.kind === "review")
+    return "Suggested change, check before applying";
+
+  return "Example pattern";
+}
+
 export function previewLineMatches(
   before: readonly string[],
   after: readonly string[],
