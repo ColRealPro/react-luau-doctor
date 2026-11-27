@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { SyntaxNode, SyntaxTree } from "./syntax";
+import { exportedHookReturn, settleHookReturns } from "./ast/hook-returns";
 import { variableListTargets } from "./ast/walk";
 import {
   buildUniqueFeatureAliases,
@@ -13,7 +14,7 @@ import {
 import { apiFunctionReference, apiInstanceMethodReference } from "./api-reference";
 import { parseLuau } from "./parser";
 import type { AnalysisWorkerPool } from "./parallel";
-import type { ScanFileInput, SourceEffectModuleSummary, SourceEffectStep } from "./types";
+import type { HookReturnSummary, ScanFileInput, SourceEffectModuleSummary, SourceEffectStep } from "./types";
 
 
 export interface ProjectEffectParseCacheEntry {
@@ -67,6 +68,7 @@ export interface CachedSourceEffectModule {
   importedModuleIds: string[];
   functions: CachedSourceEffectFunction[];
   instanceFactories: string[];
+  hookReturn?: HookReturnSummary;
 }
 
 export interface ProjectSourceEffectsBuildResult {
@@ -90,6 +92,7 @@ export interface IndexedEffectWorkerModule {
   importedModuleIds: string[];
   instanceFactories: string[];
   exportedFunctionId?: string;
+  hookReturn?: HookReturnSummary;
 }
 
 export interface AnalyzedEffectWorkerModule {
@@ -1264,6 +1267,7 @@ export async function indexEffectModuleForWorker(
       importedModuleIds: [...new Set(imports.values())].sort(),
       instanceFactories: instanceFactories.sort(),
       exportedFunctionId,
+      hookReturn: exportedHookReturn(tree.rootNode, record.exportName, record.imports),
     },
     state: { relativePath: input.relativePath, source: input.source, record, functions },
     tree,
@@ -1437,6 +1441,7 @@ export async function buildProjectSourceEffects(
           mutatingMemberParameters: new Map<string, Set<number>>(),
           localMutatingParameters: new Map<string, Set<number>>(),
           instanceFactories: new Set(indexed.instanceFactories),
+          hookReturn: indexed.hookReturn,
         });
         if (indexed.exportedFunctionId) exportedFunctions.set(identity.id, indexed.exportedFunctionId);
       } else {
@@ -1452,6 +1457,7 @@ export async function buildProjectSourceEffects(
           mutatingMemberParameters: new Map<string, Set<number>>(),
           localMutatingParameters: new Map<string, Set<number>>(),
           instanceFactories: new Set(cached?.instanceFactories ?? []),
+          hookReturn: cached?.hookReturn,
         });
         const exported = functions.find((fn) => fn.exported && !fn.memberName);
         if (exported) exportedFunctions.set(identity.id, exported.id);
@@ -1530,6 +1536,7 @@ export async function buildProjectSourceEffects(
           mutatingMemberParameters: new Map<string, Set<number>>(),
           localMutatingParameters: new Map<string, Set<number>>(),
           instanceFactories: new Set<string>(),
+          hookReturn: exportedHookReturn(record.tree.rootNode, record.exportName, record.imports),
         };
         for (const fn of functions) {
           if (fn.memberName && returnedFactoryMember(fn, record.exportName)) summary.instanceFactories.add(fn.memberName);
@@ -1547,6 +1554,7 @@ export async function buildProjectSourceEffects(
           mutatingMemberParameters: new Map<string, Set<number>>(),
           localMutatingParameters: new Map<string, Set<number>>(),
           instanceFactories: new Set(cached?.instanceFactories ?? []),
+          hookReturn: cached?.hookReturn,
         });
       }
       const indexedCount = summariesByModuleId.size;
@@ -1619,6 +1627,7 @@ export async function buildProjectSourceEffects(
         importedModuleIds: importedModuleIdsByModule.get(identity.id) ?? [],
         functions: states,
         instanceFactories: [...summary.instanceFactories].sort(),
+        hookReturn: summary.hookReturn,
       };
     }
     assembledCount += 1;
@@ -1626,6 +1635,8 @@ export async function buildProjectSourceEffects(
       onProgress?.({ phase: "assemble-graph", current: assembledCount, total: graphAssemblyTotal });
     }
   }
+
+  settleHookReturns(summariesByModuleId);
 
   // Parameter/receiver mutation is conditional on what each caller passes.
   // Resolve that information across the complete project graph before seeding

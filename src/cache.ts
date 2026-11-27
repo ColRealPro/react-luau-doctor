@@ -9,6 +9,7 @@ import type { CachedSourceEffectModule } from "./project-effects";
 import type {
   ComponentExportSummary,
   Diagnostic,
+  HookReturnSummary,
   ProjectModel,
   ScanFileInput,
   SourceEffectModuleSummary,
@@ -26,6 +27,7 @@ interface CachedFileState {
 }
 
 interface SerializedSourceEffectSummary {
+  hookReturn?: HookReturnSummary;
   effectfulMembers: string[];
   effectTraces?: Array<[string, SourceEffectStep[]]>;
   receiverTraces?: Array<[string, SourceEffectStep[]]>;
@@ -482,6 +484,7 @@ function serializeSourceEffect(
   summary: SourceEffectModuleSummary,
 ): SerializedSourceEffectSummary {
   return {
+    hookReturn: summary.hookReturn,
     effectfulMembers: [...summary.effectfulMembers].sort(),
     effectTraces: [...(summary.effectTraces ?? [])].sort(([left], [right]) => left.localeCompare(right)),
     receiverTraces: [...(summary.receiverTraces ?? [])].sort(([left], [right]) => left.localeCompare(right)),
@@ -514,6 +517,7 @@ function deserializeSourceEffect(
   summary: SerializedSourceEffectSummary,
 ): SourceEffectModuleSummary {
   return {
+    hookReturn: summary.hookReturn,
     effectfulMembers: new Set(summary.effectfulMembers),
     effectTraces: new Map(summary.effectTraces ?? []),
     receiverTraces: new Map(summary.receiverTraces ?? []),

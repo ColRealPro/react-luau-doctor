@@ -1,10 +1,13 @@
 import type { SyntaxNode } from "../syntax";
-import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
-import { nodeKey, normalizeExpressionText, parameterBindingNames, rootIdentifier, sameNode } from "../ast/walk";
+import type { DiagnosticInput, FunctionInfo, HookReturnSummary, HookValue, HookValueIdentity, RuleContext, RuleDefinition } from "../types";
+import { summarizeHookReturn } from "../ast/hook-returns";
+import { normalizeRequireTarget, resolveModuleReference } from "../module-resolution";
+import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode } from "../ast/walk";
 import { mutableDependencyBase } from "../roblox-semantics";
-import { declarationNames, dependencyExpressions, tableStartNode } from "./helpers";
+import { callNameNode, declarationNames, dependencyExpressions, tableStartNode } from "./helpers";
 import { HOOK_ARGUMENTS, resolveDependencyTable } from "./dependency-tables";
-import { resolveLocalValue } from "../ast/local-values";
+import { resolveLocalFunction, resolveLocalValue, unwrapExpression } from "../ast/local-values";
+import { isLocallyBoundOccurrence, isPropertyName, runtimeDescendants } from "../ast/captures";
 
 const GLOBALS = new Set([
   "game", "workspace", "script", "shared", "Enum", "Instance", "task", "coroutine", "debug", "os", "utf8", "buffer", "bit32",
@@ -14,122 +17,9 @@ const GLOBALS = new Set([
   "DateTime", "Random", "Axes", "Faces", "PhysicalProperties", "RaycastParams", "OverlapParams", "DockWidgetPluginGuiInfo",
 ]);
 
-function parameterNames(functionNode: SyntaxNode): Set<string> {
-  return new Set(parameterBindingNames(functionNode.childForFieldName("parameters")));
-}
-
 function* descendants(node: SyntaxNode): Iterable<SyntaxNode> {
   yield node;
   for (const child of node.namedChildren) yield* descendants(child);
-}
-
-const TYPE_ONLY_NODES = new Set([
-  "type_definition",
-  "type_annotation",
-  "type_parameters",
-  "generic_type_list",
-  "generic_type",
-  "function_type",
-  "optional_type",
-  "object_type",
-  "union_type",
-  "intersection_type",
-  "tuple_type",
-  "singleton_type",
-  "variadic_type",
-  "variadic_type_pack",
-]);
-
-function isTypeOnlyChild(parent: SyntaxNode, child: SyntaxNode): boolean {
-  if (TYPE_ONLY_NODES.has(child.type)) return true;
-  if (TYPE_ONLY_NODES.has(parent.type)) return true;
-
-  if (parent.type === "parameter") {
-    return !sameNode(parent.namedChildren.find((candidate) => candidate.type === "identifier"), child);
-  }
-
-  if (parent.type === "cast_expression" || parent.type === "type_cast_expression") {
-    return !sameNode(parent.namedChildren[0], child);
-  }
-
-  if (parent.type === "function_definition" || parent.type === "function_declaration") {
-    const name = parent.childForFieldName("name");
-    const parameters = parent.childForFieldName("parameters");
-    const body = parent.childForFieldName("body");
-    if (sameNode(child, name) || sameNode(child, parameters) || sameNode(child, body)) return false;
-    return true;
-  }
-
-  if (parent.type === "variable_list" && parent.parent?.parent?.type === "variable_declaration") {
-    return true;
-  }
-
-  return false;
-}
-
-function* runtimeDescendants(node: SyntaxNode): Iterable<SyntaxNode> {
-  yield node;
-  for (const child of node.namedChildren) {
-    if (isTypeOnlyChild(node, child)) continue;
-    yield* runtimeDescendants(child);
-  }
-}
-
-function directBlockBindingNames(block: SyntaxNode, beforeIndex: number): Set<string> {
-  const names = new Set<string>();
-  for (const child of block.namedChildren) {
-    if (child.startIndex >= beforeIndex) continue;
-    if (child.type === "variable_declaration") {
-      for (const name of declarationNames(child)) names.add(name);
-    } else if (child.type === "function_declaration") {
-      const name = child.childForFieldName("name")?.text;
-      if (name && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) names.add(name);
-    }
-  }
-  return names;
-}
-
-function loopBindingNames(loop: SyntaxNode): Set<string> {
-  const names = new Set<string>();
-  const header = loop.text.split(/\bdo\b/s, 1)[0] ?? "";
-  const numeric = header.match(/^\s*for\s+([A-Za-z_][A-Za-z0-9_]*)\s*=/s);
-  if (numeric) names.add(numeric[1]);
-  const generic = header.match(/^\s*for\s+(.+?)\s+in\b/s);
-  if (generic) {
-    for (const part of generic[1].split(",")) {
-      const name = part.trim().match(/^([A-Za-z_][A-Za-z0-9_]*)/)?.[1];
-      if (name) names.add(name);
-    }
-  }
-  return names;
-}
-
-function isLocallyBoundOccurrence(identifier: SyntaxNode, callback: SyntaxNode, name: string): boolean {
-  if (parameterNames(callback).has(name)) return true;
-
-  let current = identifier.parent;
-  while (current && !sameNode(current, callback)) {
-    if ((current.type === "function_definition" || current.type === "function_declaration") && parameterNames(current).has(name)) {
-      return true;
-    }
-    if (current.type === "block" && directBlockBindingNames(current, identifier.startIndex).has(name)) return true;
-    if (current.type === "for_statement" && loopBindingNames(current).has(name)) return true;
-    current = current.parent;
-  }
-  return false;
-}
-
-function isPropertyName(node: SyntaxNode): boolean {
-  const parent = node.parent;
-  if (!parent) return false;
-  if (parent.type === "dot_index_expression") return sameNode(parent.childForFieldName("field"), node);
-  if (parent.type === "method_index_expression") return sameNode(parent.childForFieldName("method"), node) || sameNode(parent.namedChildren.at(-1), node);
-  // `fieldName = value` uses fieldName as a table key, not as a captured value.
-  // Without this, a coincidentally named component local can create a fake dep.
-  if (parent.type === "field" && !parent.text.trim().startsWith("[")) {
-    return sameNode(parent.childForFieldName("name"), node);
-  }
-  return false;
 }
 
 function outermostDotPath(node: SyntaxNode): boolean {
@@ -144,6 +34,26 @@ function rootIdentifierNode(node: SyntaxNode, root: string): SyntaxNode | null {
     return candidate;
   }
   return null;
+}
+
+// A chain's value past its first call is that call's result, so the capture is what gets called
+function pathBeforeFirstCall(node: SyntaxNode): SyntaxNode {
+  let result = node;
+  let current: SyntaxNode | undefined = node;
+
+  while (current) {
+    if (current.type === "function_call") {
+      const name = callNameNode(current);
+      result = name.type === "method_index_expression" ? name.namedChildren[0] ?? name : name;
+      current = result;
+    } else if (current.type === "dot_index_expression" || current.type === "bracket_index_expression") {
+      current = current.namedChildren[0];
+    } else {
+      break;
+    }
+  }
+
+  return result;
 }
 
 function normalizeCapturedPath(
@@ -189,7 +99,7 @@ function capturedDependencyPaths(
       const rootNode = rootIdentifierNode(node, root);
       if (!rootNode || isLocallyBoundOccurrence(rootNode, callback, root)) continue;
       if (!isRenderBinding(rootNode)) continue;
-      const capture = normalizeCapturedPath(node.text, stableVariables, externallyMutableRoots);
+      const capture = normalizeCapturedPath(pathBeforeFirstCall(node).text, stableVariables, externallyMutableRoots);
       if (capture) captured.add(capture);
       continue;
     }
@@ -501,103 +411,76 @@ function declarationExpressions(node: SyntaxNode): SyntaxNode[] {
   return expressionList?.namedChildren ?? [];
 }
 
-function directCallsInExpression(node: SyntaxNode): SyntaxNode[] {
-  const calls: SyntaxNode[] = [];
-  const pending = [node];
-  while (pending.length > 0) {
-    const current = pending.pop()!;
-    if (current !== node && (current.type === "function_definition" || current.type === "function_declaration")) continue;
-    if (current.type === "function_call") calls.push(current);
-    pending.push(...current.namedChildren);
-  }
-  return calls;
-}
-
 function isCustomHookCall(call: SyntaxNode, context: RuleContext): boolean {
   const path = context.resolveCallPath(context.getCallPath(call) ?? "");
   const final = path.split(/[.:]/).at(-1) ?? "";
   return !path.startsWith("React.") && /^use[A-Z0-9_]/.test(final);
 }
 
-interface CustomHookDependencyHints {
-  memberHandleRoots: Set<string>;
-  likelyHandleRoots: Set<string>;
-  compositeHandleRoots: Set<string>;
+interface HookResultIdentity {
+  identity: HookValueIdentity;
+  hook: string;
 }
 
-const HANDLE_VALUE_NAME = /(?:ref|binding|tween|spring|motion|animation|controller|handle|connection|signal)$/i;
-const HANDLE_HOOK_NAME = /(?:Tween|Spring|Binding|Motion|Animated|Animation|Sound)$/i;
+function requiredHookReturn(callee: SyntaxNode, context: RuleContext): HookReturnSummary | null {
+  const value = resolveLocalValue(context, callee)?.value;
+  if (value?.type !== "function_call" || context.getCallPath(value) !== "require") return null;
 
-function isCalledAsFunction(owner: FunctionInfo, name: string, context: RuleContext): boolean {
-  if (!owner.body) return false;
-  for (const call of context.walk(owner.body)) {
-    if (call.type !== "function_call") continue;
-    const path = normalizeExpressionText(context.getCallPath(call) ?? "");
-    if (path === name) return true;
-  }
-  return false;
+  const target = context.callArguments(value)[0];
+  if (!target) return null;
+
+  return resolveModuleReference(normalizeRequireTarget(target.text, context), context.project.sourceEffects)?.hookReturn ?? null;
 }
 
-function customHookDependencyHints(owner: FunctionInfo, context: RuleContext): CustomHookDependencyHints {
-  const hints: CustomHookDependencyHints = {
-    memberHandleRoots: new Set<string>(),
-    likelyHandleRoots: new Set<string>(),
-    compositeHandleRoots: new Set<string>(),
-  };
-  if (!owner.body) return hints;
+function hookReturnOfCall(call: SyntaxNode, context: RuleContext): HookReturnSummary | null {
+  const name = callNameNode(call);
+  if (name.type !== "identifier") return null;
+
+  const local = resolveLocalFunction(context, name);
+  if (!local) return requiredHookReturn(name, context);
+
+  return summarizeHookReturn(local, context.model, (callee, position) =>
+    requiredHookReturn(callee, context)?.positions[position] ?? null
+  );
+}
+
+function provenIdentity(value: HookValue | undefined): HookValueIdentity | null {
+  return typeof value === "string" ? value : null;
+}
+
+// Hook results get no benefit of the doubt: only the hook's own source can prove what they are
+function hookResultIdentities(owner: FunctionInfo, context: RuleContext): Map<string, HookResultIdentity> {
+  const identities = new Map<string, HookResultIdentity>();
+  if (!owner.body) return identities;
 
   for (const statement of owner.body.namedChildren) {
     if (statement.type !== "variable_declaration") continue;
+
     const names = declarationNames(statement);
     const expressions = declarationExpressions(statement);
-    if (names.length === 0 || expressions.length === 0) continue;
+    const call = expressions.length === 1 ? expressions[0] : null;
+    if (!call || call.type !== "function_call" || !isCustomHookCall(call, context)) continue;
 
-    for (let index = 0; index < names.length; index += 1) {
-      const name = names[index];
-      const expression = expressions[index] ?? expressions[0];
-      if (!expression) continue;
-      const calls = directCallsInExpression(expression);
-      if (calls.length === 0) continue;
+    const summary = hookReturnOfCall(call, context);
+    if (!summary) continue;
 
-      const directHook = calls.find((call) => isCustomHookCall(call, context));
-      if (directHook && expression.type === "function_call") {
-        const path = context.resolveCallPath(context.getCallPath(directHook) ?? "");
-        const final = path.split(/[.:]/).at(-1) ?? "";
-        const likelyHandle = HANDLE_VALUE_NAME.test(name) || HANDLE_HOOK_NAME.test(final) || isCalledAsFunction(owner, name, context);
-        if (likelyHandle) {
-          hints.memberHandleRoots.add(name);
-          hints.likelyHandleRoots.add(name);
-        }
-        continue;
-      }
+    const hook = callNameNode(call).text;
 
-      if (expression.type === "table_constructor") {
-        const meaningfulCalls = calls.filter((call) => {
-          const path = context.resolveCallPath(context.getCallPath(call) ?? "");
-          return !/^(?:Color3|Vector2|Vector3|UDim|UDim2|CFrame|TweenInfo|NumberSequence|ColorSequence)\./.test(path);
-        });
-        const allHandleHooks = meaningfulCalls.length > 0 && meaningfulCalls.every((call) => {
-          if (!isCustomHookCall(call, context)) return false;
-          const path = context.resolveCallPath(context.getCallPath(call) ?? "");
-          const final = path.split(/[.:]/).at(-1) ?? "";
-          return HANDLE_HOOK_NAME.test(final);
-        });
-        if (allHandleHooks) hints.compositeHandleRoots.add(name);
-      }
+    names.forEach((name, index) => {
+      const identity = provenIdentity(summary.positions[index]);
+      if (identity) identities.set(name, { identity, hook });
+    });
+
+    if (names.length !== 1) continue;
+
+    for (const [field, value] of Object.entries(summary.fields)) {
+      const identity = provenIdentity(value);
+      if (identity) identities.set(`${names[0]}.${field}`, { identity, hook });
     }
   }
 
-  return hints;
+  return identities;
 }
-
-function isAmbiguousCustomHookHandle(dependency: string, hints: CustomHookDependencyHints): boolean {
-  const root = rootIdentifier(dependency);
-  if (!root) return false;
-  if (hints.compositeHandleRoots.has(root)) return true;
-  if (hints.likelyHandleRoots.has(root)) return true;
-  return hints.memberHandleRoots.has(root) && dependency !== root;
-}
-
 
 export const exhaustiveDeps: RuleDefinition = {
   id: "react-luau/exhaustive-deps",
@@ -607,7 +490,7 @@ export const exhaustiveDeps: RuleDefinition = {
   run(context: RuleContext) {
     const diagnostics: DiagnosticInput[] = [];
     const derivedDependenciesByOwner = new Map<number, Map<string, Set<string>>>();
-    const dependencyHintsByOwner = new Map<number, CustomHookDependencyHints>();
+    const hookResultsByOwner = new Map<number, Map<string, HookResultIdentity>>();
     const memoizedProducersByOwner = new Map<number, Map<string, Set<string>>>();
     const transparentAliasesByOwner = new Map<number, Map<string, string>>();
 
@@ -655,10 +538,33 @@ export const exhaustiveDeps: RuleDefinition = {
         derivedDependencies,
         dependencies,
       );
-      const missing = minimalMissingDependencies(captured, dependencies);
+      const dynamicUnpack = hasDynamicUnpackDependencies(deps, context);
+      const reportedAsCalls = new Set<string>();
+
+      if (!dynamicUnpack) {
+        for (const listed of dependencyExpressions(deps)) {
+          const expression = unwrapExpression(listed);
+          const called = pathBeforeFirstCall(expression);
+          if (called === expression) continue;
+
+          const calledPath = normalizeExpressionText(called.text);
+
+          if (expression.type === "function_call" && callNameNode(expression).type !== "method_index_expression") {
+            reportedAsCalls.add(resolveAliasPath(calledPath, transparentAliases));
+          }
+
+          diagnostics.push({
+            node: listed,
+            message: `${path} dependency table calls ${normalizeExpressionText(expression.text)}, so it lists a result Doctor cannot check`,
+            help: `Read the result into a local before the hook and use that local in the callback. If the callback needs ${calledPath} itself, list it without calling it`,
+          });
+        }
+      }
+
+      const missing = minimalMissingDependencies(captured, dependencies).filter((dependency) => !reportedAsCalls.has(dependency));
       if (missing.length === 0) continue;
 
-      if (hasDynamicUnpackDependencies(deps, context)) {
+      if (dynamicUnpack) {
         diagnostics.push({
           node: depsNode,
           severity: "suggestion",
@@ -668,25 +574,33 @@ export const exhaustiveDeps: RuleDefinition = {
         continue;
       }
 
-      let hints = dependencyHintsByOwner.get(ownerKey);
-      if (!hints) {
-        hints = customHookDependencyHints(owner, context);
-        dependencyHintsByOwner.set(ownerKey, hints);
+      let hookResults = hookResultsByOwner.get(ownerKey);
+      if (!hookResults) {
+        hookResults = hookResultIdentities(owner, context);
+        hookResultsByOwner.set(ownerKey, hookResults);
       }
+      const unproven = missing.filter((dependency) => hookResults.get(dependency)?.identity !== "stable");
       let memoizedProducers = memoizedProducersByOwner.get(ownerKey);
       if (!memoizedProducers) {
         memoizedProducers = memoizedProducerDependencies(owner, context);
         memoizedProducersByOwner.set(ownerKey, memoizedProducers);
       }
-      const uncertainHandles = missing.filter((dependency) => isAmbiguousCustomHookHandle(dependency, hints));
-      const transitivelyCoveredMemoized = missing.filter((dependency) =>
-        !isAmbiguousCustomHookHandle(dependency, hints)
-        && isTransitivelyCoveredMemoizedValue(dependency, memoizedProducers, dependencies)
+      const transitivelyCoveredMemoized = unproven.filter((dependency) =>
+        isTransitivelyCoveredMemoizedValue(dependency, memoizedProducers, dependencies)
       );
-      const reactiveMissing = missing.filter((dependency) =>
-        !isAmbiguousCustomHookHandle(dependency, hints)
-        && !isTransitivelyCoveredMemoizedValue(dependency, memoizedProducers, dependencies)
-      );
+      const uncovered = unproven.filter((dependency) => !transitivelyCoveredMemoized.includes(dependency));
+      const reactiveMissing = uncovered.filter((dependency) => hookResults.get(dependency)?.identity !== "fresh");
+
+      for (const dependency of uncovered) {
+        const result = hookResults.get(dependency);
+        if (result?.identity !== "fresh") continue;
+
+        diagnostics.push({
+          node: depsNode,
+          message: `${path} uses ${dependency}, which ${result.hook} rebuilds from render values, so the callback can keep a stale copy`,
+          help: `Wrap it in useCallback or useMemo inside ${result.hook}, then add ${dependency} to the dependency table. Listing it before that makes this hook run on every render`,
+        });
+      }
 
       if (reactiveMissing.length > 0) {
         diagnostics.push({
@@ -705,14 +619,6 @@ export const exhaustiveDeps: RuleDefinition = {
         });
       }
 
-      if (uncertainHandles.length > 0) {
-        diagnostics.push({
-          node: depsNode,
-          severity: "suggestion",
-          message: `${path} captures custom-hook handle ${uncertainHandles.join(", ")} without listing ${uncertainHandles.length === 1 ? "it as a dependency" : "them as dependencies"}.`,
-          help: "The analyzer cannot prove this custom-hook return is stable. Check the hook contract before changing the dependency table.",
-        });
-      }
     }
 
     return diagnostics;

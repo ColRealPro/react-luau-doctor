@@ -112,6 +112,8 @@ export interface ReactModel {
   stableVariables: Set<string>;
   refVariablesByFunction: Map<number, Set<string>>;
   stableVariablesByFunction: Map<number, Set<string>>;
+  /** Hook calls whose result keeps its identity, wherever the result goes */
+  stableHookCalls: Set<number>;
   externalMutableVariablesByFunction: Map<number, Set<string>>;
   instanceVariablesByFunction: Map<number, Set<string>>;
   componentLocals: Map<number, Set<string>>;
@@ -162,6 +164,18 @@ export interface SourceEffectStep {
   code?: string;
 }
 
+export type HookValueIdentity = "stable" | "fresh";
+
+/** Stable values are the same or behave the same on every render. Fresh ones can go stale */
+export type HookValue = HookValueIdentity | { module: string; position: number } | null;
+
+export interface HookReturnSummary {
+  /** One entry per returned value */
+  positions: HookValue[];
+  /** Named fields of a returned table */
+  fields: Record<string, HookValue>;
+}
+
 export interface SourceEffectModuleSummary {
   effectfulMembers: Set<string>;
   /** Path to the outside change for each effectful member, keyed by member name or "" for the export */
@@ -178,6 +192,8 @@ export interface SourceEffectModuleSummary {
   /** Parameters mutated by named module-local functions in this source file. */
   localMutatingParameters: Map<string, Set<number>>;
   instanceFactories: Set<string>;
+  /** Set when the module exports a hook */
+  hookReturn?: HookReturnSummary;
 }
 
 export interface ComponentExportSummary {

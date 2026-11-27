@@ -17,7 +17,6 @@ const REACT_HOOKS = new Set([
 ]);
 
 const REACT_MEMBERS = new Set([...REACT_HOOKS, "createElement", "createContext", "createBinding", "memo", "joinBindings"]);
-const STABLE_CUSTOM_HOOK_RETURN = /^(?:set[A-Z0-9_]|dispatch$|send$|emit$|fire$)/i;
 const INSTANCE_FACTORY_MEMBERS = new Set([
   "Clone",
   "FindFirstAncestor",
@@ -539,15 +538,6 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
       refVariables.add(names[0]);
       addScopedVariable(stableVariablesByFunction, owner, names[0]);
       addScopedVariable(refVariablesByFunction, owner, names[0]);
-    } else {
-      const final = path.split(/[.:]/).at(-1) ?? "";
-      if (/^use[A-Z0-9_]/.test(final)) {
-        for (const name of names.slice(1)) {
-          if (!STABLE_CUSTOM_HOOK_RETURN.test(name)) continue;
-          stableVariables.add(name);
-          addScopedVariable(stableVariablesByFunction, owner, name);
-        }
-      }
     }
   }
 
@@ -596,6 +586,16 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
     addScopedVariable(externalMutableVariablesByFunction, owner, match[1]);
   }
 
+  const stableHookCalls = new Set<number>();
+  for (const call of allNodes) {
+    if (call.type !== "function_call") continue;
+    const path = resolvePath(call.childForFieldName("name")?.text ?? "", aliases, reactNamespaces, reactRobloxNamespaces);
+    const args = call.childForFieldName("arguments")?.namedChildren ?? [];
+    if (path === "React.useRef" || ((path === "React.useCallback" || path === "React.useMemo") && hasOnlyStableDependencies(args[1], nearestFunctionInfo(call, functionByNode)))) {
+      stableHookCalls.add(nodeKey(call));
+    }
+  }
+
   const componentLocals = new Map<number, Set<string>>();
   for (const info of functions) {
     if (!info.isComponent && !info.isHook) continue;
@@ -619,6 +619,7 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
     stableVariables,
     refVariablesByFunction,
     stableVariablesByFunction,
+    stableHookCalls,
     externalMutableVariablesByFunction,
     instanceVariablesByFunction,
     componentLocals,

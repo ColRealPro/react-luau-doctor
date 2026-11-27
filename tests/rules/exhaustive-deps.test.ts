@@ -236,6 +236,200 @@ ruleTester("react-luau/exhaustive-deps", {
   ],
   invalid: [
     {
+      name: "calling a function in the dependency table does not list the function",
+      code: dedent`
+        local function Component(props)
+          local onChange = props.onChange
+          React.useEffect(function()
+            onChange()
+          end, { onChange() })
+        end
+      `,
+      errors: [{ line: 5, severity: "warning", message: /dependency table calls onChange\(\)/ }],
+    },
+    {
+      name: "calling a method in the dependency table does not list its receiver",
+      code: dedent`
+        local function Component(props)
+          local store = props.store
+          React.useEffect(function()
+            print(store.items)
+          end, { store:getVersion() })
+        end
+      `,
+      errors: [
+        { line: 5, message: /dependency table calls store:getVersion\(\)/ },
+        { line: 5, message: /missing props\.store/ },
+      ],
+    },
+    {
+      name: "chain through a call reports the value it starts from",
+      code: dedent`
+        local function Component(props)
+          local plugin = props.plugin
+          React.useEffect(function()
+            plugin:GetMouse().Icon = ""
+          end, {})
+        end
+      `,
+      errors: [{ line: 5, message: "React.useEffect dependency table is missing plugin." }],
+    },
+    {
+      name: "results of hooks whose source is unavailable are ordinary dependencies, whatever they are called",
+      code: dedent`
+        local useDrag = require(script.Parent.useDrag)
+        local useSpring = require(script.Parent.useSpring)
+        local function Component(props)
+          local drag = useDrag()
+          local value, setValue = useSpring()
+          React.useEffect(function()
+            drag.cancel()
+            setValue(1)
+          end, {})
+        end
+      `,
+      errors: [{ line: 9, severity: "warning", message: "React.useEffect dependency table is missing drag.cancel, setValue." }],
+    },
+    {
+      name: "a hook's source shows which returned values are created on every render",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local useDrag = require(script.Parent.useDrag)
+          local function Component(props)
+            local drag = useDrag()
+            React.useEffect(function()
+              drag.cancel()
+              drag.reset()
+              drag.setActive(true)
+              print(drag.active)
+            end, {})
+            return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "useDrag.luau": dedent`
+          local React = require(script.Parent.React)
+          local function useDrag()
+            local active, setActive = React.useState(false)
+            local function cancel()
+              if active then setActive(false) end
+            end
+            local reset = React.useCallback(function() setActive(false) end, {})
+            return { active = active, cancel = cancel, reset = reset, setActive = setActive }
+          end
+          return useDrag
+        `,
+      },
+      errors: [
+        { line: 10, file: "Component.luau", message: /uses drag\.cancel, which useDrag rebuilds from render values/ },
+        { line: 10, file: "Component.luau", message: "React.useEffect dependency table is missing drag.active." },
+      ],
+    },
+    {
+      name: "a hook's plain local value is not mistaken for module scope, even without React in its file",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local useScaled = require(script.Parent.useScaled)
+          local function Component(props)
+            local scaled = useScaled(1)
+            React.useEffect(function() print(scaled) end, {})
+            return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "useScaled.luau": dedent`
+          local useTheme = require(script.Parent.useTheme)
+          local function useScaled(value)
+            local theme = useTheme()
+            local result = value * theme.scale
+            return result
+          end
+          return useScaled
+        `,
+      },
+      errors: [{ line: 5, file: "Component.luau", message: "React.useEffect dependency table is missing scaled." }],
+    },
+    {
+      name: "a function that captures nothing reactive behaves the same from any render",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local useLatest = require(script.Parent.useLatest)
+          local useLatestAgain = require(script.Parent.useLatestAgain)
+          local function Component(props)
+            local run = useLatest(props.run)
+            local again = useLatestAgain(props.run)
+            React.useEffect(function()
+              run()
+              again()
+            end, {})
+            return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "useLatest.luau": dedent`
+          local React = require(script.Parent.React)
+          local function useLatest(callback)
+            local ref = React.useRef(callback) :: { current: any }
+            React.useEffect(function() ref.current = callback end)
+            return function(...) return ref.current(...) end
+          end
+          return useLatest
+        `,
+        "useLatestAgain.luau": dedent`
+          local useLatest = require(script.Parent.useLatest)
+          local function useLatestAgain(callback)
+            local run = useLatest(callback)
+            return run
+          end
+          return useLatestAgain
+        `,
+      },
+      errors: [],
+    },
+    {
+      name: "a returned function that reaches a reactive value through another local goes stale",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local useApi = require(script.Parent.useApi)
+          local function Component(props)
+            local api = useApi(props.onEnd)
+            React.useEffect(function() api.cancel() end, {})
+            return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "useApi.luau": dedent`
+          local function useApi(onEnd)
+            local function finish() onEnd() end
+            local function cancel() finish() end
+            return { cancel = cancel }
+          end
+          return useApi
+        `,
+      },
+      errors: [{ line: 5, file: "Component.luau", message: /uses api\.cancel, which useApi rebuilds from render values/ }],
+    },
+    {
+      name: "a hook in the same file is followed the same way",
+      code: dedent`
+        local function useCounter()
+          local count, setCount = React.useState(0)
+          return count, setCount
+        end
+        local function Component()
+          local count, setCount = useCounter()
+          React.useEffect(function()
+            setCount(count)
+          end, {})
+        end
+      `,
+      errors: [{ line: 9, message: "React.useEffect dependency table is missing count." }],
+    },
+    {
       name: "dependency analysis resolves shadowed module locals inside initializers without hiding later reactive reads",
       code: dedent`
         local React = require(script.Parent.React)

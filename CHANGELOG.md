@@ -21,6 +21,9 @@
 - Requires resolve to the exact file through `.luaurc` aliases, `@self`, relative paths and `script.Parent`. Before, two modules with the same name, as in monorepos, turned off the checks that follow code across files
 - React packages with hyphenated names, such as `react-lua`, are recognized as React, and packages that only start with `react-`, such as `react-ripple`, no longer are
 - Dependency tables and props wrapped in a type cast are checked like any other, instead of being skipped
+- `exhaustive-deps` no longer decides from a name such as `setValue` or `spring` that a custom hook's result never changes. It reads the hook's code instead: a result that never changes can be left out, a function the hook rebuilds every render gets a warning that explains why, and anything else is reported as a missing dependency
+- `exhaustive-deps` warns about calls inside the dependency table, such as `{ drag.isActive() }`
+- `exhaustive-deps` names `plugin` as the missing dependency instead of `plugin:GetMouse().Icon`
 - `no-array-index-as-key` no longer reports string keys shown by a type annotation or cast, loops over props, constant arrays that never change order, or elements stored in data rows rather than rendered as children
 
 ## 0.22.1
