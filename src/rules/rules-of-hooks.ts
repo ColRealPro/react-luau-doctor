@@ -1266,6 +1266,14 @@ function protectedCallOf(context: RuleContext, fnNode: SyntaxNode): string | nul
   return owner && (owner.isComponent || owner.isHook) ? path : null;
 }
 
+function isInsideComponentOrHook(fn: FunctionInfo, context: RuleContext): boolean {
+  for (let outer = context.nearestFunction(fn.node); outer; outer = context.nearestFunction(outer.node)) {
+    if (outer.isComponent || outer.isHook) return true;
+  }
+
+  return false;
+}
+
 export const rulesOfHooks: RuleDefinition = {
   id: "react-luau/rules-of-hooks",
   category: "Hooks",
@@ -1312,6 +1320,10 @@ export const rulesOfHooks: RuleDefinition = {
         (!fn.isComponent && !fn.isHook) ||
         callbacks.has(fn.node.id)
       ) {
+        // Whoever receives an anonymous callback decides where it runs, as renderHook
+        // does, so it only breaks the rules when a component or hook encloses it
+        if (fn && fn.node.parent?.type === "arguments" && !isInsideComponentOrHook(fn, context)) continue;
+
         const protectedCall = fn && protectedCallOf(context, fn.node);
 
         if (protectedCall) {

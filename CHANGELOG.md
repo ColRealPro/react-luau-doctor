@@ -25,6 +25,7 @@
 - `exhaustive-deps` warns about calls inside the dependency table, such as `{ drag.isActive() }`
 - `exhaustive-deps` names `plugin` as the missing dependency instead of `plugin:GetMouse().Icon`
 - `no-array-index-as-key` no longer reports string keys shown by a type annotation or cast, loops over props, constant arrays that never change order, or elements stored in data rows rather than rendered as children
+- `rules-of-hooks` no longer reports hooks inside an anonymous function passed to another function outside any component, such as `renderHook(function() ... end)` in tests. React's own rule does the same, and hooks in such functions inside a component are still reported
 
 ## 0.22.1
 

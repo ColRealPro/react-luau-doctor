@@ -3,6 +3,14 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/rules-of-hooks", {
   valid: [
     {
+      name: "anonymous callbacks outside a component decide their own caller, as renderHook does",
+      code: dedent`
+        local result = renderHook(function()
+          return React.useState(0)
+        end)
+      `,
+    },
+    {
       name: "accepts binding-driven animation with owned cleanup",
       code: dedent`
         local RunService = game:GetService("RunService")
@@ -499,6 +507,17 @@ ruleTester("react-luau/rules-of-hooks", {
     },
   ],
   invalid: [
+    {
+      name: "hooks in callbacks inside a component are still reported",
+      code: dedent`
+        local function Component()
+          React.useEffect(function()
+            React.useState(0)
+          end, {})
+        end
+      `,
+      errors: [{ line: 3, message: /outside a React component/ }],
+    },
     {
       name: "hook inside a conditional branch",
       code: dedent`
