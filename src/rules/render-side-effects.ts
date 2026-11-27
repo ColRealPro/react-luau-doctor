@@ -650,8 +650,12 @@ export const noSideEffectsInRender: RuleDefinition = {
 
       if (!knownPattern && !inferredFromSource) continue;
 
+      const lastStep = !knownPattern ? inferred?.trace?.at(-1) : undefined;
+
       diagnostics.push({
         node: callNameNode(call),
+
+        rootCause: lastStep && stepLocation(lastStep),
 
         message:
           inferredFromSource && !knownPattern

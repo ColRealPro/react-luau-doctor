@@ -119,6 +119,7 @@ function toDiagnostic(
     location: nodeLocation(node),
     highlights: highlights && highlights.length > 0 ? highlights : undefined,
     fixPreview: input.fixPreview,
+    rootCause: input.rootCause,
 
     editorRanges: input.editorRanges?.map(({ node, summary }) => ({
       location: nodeLocation(node),

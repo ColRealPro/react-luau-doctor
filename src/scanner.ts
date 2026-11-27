@@ -74,7 +74,17 @@ export function scoreDiagnostics(
   diagnostics: Diagnostic[],
   scannedFiles: number,
 ): number {
+  const countedRootCauses = new Set<string>();
+
   const weightedFindings = diagnostics.reduce((total, diagnostic) => {
+    if (diagnostic.rootCause) {
+      const key = `${diagnostic.rule}\0${diagnostic.rootCause}`;
+
+      if (countedRootCauses.has(key)) return total;
+
+      countedRootCauses.add(key);
+    }
+
     if (diagnostic.severity === "error") return total + 8;
 
     if (diagnostic.severity === "warning") return total + 3;

@@ -52,6 +52,7 @@ export interface Diagnostic {
   highlights?: Location[];
   fixPreview?: FixPreview;
   editorRanges?: Array<{ location: Location; summary?: string }>;
+  rootCause?: string;
 }
 
 export interface RuleDefinition {
@@ -68,6 +69,8 @@ export interface DiagnosticInput {
   node: SyntaxNode;
   highlights?: SyntaxNode[];
   message: string;
+  /** Findings with the same value come from one defect, so they count once in the score */
+  rootCause?: string;
   summary?: string;
   explanation?: string;
   help?: string;

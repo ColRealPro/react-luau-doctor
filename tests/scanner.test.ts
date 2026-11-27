@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { scanPath } from "../src/scanner";
+import { renderTextReport } from "../src/reporter";
 import { dedent, lint } from "./helpers/rule-tester";
 
 test("syntax verification survives diagnostic suppression and cached reports without changing configured findings", async () => {
@@ -634,4 +635,26 @@ test("copies of the project in hidden folders are not scanned and do not hide cr
     ...Object.fromEntries(Object.entries(project).map(([file, code]) => [`.worktrees/copy/${file}`, code])),
   });
   expect(report.diagnostics.map(d => [d.file, d.rule])).toEqual([["src/View.luau", "react-luau/no-side-effects-in-render"]]);
+});
+
+test("findings from one root cause keep every call site but count once in the score", async () => {
+  const views = Object.fromEntries(Array.from({ length: 5 }, (_, index) => [
+    `src/View${index}.luau`,
+    COUNTER_VIEW,
+  ]));
+  const report = await lint({
+    ".luaurc": JSON.stringify({ aliases: { root: "./src" } }),
+    "src/Common/counter.luau": COUNTER_MODULE,
+    ...views,
+  });
+  const single = await lint({
+    ".luaurc": JSON.stringify({ aliases: { root: "./src" } }),
+    "src/Common/counter.luau": COUNTER_MODULE,
+    "src/View0.luau": COUNTER_VIEW,
+  });
+  expect(report.diagnostics.length).toBe(5);
+  expect(new Set(report.diagnostics.map(d => d.rootCause))).toEqual(new Set(["src/Common/counter.luau:3"]));
+  expect(report.score).toBeGreaterThan(single.score);
+  expect(renderTextReport(report, true, false, false)).toContain("5 findings come from 1 root cause, each counted once in the score");
+  expect(renderTextReport(report, true, false, false)).toContain("5 call sites reach the same code at src/Common/counter.luau:3");
 });

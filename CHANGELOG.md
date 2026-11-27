@@ -13,6 +13,7 @@
 
 ### Changed
 
+- When several findings come from the same piece of code, the score counts them once. Each one is still listed, and the summary says how many were grouped
 - Directory scans skip hidden folders such as `.worktrees`
 
 ## 0.22.1

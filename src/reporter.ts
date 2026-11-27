@@ -183,6 +183,22 @@ function renderCounts(report: ScanReport, colorized: boolean): string {
   ].join(", ");
 }
 
+function rootCauseSummary(report: ScanReport): string | null {
+  const sites = new Map<string, number>();
+
+  for (const diagnostic of report.diagnostics) {
+    if (!diagnostic.rootCause) continue;
+    const key = `${diagnostic.rule}\0${diagnostic.rootCause}`;
+    sites.set(key, (sites.get(key) ?? 0) + 1);
+  }
+
+  const shared = [...sites.values()].filter((count) => count > 1);
+  if (shared.length === 0) return null;
+
+  const findings = shared.reduce((total, count) => total + count, 0);
+  return `${findings} findings come from ${shared.length} root cause${shared.length === 1 ? "" : "s"}, each counted once in the score`;
+}
+
 function renderHeader(report: ScanReport, colorized: boolean): string[] {
   const title = colorized
     ? `${paint("React-Luau Doctor", ANSI.bold, ANSI.magenta)} ${paint(`v${VERSION}`, ANSI.dim)}`
@@ -246,6 +262,26 @@ function groupedDiagnostics(report: ScanReport): RuleGroup[] {
   );
 }
 
+function collapseRootCauses(diagnostics: Diagnostic[]): { diagnostic: Diagnostic; sites: number }[] {
+  const byRootCause = new Map<string, { diagnostic: Diagnostic; sites: number }>();
+  const result: { diagnostic: Diagnostic; sites: number }[] = [];
+
+  for (const diagnostic of diagnostics) {
+    const existing = diagnostic.rootCause ? byRootCause.get(diagnostic.rootCause) : undefined;
+
+    if (existing) {
+      existing.sites += 1;
+      continue;
+    }
+
+    const entry = { diagnostic, sites: 1 };
+    result.push(entry);
+    if (diagnostic.rootCause) byRootCause.set(diagnostic.rootCause, entry);
+  }
+
+  return result;
+}
+
 function renderCompactDiagnostics(report: ScanReport, colorized: boolean, width: number): string[] {
   if (report.diagnostics.length === 0) {
     return [colorized ? paint("No issues found.", ANSI.bold, ANSI.green) : "No issues found."];
@@ -264,13 +300,22 @@ function renderCompactDiagnostics(report: ScanReport, colorized: boolean, width:
     const metadata = colorized ? paint(`[${group.category}]`, ANSI.dim) : `[${group.category}]`;
     lines.push(`${symbol} ${ruleLabel} ${metadata}  ${countLabel}`);
 
-    for (const diagnostic of group.diagnostics.slice(0, 3)) {
+    const representatives = collapseRootCauses(group.diagnostics);
+
+    for (const { diagnostic, sites } of representatives.slice(0, 3)) {
       const location = `${diagnostic.file}:${diagnostic.location.line}:${diagnostic.location.column}`;
       const detail = `${location}  ${diagnostic.message}`;
       const wrapped = wrapWords(detail, Math.max(16, width - 4));
       for (const line of wrapped) lines.push(colorized ? `    ${paint(line, ANSI.dim)}` : `    ${line}`);
+      if (sites > 1) {
+        const note = `${sites} call sites reach the same code at ${diagnostic.rootCause}`;
+        lines.push(colorized ? `      ${paint(note, ANSI.dim)}` : `      ${note}`);
+      }
     }
-    if (group.diagnostics.length > 3) lines.push(`    +${group.diagnostics.length - 3} more`);
+    if (representatives.length > 3) {
+      const hidden = representatives.slice(3).reduce((total, entry) => total + entry.sites, 0);
+      lines.push(`    +${hidden} more`);
+    }
   }
 
   const hiddenRules = groups.length - shown.length;
@@ -295,6 +340,8 @@ export function renderTextReport(
   lines.push(...(verbose ? renderVerboseDiagnostics(report, colorized, width) : renderCompactDiagnostics(report, colorized, width)));
   lines.push("");
   lines.push(renderCounts(report, colorized));
+  const rootCauses = rootCauseSummary(report);
+  if (rootCauses) lines.push(colorized ? paint(rootCauses, ANSI.dim) : rootCauses);
   if (showScore) {
     const score = `Score: ${report.score}/100 (${scoreLabel(report.score)})`;
     lines.push(colorized ? scorePaint(report.score, score) : score);
