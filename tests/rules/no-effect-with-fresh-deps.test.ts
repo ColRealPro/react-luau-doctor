@@ -45,6 +45,18 @@ ruleTester("react-luau/no-effect-with-fresh-deps", {
   ],
   invalid: [
     {
+      name: "sees through a cast on the dependency table",
+      code: dedent`
+        local function Component(props)
+          local list = props.list or {}
+          React.useEffect(function()
+            print(list)
+          end, { list } :: { unknown })
+        end
+      `,
+      errors: [{ line: 5 }],
+    },
+    {
       name: "render creates a fresh dependency table",
       code: dedent`
         local function Component(props)

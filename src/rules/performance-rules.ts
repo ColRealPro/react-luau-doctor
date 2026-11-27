@@ -14,7 +14,7 @@ import type {
 } from "../types";
 
 import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode } from "../ast/walk";
-import { reactApiPath, resolveLocalValue } from "../ast/local-values";
+import { reactApiPath, resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { freshValueKind } from "../ast/value-identity";
 import { isHighFrequencyRunServiceCall } from "../roblox-semantics";
 
@@ -596,9 +596,11 @@ function isOnlyDirectFunctionCallReference(
 // render, so hooks can call a stale copy and never need it as a dependency
 function hasReactiveDependency(
   context: RuleContext,
-  deps: SyntaxNode | undefined,
+  rawDeps: SyntaxNode | undefined,
   owner: FunctionInfo,
 ): boolean {
+  const deps = rawDeps && unwrapExpression(rawDeps);
+
   if (deps?.type !== "table_constructor") return true;
 
   const ownerKey = nodeKey(owner.node);
@@ -904,7 +906,7 @@ function memoReturnsCurrentCell(
 ): boolean {
   const args = context.callArguments(call);
   const callback = args[0];
-  const deps = args[1];
+  const deps = args[1] && unwrapExpression(args[1]);
 
   if (
     !callback ||

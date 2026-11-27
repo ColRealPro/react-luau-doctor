@@ -1,6 +1,7 @@
 import type { SyntaxNode } from "../syntax";
 import type { FunctionInfo, RuleContext, RuleDefinition } from "../types";
 import { nodeKey, rootIdentifier } from "../ast/walk";
+import { unwrapExpression } from "../ast/local-values";
 import { freshValueKind } from "../ast/value-identity";
 
 import {
@@ -57,7 +58,7 @@ function callbackAndDeps(
 
   if (path === "React.useImperativeHandle") {
     const callback = args[1];
-    const deps = args[2];
+    const deps = args[2] && unwrapExpression(args[2]);
 
     if (
       callback?.type === "function_definition" &&
@@ -69,7 +70,7 @@ function callbackAndDeps(
   }
 
   const callback = args[0];
-  const deps = args[1];
+  const deps = args[1] && unwrapExpression(args[1]);
 
   if (
     callback?.type === "function_definition" &&

@@ -3,6 +3,18 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-binding-in-deps", {
   invalid: [
     {
+      name: "sees through a cast on the dependency table",
+      code: dedent`
+        local function Component()
+          local value = React.useBinding(0)
+          React.useEffect(function()
+            print(value:getValue())
+          end, { value } :: { unknown })
+        end
+      `,
+      errors: [{ line: 5 }],
+    },
+    {
       name: "bindings read inside a hook are reported when listed as dependencies",
       code: dedent`
         local function Component(props)

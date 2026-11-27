@@ -1,4 +1,4 @@
-import { resolveLocalFunction } from "../ast/local-values";
+import { resolveLocalFunction, unwrapExpression } from "../ast/local-values";
 import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, RuleContext, RuleDefinition } from "../types";
 import { isBinding } from "./binding-rules";
@@ -46,7 +46,8 @@ export const noBindingInDeps: RuleDefinition = {
       const hook = context.resolveCallPath(context.getCallPath(call) ?? "");
       if (!DEPENDENCY_HOOKS.has(hook)) continue;
 
-      const [callbackArgument, dependencies] = context.callArguments(call);
+      const [callbackArgument, rawDependencies] = context.callArguments(call);
+      const dependencies = rawDependencies && unwrapExpression(rawDependencies);
       const callback = callbackNode(context, callbackArgument);
       if (!callback || dependencies?.type !== "table_constructor") continue;
 

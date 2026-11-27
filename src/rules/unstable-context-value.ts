@@ -1,5 +1,6 @@
 import type { RuleDefinition } from "../types";
 import { fieldName, fieldNameNode, fieldValue } from "./helpers";
+import { unwrapExpression } from "../ast/local-values";
 import { freshValueKind } from "../ast/value-identity";
 
 export const unstableContextValue: RuleDefinition = {
@@ -24,7 +25,7 @@ export const unstableContextValue: RuleDefinition = {
 
       const args = context.callArguments(call);
       const element = args[0]?.text ?? "";
-      const props = args[1];
+      const props = args[1] && unwrapExpression(args[1]);
 
       if (
         !/\.Provider$/.test(element) ||

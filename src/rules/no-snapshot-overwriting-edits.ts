@@ -316,7 +316,8 @@ export const noSnapshotOverwritingEdits: RuleDefinition = {
     for (const call of context.findCalls()) {
       if (!isEffectPath(context.resolveCallPath(context.getCallPath(call) ?? ""))) continue;
 
-      const [callback, deps] = context.callArguments(call);
+      const [callback, rawDeps] = context.callArguments(call);
+      const deps = rawDeps && unwrapExpression(rawDeps);
       if (deps?.type !== "table_constructor") continue;
 
       const dependencies = dependencyExpressions(deps);
