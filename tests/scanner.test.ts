@@ -735,3 +735,43 @@ test("changing a .luaurc alias does not reuse results resolved through the old o
   write(".luaurc", JSON.stringify({ aliases: { root: "./src" } }));
   expect((await scanPath(root, options)).diagnostics.length).toBe(1);
 });
+
+test("installing or editing a package does not reuse results from before the change", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "doctor-packages-"));
+  onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+  const write = (file: string, code: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), code);
+  };
+  const cleanupFindings = async () =>
+    (await scanPath(root, { cache: true, parallel: false })).diagnostics.filter((diagnostic) => diagnostic.rule === "react-luau/effect-needs-cleanup");
+  write("Component.luau", dedent`
+    local React = require(script.Parent.React)
+    local RunService = game:GetService("RunService")
+    local Bag = require(script.Parent.Packages.Bag)
+    local function Component(props)
+      React.useEffect(function()
+        local tasks = Bag.new()
+        tasks:Add(RunService.Heartbeat:Connect(function() print(props.value) end))
+        return function() tasks:Destroy() end
+      end, { props.value })
+      return React.createElement("Frame")
+    end
+    return Component
+  `);
+  expect(await cleanupFindings()).toHaveLength(1);
+  const writeBag = (destroy: string) => write("Packages/_Index/acme_bag@1.0.0/bag/init.luau", dedent`
+    local Bag = {}
+    Bag.__index = Bag
+    function Bag.new() return setmetatable({ items = {} }, Bag) end
+    function Bag:Add(item) table.insert(self.items, item) end
+    function Bag:Destroy() ${destroy} end
+    return Bag
+  `);
+  write("Packages/Bag.lua", `return require(script.Parent._Index["acme_bag@1.0.0"]["bag"])`);
+  writeBag("for _, item in self.items do item:Disconnect() end");
+  expect(await cleanupFindings()).toHaveLength(0);
+  // Editing a file deep inside the package leaves every folder listing as it was
+  writeBag("table.clear(self.items)");
+  expect(await cleanupFindings()).toHaveLength(1);
+});

@@ -18,28 +18,6 @@ ruleTester("react-luau/effect-needs-cleanup", {
       `,
     },
     {
-      name: "effect cleanup recognizes named cleanup functions and Maid-style ownership: props.maid:GiveTask(RunService.Heartbeat:Connect(function()",
-      code: dedent`
-        local RunService = game:GetService("RunService")
-        local function CleanupPatterns(props)
-          React.useEffect(function()
-            props.maid:GiveTask(RunService.Heartbeat:Connect(function() print("managed") end))
-          end, { props })
-        end
-      `,
-    },
-    {
-      name: "effect cleanup recognizes named cleanup functions and Maid-style ownership: props.trove:Add(RunService.Heartbeat:Connect(function()",
-      code: dedent`
-        local RunService = game:GetService("RunService")
-        local function CleanupPatterns(props)
-          React.useEffect(function()
-            props.trove:Add(RunService.Heartbeat:Connect(function() print("managed by trove") end))
-          end, { props })
-        end
-      `,
-    },
-    {
       name: "effect cleanup recognizes destroying a proven Instance as connection cleanup",
       code: dedent`
         local function InstanceDestroyCleanup()
@@ -98,17 +76,6 @@ ruleTester("react-luau/effect-needs-cleanup", {
             end)
             return function() cancelled = true end
           end, {})
-        end
-      `,
-    },
-    {
-      name: "effect cleanup tracks outliving tasks and paired Roblox binding APIs: local animationMaid = props.maid",
-      code: dedent`
-        local function EffectLifetimeValid(props)
-          React.useEffect(function()
-            local animationMaid = props.maid
-            animationMaid:Add(task.spawn(function() task.wait(1) end))
-          end, { props })
         end
       `,
     },
@@ -262,8 +229,268 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
     },
+    {
+      name: "a class whose cleanup method disconnects what it holds owns the connection, whatever the owner is called",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local RunService = game:GetService("RunService")
+          local Bag = require(script.Parent.Bag)
+          local function Component(props)
+          	React.useEffect(function()
+          		local tasks = Bag.new()
+          		tasks:Add(RunService.Heartbeat:Connect(function() print(props.value) end))
+          		tasks:Connect(props.changed, function() print("changed") end)
+          		return function() tasks:Destroy() end
+          	end, { props.value })
+          	return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "Bag.luau": dedent`
+          local Bag = {}
+          Bag.__index = Bag
+          function Bag.new()
+          	return setmetatable({ items = {} }, Bag)
+          end
+          function Bag:Add(item)
+          	table.insert(self.items, item)
+          	return item
+          end
+          function Bag:Connect(signal, fn)
+          	return self:Add(signal:Connect(fn))
+          end
+          function Bag:Clean()
+          	for _, item in self.items do
+          		item:Disconnect()
+          	end
+          	table.clear(self.items)
+          end
+          Bag.Destroy = Bag.Clean
+          return Bag
+        `,
+      },
+    },
+    {
+      name: "a connection kept in a local is owned by the class it is handed to, and a method cleans everything when its optional argument is left out",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local RunService = game:GetService("RunService")
+          local Bag = require(script.Parent.Bag)
+          local function Component(props)
+          	React.useEffect(function()
+          		local tasks = Bag.new()
+          		local connection = RunService.Heartbeat:Connect(function() print(props.value) end)
+          		tasks:Add(connection)
+          		return function() tasks:Clean() end
+          	end, { props.value })
+          	return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "Bag.luau": dedent`
+          local Bag = {}
+          Bag.__index = Bag
+          function Bag.new()
+          	return setmetatable({ items = {} }, Bag)
+          end
+          function Bag:Add(item)
+          	table.insert(self.items, item)
+          end
+          function Bag:Clean(index)
+          	if index then
+          		self.items[index]:Disconnect()
+          	else
+          		for _, item in self.items do
+          			item:Disconnect()
+          		end
+          	end
+          end
+          return Bag
+        `,
+      },
+    },
+    {
+      name: "packages are found where the Rojo project maps them, whatever their folder is called",
+      config: { ignore: ["vendor/"] },
+      files: {
+        "default.project.json": JSON.stringify({
+          name: "game",
+          tree: { $className: "DataModel", ReplicatedStorage: { Packages: { $path: "vendor/wally" } } },
+        }),
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local RunService = game:GetService("RunService")
+          local Packages = game:GetService("ReplicatedStorage").Packages
+          local Bag = require(Packages.Bag)
+          local function Component(props)
+          	React.useEffect(function()
+          		local tasks = Bag.new()
+          		tasks:Add(RunService.Heartbeat:Connect(function() print(props.value) end))
+          		return function() tasks:Destroy() end
+          	end, { props.value })
+          	return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "vendor/wally/Bag.lua": dedent`
+          return require(script.Parent._Index["acme_bag@1.0.0"]["bag"])
+        `,
+        "vendor/wally/_Index/acme_bag@1.0.0/bag/init.luau": dedent`
+          local Bag = {}
+          Bag.__index = Bag
+          function Bag.new()
+          	return setmetatable({ items = {} }, Bag)
+          end
+          function Bag:Add(item)
+          	table.insert(self.items, item)
+          end
+          function Bag:Destroy()
+          	for _, item in self.items do
+          		item:Disconnect()
+          	end
+          end
+          return Bag
+        `,
+      },
+    },
+    {
+      name: "classes from installed packages are read through a project module and the package link that re-export them",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local RunService = game:GetService("RunService")
+          local Bag = require(script.Parent.Shared.Bag)
+          local function Component(props)
+          	React.useEffect(function()
+          		local tasks = Bag.new()
+          		tasks:Add(RunService.Heartbeat:Connect(function() print(props.value) end))
+          		return function() tasks:Destroy() end
+          	end, { props.value })
+          	return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "Shared/Bag.luau": dedent`
+          return require(game:GetService("ReplicatedStorage").Packages.Bag)
+        `,
+        "Packages/Bag.lua": dedent`
+          return require(script.Parent._Index["acme_bag@1.0.0"]["bag"])
+        `,
+        "Packages/_Index/acme_bag@1.0.0/bag/init.luau": dedent`
+          local Bag = {}
+          Bag.__index = Bag
+          function Bag.new()
+          	return setmetatable({ items = {} }, Bag)
+          end
+          function Bag:Add(item)
+          	table.insert(self.items, item)
+          	return item
+          end
+          function Bag:Connect(signal, fn)
+          	return self:Add(signal:Connect(fn))
+          end
+          function Bag:Clean()
+          	for _, item in self.items do
+          		item:Disconnect()
+          	end
+          	table.clear(self.items)
+          end
+          Bag.Destroy = Bag.Clean
+          return Bag
+        `,
+      },
+    },
   ],
   invalid: [
+    {
+      name: "a connection handed to an object the cleanup never cleans",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local function CleanupPatterns(props)
+          React.useEffect(function()
+            props.maid:GiveTask(RunService.Heartbeat:Connect(function() print(props.value) end))
+            props.trove:Add(RunService.Heartbeat:Connect(function() print(props.value) end))
+            local animationMaid = props.maid
+            animationMaid:Add(task.spawn(function() task.wait(1) end))
+          end, { props })
+        end
+      `,
+      errors: [
+        { line: 4, column: 25, message: "Effect hands a connection/subscription to props.maid, but its cleanup never cleans props.maid" },
+        { line: 5, column: 21, message: "Effect hands a connection/subscription to props.trove, but its cleanup never cleans props.trove" },
+        { line: 7, column: 23, message: "Effect hands a yielding spawned task to animationMaid, but its cleanup never cleans animationMaid" },
+      ],
+    },
+    {
+      name: "cleanup methods that only store more or call stored functions do not release what the class holds",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local RunService = game:GetService("RunService")
+          local Bag = require(script.Parent.Bag)
+          local function Component(props)
+          	React.useEffect(function()
+          		local tasks = Bag.new()
+          		tasks:Add(RunService.Heartbeat:Connect(function() print(props.value) end))
+          		return function() tasks:Add(nil) tasks:Fire() end
+          	end, { props.value })
+          	return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "Bag.luau": dedent`
+          local Bag = {}
+          Bag.__index = Bag
+          function Bag.new()
+          	return setmetatable({ items = {} }, Bag)
+          end
+          function Bag:Add(item)
+          	table.insert(self.items, item)
+          	return item
+          end
+          function Bag:Fire()
+          	for key in self.items do
+          		self.items[key]()
+          	end
+          end
+          function Bag:Clean()
+          	for _, item in self.items do
+          		item:Disconnect()
+          	end
+          	table.clear(self.items)
+          end
+          Bag.Destroy = Bag.Clean
+          return Bag
+        `,
+      },
+      errors: [
+        { line: 7, file: "Component.luau", message: "Effect hands a connection/subscription to tasks, but tasks:Add, tasks:Fire in its cleanup do not release what tasks holds" },
+      ],
+    },
+    {
+      name: "a class Doctor cannot read leaves the handoff unproven",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local RunService = game:GetService("RunService")
+          local Bag = require(script.Parent.Packages.Bag)
+          local function Component(props)
+          	React.useEffect(function()
+          		local tasks = Bag.new()
+          		tasks:Add(RunService.Heartbeat:Connect(function() print(props.value) end))
+          		return function() tasks:Destroy() end
+          	end, { props.value })
+          	return React.createElement("Frame")
+          end
+          return Component
+        `,
+      },
+      errors: [
+        { line: 7, file: "Component.luau", message: /could not read the class of tasks to check that tasks:Destroy releases it/ },
+      ],
+    },
     {
       name: "connection outlives its effect",
       code: dedent`

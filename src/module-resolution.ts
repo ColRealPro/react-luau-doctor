@@ -111,13 +111,13 @@ export function luauAliasFingerprint(absolutePaths: string[]): string {
   return JSON.stringify(directories.map((directory) => [directory, [...luauAliases(directory)]]));
 }
 
-function moduleIdentityPath(relativePath: string): string {
+export function moduleIdentityPath(relativePath: string): string {
   return normalizeRelative(relativePath)
     .replace(/\.(?:lua|luau)$/i, "")
     .replace(/\/init$/i, "");
 }
 
-function projectRoot(origin: RequireOrigin): string | null {
+export function projectRoot(origin: RequireOrigin): string | null {
   const absolute = normalizeRelative(path.resolve(origin.absolutePath));
   const relative = normalizeRelative(origin.relativePath);
 
@@ -127,7 +127,7 @@ function projectRoot(origin: RequireOrigin): string | null {
   return absolute.slice(0, -relative.length - 1);
 }
 
-function resolveStringRequire(value: string, origin: RequireOrigin): string | null {
+export function resolveStringRequire(value: string, origin: RequireOrigin): string | null {
   const identity = moduleIdentityPath(origin.relativePath);
 
   if (value.startsWith("./") || value.startsWith("../"))

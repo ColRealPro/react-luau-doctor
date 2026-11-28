@@ -3,12 +3,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  combineDependencyLookups,
+  dependencyLookupsUnchanged,
+  takeDependencyLookups,
+  type DependencyLookup,
+} from "./dependency-modules";
 import { luauAliasFingerprint } from "./module-resolution";
 import type { CachedSourceEffectModule } from "./project-effects";
 
 import type {
   ComponentExportSummary,
   Diagnostic,
+  CleanupClassSummary,
   HookReturnSummary,
   ProjectModel,
   ScanFileInput,
@@ -28,6 +35,8 @@ interface CachedFileState {
 
 interface SerializedSourceEffectSummary {
   hookReturn?: HookReturnSummary;
+  cleanupClass?: CleanupClassSummary;
+  cleanupForward?: string;
   effectfulMembers: string[];
   effectTraces?: Array<[string, SourceEffectStep[]]>;
   receiverTraces?: Array<[string, SourceEffectStep[]]>;
@@ -96,6 +105,8 @@ interface ProjectCachePayload {
   root: string;
   fingerprint: string;
   luauAliases?: string;
+  /** Requires that went outside the scanned modules, which nothing in the scan itself can show changing */
+  dependencyLookups?: DependencyLookup[];
   files: Record<string, CachedFileState>;
   projectModel?: SerializedProjectModel;
   effectModules?: Record<string, CachedSourceEffectModule>;
@@ -110,6 +121,8 @@ export interface ProjectCacheSession {
   filename: string | null;
   fingerprint: string;
   luauAliases: string;
+  /** Lookups the reused results still depend on, kept alongside the ones this scan makes */
+  dependencyLookups: DependencyLookup[];
   files: Record<string, CachedFileState>;
   sources: Map<string, string>;
   previous: ProjectCachePayload | null;
@@ -343,8 +356,14 @@ export async function prepareProjectCache(
   const luauAliases = hashText(luauAliasFingerprint(candidates.map((candidate) => candidate.absolutePath)));
   const stored = filename ? readPayload(filename, root, namespace) : null;
 
-  // Requires resolve through .luaurc, so nothing cached survives an alias change
-  const previous = stored?.luauAliases === luauAliases ? stored : null;
+  // Lookups left from an earlier scan in this process belong to that scan
+  takeDependencyLookups();
+
+  // Requires resolve through .luaurc and through files outside the scan, so nothing cached survives a change to either
+  const previous =
+    stored?.luauAliases === luauAliases && dependencyLookupsUnchanged(stored.dependencyLookups ?? [])
+      ? stored
+      : null;
   const files: Record<string, CachedFileState> = {};
   const sources = new Map<string, string>();
   const fingerprintParts: string[] = [];
@@ -445,6 +464,7 @@ export async function prepareProjectCache(
     filename,
     fingerprint,
     luauAliases,
+    dependencyLookups: previous?.dependencyLookups ?? [],
     files,
     sources,
     previous,
@@ -485,6 +505,8 @@ function serializeSourceEffect(
 ): SerializedSourceEffectSummary {
   return {
     hookReturn: summary.hookReturn,
+    cleanupClass: summary.cleanupClass,
+    cleanupForward: summary.cleanupForward,
     effectfulMembers: [...summary.effectfulMembers].sort(),
     effectTraces: [...(summary.effectTraces ?? [])].sort(([left], [right]) => left.localeCompare(right)),
     receiverTraces: [...(summary.receiverTraces ?? [])].sort(([left], [right]) => left.localeCompare(right)),
@@ -518,6 +540,8 @@ function deserializeSourceEffect(
 ): SourceEffectModuleSummary {
   return {
     hookReturn: summary.hookReturn,
+    cleanupClass: summary.cleanupClass,
+    cleanupForward: summary.cleanupForward,
     effectfulMembers: new Set(summary.effectfulMembers),
     effectTraces: new Map(summary.effectTraces ?? []),
     receiverTraces: new Map(summary.receiverTraces ?? []),
@@ -816,11 +840,14 @@ export function saveProjectCache(
       .slice(0, MAX_CACHED_REPORTS),
   );
 
+  session.dependencyLookups = combineDependencyLookups(session.dependencyLookups, takeDependencyLookups());
+
   writePayload(session.filename, {
     analyzerHash: currentAnalyzerHash(session.namespace),
     root: path.resolve(session.root),
     fingerprint: session.fingerprint,
     luauAliases: session.luauAliases,
+    dependencyLookups: session.dependencyLookups,
     files: session.files,
     projectModel: serializeProjectModel(project),
     effectModules,

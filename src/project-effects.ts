@@ -11,10 +11,11 @@ import {
   type RequireOrigin,
   type ModuleIdentity,
 } from "./module-resolution";
+import { scannedModuleCleanupClass } from "./dependency-modules";
 import { apiFunctionReference, apiInstanceMethodReference } from "./api-reference";
 import { parseLuau } from "./parser";
 import type { AnalysisWorkerPool } from "./parallel";
-import type { HookReturnSummary, ScanFileInput, SourceEffectModuleSummary, SourceEffectStep } from "./types";
+import type { CleanupClassSummary, HookReturnSummary, ScanFileInput, SourceEffectModuleSummary, SourceEffectStep } from "./types";
 
 
 export interface ProjectEffectParseCacheEntry {
@@ -69,6 +70,8 @@ export interface CachedSourceEffectModule {
   functions: CachedSourceEffectFunction[];
   instanceFactories: string[];
   hookReturn?: HookReturnSummary;
+  cleanupClass?: CleanupClassSummary;
+  cleanupForward?: string;
 }
 
 export interface ProjectSourceEffectsBuildResult {
@@ -93,6 +96,8 @@ export interface IndexedEffectWorkerModule {
   instanceFactories: string[];
   exportedFunctionId?: string;
   hookReturn?: HookReturnSummary;
+  cleanupClass?: CleanupClassSummary;
+  cleanupForward?: string;
 }
 
 export interface AnalyzedEffectWorkerModule {
@@ -1238,6 +1243,23 @@ function propagateMutationEffects(functions: CachedSourceEffectFunction[]): void
   }
 }
 
+// Re-exports can point at modules summarized later, so they settle once every module has a summary
+function settleCleanupClasses(summaries: Map<string, SourceEffectModuleSummary>): void {
+  for (let changed = true; changed;) {
+    changed = false;
+
+    for (const summary of summaries.values()) {
+      if (summary.cleanupClass || !summary.cleanupForward) continue;
+
+      const target = summaries.get(summary.cleanupForward)?.cleanupClass;
+      if (!target) continue;
+
+      summary.cleanupClass = target;
+      changed = true;
+    }
+  }
+}
+
 export async function indexEffectModuleForWorker(
   input: EffectWorkerIndexInput,
   moduleAliases: Map<string, string>,
@@ -1268,6 +1290,7 @@ export async function indexEffectModuleForWorker(
       instanceFactories: instanceFactories.sort(),
       exportedFunctionId,
       hookReturn: exportedHookReturn(tree.rootNode, record.exportName, record.imports),
+      ...scannedModuleCleanupClass(tree.rootNode, input, moduleAliases),
     },
     state: { relativePath: input.relativePath, source: input.source, record, functions },
     tree,
@@ -1442,6 +1465,8 @@ export async function buildProjectSourceEffects(
           localMutatingParameters: new Map<string, Set<number>>(),
           instanceFactories: new Set(indexed.instanceFactories),
           hookReturn: indexed.hookReturn,
+          cleanupClass: indexed.cleanupClass,
+          cleanupForward: indexed.cleanupForward,
         });
         if (indexed.exportedFunctionId) exportedFunctions.set(identity.id, indexed.exportedFunctionId);
       } else {
@@ -1458,6 +1483,8 @@ export async function buildProjectSourceEffects(
           localMutatingParameters: new Map<string, Set<number>>(),
           instanceFactories: new Set(cached?.instanceFactories ?? []),
           hookReturn: cached?.hookReturn,
+          cleanupClass: cached?.cleanupClass,
+          cleanupForward: cached?.cleanupForward,
         });
         const exported = functions.find((fn) => fn.exported && !fn.memberName);
         if (exported) exportedFunctions.set(identity.id, exported.id);
@@ -1537,6 +1564,7 @@ export async function buildProjectSourceEffects(
           localMutatingParameters: new Map<string, Set<number>>(),
           instanceFactories: new Set<string>(),
           hookReturn: exportedHookReturn(record.tree.rootNode, record.exportName, record.imports),
+          ...scannedModuleCleanupClass(record.tree.rootNode, { absolutePath: identity.candidate.absolutePath, relativePath: identity.relativePath }, moduleAliases),
         };
         for (const fn of functions) {
           if (fn.memberName && returnedFactoryMember(fn, record.exportName)) summary.instanceFactories.add(fn.memberName);
@@ -1555,6 +1583,8 @@ export async function buildProjectSourceEffects(
           localMutatingParameters: new Map<string, Set<number>>(),
           instanceFactories: new Set(cached?.instanceFactories ?? []),
           hookReturn: cached?.hookReturn,
+          cleanupClass: cached?.cleanupClass,
+          cleanupForward: cached?.cleanupForward,
         });
       }
       const indexedCount = summariesByModuleId.size;
@@ -1628,6 +1658,8 @@ export async function buildProjectSourceEffects(
         functions: states,
         instanceFactories: [...summary.instanceFactories].sort(),
         hookReturn: summary.hookReturn,
+        cleanupClass: summary.cleanupClass,
+        cleanupForward: summary.cleanupForward,
       };
     }
     assembledCount += 1;
@@ -1637,6 +1669,7 @@ export async function buildProjectSourceEffects(
   }
 
   settleHookReturns(summariesByModuleId);
+  settleCleanupClasses(summariesByModuleId);
 
   // Parameter/receiver mutation is conditional on what each caller passes.
   // Resolve that information across the complete project graph before seeding

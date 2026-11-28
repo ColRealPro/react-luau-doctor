@@ -6,6 +6,7 @@ import type {
   EffectWorkerIndexInput,
   IndexedEffectWorkerModule,
 } from "./project-effects";
+import { mergeDependencyLookups, type DependencyLookup } from "./dependency-modules";
 import { mergeTimings, type Timings } from "./timings";
 import type { SourceEffectModuleSummary } from "./types";
 
@@ -22,6 +23,7 @@ export interface ReactScanWorkerResponse {
   type: "react-scan";
   results: ReactFileAnalysisResult[];
   timings: Timings;
+  dependencyLookups: DependencyLookup[];
 }
 
 export interface EffectIndexWorkerRequest {
@@ -35,6 +37,7 @@ export interface EffectIndexWorkerResponse {
   type: "effect-index";
   modules: IndexedEffectWorkerModule[];
   timings: Timings;
+  dependencyLookups: DependencyLookup[];
 }
 
 export interface EffectAnalyzeWorkerRequest {
@@ -47,6 +50,7 @@ export interface EffectAnalyzeWorkerResponse {
   type: "effect-analyze";
   modules: AnalyzedEffectWorkerModule[];
   timings: Timings;
+  dependencyLookups: DependencyLookup[];
 }
 
 export interface ReactScanWorkerProgress {
@@ -244,6 +248,7 @@ export class AnalysisWorkerPool {
           return;
         }
         mergeTimings(response.timings);
+        mergeDependencyLookups(response.dependencyLookups);
         resolve(response);
       };
       const onError = (error: Error): void => {

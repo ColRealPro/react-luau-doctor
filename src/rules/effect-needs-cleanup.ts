@@ -1,6 +1,9 @@
 import type { SyntaxNode } from "../syntax";
-import type { FixPreview, FunctionInfo, RuleContext, RuleDefinition, Severity } from "../types";
+import type { CleanupClassSummary, DiagnosticInput, FixPreview, FunctionInfo, RuleContext, RuleDefinition, Severity } from "../types";
+import { resolveLocalValue } from "../ast/local-values";
 import { sameNode } from "../ast/walk";
+import { dependencyCleanupClass } from "../dependency-modules";
+import { normalizeRequireTarget, resolveModuleReference } from "../module-resolution";
 import { functionYieldPoint } from "../roblox-semantics";
 import { callNameNode, declarationNames, firstFunctionArgument, functionInfoForNode } from "./helpers";
 
@@ -13,9 +16,6 @@ interface Resource {
   cleanupMatches(cleanupText: string, variable: string | null, call: SyntaxNode): boolean;
 }
 
-const ALWAYS_MANAGED_METHOD = /:GiveTask$/;
-const GENERIC_MANAGER_METHOD = /:(?:Add|AddTask|AddObject|Track)$/;
-const MANAGER_ROOT = /(?:maid|trove|janitor|cleaner|cleanup|scope|bin|disposer)(?:$|[._])/i;
 const CONNECTION_RETURNING_METHODS = new Set(["BindToSimulation", "SubscribeAsync", "OnUpdate"]);
 
 function escapeRegExp(value: string): string {
@@ -174,21 +174,110 @@ function cleanupCallsDisposer(cleanupText: string, variable: string): boolean {
   return new RegExp(`(?:^|[^A-Za-z0-9_.:])${escapeRegExp(variable)}\\s*\\(`, "s").test(cleanupText);
 }
 
-function isManagedByCleanupContainer(call: SyntaxNode, context: RuleContext, callback: FunctionInfo): boolean {
-  let current = call.parent;
-  while (current && !sameNode(current, callback.node)) {
-    if (current.type === "function_call") {
-      const path = context.getCallPath(current) ?? "";
-      if (ALWAYS_MANAGED_METHOD.test(path)) return true;
-      if (GENERIC_MANAGER_METHOD.test(path)) {
-        const receiver = path.split(":", 1)[0] ?? "";
-        if (MANAGER_ROOT.test(receiver)) return true;
-      }
-    }
-    if (current.type === "function_definition" || current.type === "function_declaration") return false;
-    current = current.parent;
+function methodReceiver(call: SyntaxNode): SyntaxNode | null {
+  const callee = call.namedChildren[0];
+  return callee?.type === "method_index_expression" ? callee.namedChildren[0] ?? null : null;
+}
+
+// A resource passed into a method call belongs to that object from then on, whether passed directly or through its local
+function handedTo(resource: Resource, callback: FunctionInfo, context: RuleContext): SyntaxNode | null {
+  const call = resource.call;
+
+  for (let child = call, current = call.parent; current && !sameNode(current, callback.node); child = current, current = current.parent) {
+    if (current.type === "function_definition" || current.type === "function_declaration") return null;
+    if (current.type !== "function_call" || child.type !== "arguments") continue;
+
+    const receiver = methodReceiver(current);
+    if (receiver) return receiver;
   }
-  return false;
+
+  if (!callback.body || !resource.variable || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(resource.variable)) return null;
+
+  for (const node of context.walk(callback.body)) {
+    if (node.type !== "identifier" || node.text !== resource.variable || node.startIndex < call.endIndex) continue;
+    if (node.parent?.type !== "arguments" || !node.parent.parent || context.nearestFunction(node) !== callback) continue;
+
+    const receiver = methodReceiver(node.parent.parent);
+    if (receiver) return receiver;
+  }
+
+  return null;
+}
+
+function requiredClass(requireCall: SyntaxNode, context: RuleContext): CleanupClassSummary | null {
+  const target = context.callArguments(requireCall)[0];
+  if (!target) return null;
+
+  const scanned = resolveModuleReference(normalizeRequireTarget(target.text, context), context.project.sourceEffects);
+  if (scanned) return scanned.cleanupClass ?? null;
+
+  return dependencyCleanupClass(target.text, context);
+}
+
+// Follows the owner to where it is built, such as `local trove = Trove.new()`, and reads that class
+function ownerClass(owner: SyntaxNode, context: RuleContext): CleanupClassSummary | null {
+  const value = resolveLocalValue(context, owner)?.value;
+  if (!value) return null;
+
+  for (const node of context.walk(value)) {
+    if (node.type !== "function_call") continue;
+
+    const callee = node.namedChildren[0];
+    if (callee?.type !== "dot_index_expression" && callee?.type !== "method_index_expression") continue;
+
+    const [object, member] = callee.namedChildren;
+    if (object?.type !== "identifier" || !member) continue;
+
+    const required = resolveLocalValue(context, object)?.value;
+    if (required?.type !== "function_call" || context.getCallPath(required) !== "require") continue;
+
+    const summary = requiredClass(required, context);
+    if (summary?.constructors.includes(member.text)) return summary;
+  }
+
+  return null;
+}
+
+// `trove:Connect(signal, fn)` makes a connection the trove owns, which only its class can show
+function classReceiver(call: SyntaxNode, context: RuleContext): SyntaxNode | null {
+  const receiver = methodReceiver(call);
+  return receiver && ownerClass(receiver, context) ? receiver : null;
+}
+
+function ownedResourceFinding(resource: Resource, owner: SyntaxNode, cleanup: string[], context: RuleContext): DiagnosticInput | null {
+  const name = owner.text.replace(/\s+/g, "");
+  const calledOnOwner = new RegExp(`(?:^|[^A-Za-z0-9_.:])${escapeRegExp(name)}\\s*:\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\(`, "g");
+  const methods = [...new Set(cleanup.flatMap((text) => [...text.matchAll(calledOnOwner)].map((match) => match[1]!)))];
+  const finding = (message: string, help: string): DiagnosticInput => ({
+    node: callNameNode(resource.call),
+    severity: resource.severity ?? "warning",
+    message,
+    help,
+  });
+
+  if (methods.length === 0) {
+    return finding(
+      `Effect hands a ${resource.label} to ${name}, but its cleanup never cleans ${name}`,
+      `Clean ${name} in the returned cleanup, or release the ${resource.label} there directly`,
+    );
+  }
+
+  const summary = ownerClass(owner, context);
+  const calls = methods.map((method) => `${name}:${method}`).join(", ");
+
+  if (!summary) {
+    return finding(
+      `Effect hands a ${resource.label} to ${name}, and Doctor could not read the class of ${name} to check that ${calls} releases it`,
+      `If the class comes from a package, install your packages so Doctor can read it. Otherwise release the ${resource.label} directly in the returned cleanup`,
+    );
+  }
+
+  if (methods.some((method) => summary.releasing.includes(method))) return null;
+
+  return finding(
+    `Effect hands a ${resource.label} to ${name}, but ${calls} in its cleanup ${methods.length > 1 ? "do" : "does"} not release what ${name} holds`,
+    `Call the method of ${name} that disconnects or destroys what it holds in the returned cleanup`,
+  );
 }
 
 function localFunctionByName(callback: FunctionInfo, name: string, context: RuleContext): SyntaxNode | null {
@@ -552,7 +641,7 @@ export const effectNeedsCleanup: RuleDefinition = {
   severity: "warning",
   description: "Effects that create owned resources or outliving tasks should return matching cleanup.",
   run(context) {
-    const diagnostics = [];
+    const diagnostics: DiagnosticInput[] = [];
 
     for (const call of context.findCalls()) {
       const rawPath = context.getCallPath(call);
@@ -569,11 +658,19 @@ export const effectNeedsCleanup: RuleDefinition = {
       for (const candidate of context.walk(callbackNode)) {
         if (candidate.type !== "function_call") continue;
         if (context.nearestFunction(candidate) !== callback) continue;
-        if (isManagedByCleanupContainer(candidate, context, callback)) continue;
         const resource = classifyResource(candidate, context, callback);
         if (!resource) continue;
         if (cleanup.some((text) => resource.cleanupMatches(text, resource.variable, resource.call))) continue;
-        missing.push(resource);
+
+        const handed = handedTo(resource, callback, context);
+        if (handed) {
+          const finding = ownedResourceFinding(resource, handed, cleanup, context);
+          if (finding) diagnostics.push(finding);
+          continue;
+        }
+
+        const receiver = classReceiver(candidate, context);
+        if (!receiver || ownedResourceFinding(resource, receiver, cleanup, context)) missing.push(resource);
       }
 
       if (missing.length === 0) continue;

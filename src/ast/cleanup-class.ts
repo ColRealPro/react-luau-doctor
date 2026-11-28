@@ -1,0 +1,395 @@
+import type { SyntaxNode } from "../syntax";
+import type { CleanupClassSummary } from "../types";
+import { unwrapExpression } from "./local-values";
+import { parameterBindingNames, variableListTargets } from "./walk";
+
+export interface ModuleCleanupClass {
+  summary: CleanupClassSummary | null;
+  /** The argument of the require a module only re-exports */
+  forward: string | null;
+}
+
+// Roblox's own release methods for connections and Instances, and Luau's for threads
+const RELEASING_METHODS = new Set(["Disconnect", "Destroy"]);
+const RELEASING_FUNCTIONS = new Set(["task.cancel", "coroutine.close"]);
+// These run their first argument, so `pcall(task.cancel, thread)` releases like a direct call
+const CALLING_WRAPPERS = new Set(["pcall", "xpcall", "task.spawn", "task.defer"]);
+
+function calleeOf(call: SyntaxNode): SyntaxNode | undefined {
+  const callee = call.namedChildren[0];
+  return callee && unwrapExpression(callee);
+}
+
+function argumentsOf(call: SyntaxNode): SyntaxNode[] {
+  return call.namedChildren.find((child) => child.type === "arguments")?.namedChildren ?? [];
+}
+
+function bodyOf(fn: SyntaxNode): SyntaxNode | undefined {
+  return fn.namedChildren.find((child) => child.type === "block");
+}
+
+function isFunction(node: SyntaxNode): boolean {
+  return node.type === "function_definition" || node.type === "function_declaration";
+}
+
+// Code in nested functions runs later or not at all, so only the function's own statements count
+function* ownNodes(node: SyntaxNode): Generator<SyntaxNode> {
+  for (const child of node.namedChildren) {
+    if (isFunction(child)) continue;
+    yield child;
+    yield* ownNodes(child);
+  }
+}
+
+function mentions(node: SyntaxNode | undefined, names: Set<string>): boolean {
+  if (!node || names.size === 0) return false;
+  if (node.type === "identifier" || node.type === "vararg_expression") return names.has(node.text);
+  return node.namedChildren.some((child) => !isFunction(child) && mentions(child, names));
+}
+
+function isNil(node: SyntaxNode | undefined, nils: Set<string>): boolean {
+  const expression = node && unwrapExpression(node);
+  return expression?.type === "nil" || (expression?.type === "identifier" && nils.has(expression.text));
+}
+
+// Whether a condition holds while the named values are nil, or undefined when it depends on anything else
+function truthWhenNil(node: SyntaxNode | undefined, nils: Set<string>): boolean | undefined {
+  if (!node) return undefined;
+  const expression = unwrapExpression(node);
+  if (expression.type === "nil" || expression.type === "false") return false;
+  if (expression.type === "true") return true;
+  if (expression.type === "identifier") return nils.has(expression.text) ? false : undefined;
+
+  const operator = expression.children.find((child) => ["not", "and", "or", "==", "~="].includes(child.type))?.type;
+  const [left, right] = expression.namedChildren;
+
+  if (expression.type === "unary_expression" && operator === "not") {
+    const operand = truthWhenNil(left, nils);
+    return operand === undefined ? undefined : !operand;
+  }
+
+  if (expression.type !== "binary_expression") return undefined;
+  if (operator === "==" || operator === "~=") return isNil(left, nils) && isNil(right, nils) ? operator === "==" : undefined;
+
+  const leftTruth = truthWhenNil(left, nils);
+  const rightTruth = truthWhenNil(right, nils);
+  if (operator === "and") return leftTruth === false || rightTruth === false ? false : leftTruth && rightTruth;
+  if (operator === "or") return leftTruth === true || rightTruth === true ? true : leftTruth === false && rightTruth === false ? false : undefined;
+
+  return undefined;
+}
+
+// The code that runs when no arguments are passed. A branch that depends on an argument in a way Doctor
+// cannot settle is left out, since only the caller decides whether it runs
+function* runningNodes(node: SyntaxNode, arguments_: Set<string>, nils: Set<string>): Generator<SyntaxNode> {
+  for (const child of node.namedChildren) {
+    if (isFunction(child)) continue;
+
+    if (child.type === "if_statement") {
+      yield* takenBranches(child, arguments_, nils);
+      continue;
+    }
+
+    const condition = child.type === "while_statement" || child.type === "for_statement" ? child.namedChildren[0] : undefined;
+    const truth = truthWhenNil(condition, nils);
+    if (condition && (truth === false || (truth === undefined && mentions(condition, arguments_)))) continue;
+
+    yield child;
+    yield* runningNodes(child, arguments_, nils);
+  }
+}
+
+function* takenBranches(statement: SyntaxNode, arguments_: Set<string>, nils: Set<string>): Generator<SyntaxNode> {
+  const clauses = [statement, ...statement.namedChildren.filter((child) => child.type === "elseif_statement" || child.type === "else_statement")];
+
+  for (const clause of clauses) {
+    const condition = clause.type === "else_statement" ? undefined : clause.namedChildren[0];
+    const truth = condition ? truthWhenNil(condition, nils) : true;
+
+    if (condition) {
+      yield condition;
+      yield* runningNodes(condition, arguments_, nils);
+    }
+
+    if (truth === false) continue;
+
+    if (truth === undefined && mentions(condition, arguments_)) {
+      // A branch that may or may not run leaves whatever it assigns unknown
+      for (const node of ownNodes(statement)) {
+        if (node.type === "assignment_statement") assignmentParts(node).targets.forEach((target) => nils.delete(target.text));
+      }
+      return;
+    }
+
+    const block = clause.namedChildren.find((child) => child.type === "block");
+    if (block) {
+      yield block;
+      yield* runningNodes(block, arguments_, nils);
+    }
+
+    if (truth === true) return;
+  }
+}
+
+function parametersOf(fn: SyntaxNode): string[] {
+  const parameters = fn.namedChildren.find((child) => child.type === "parameters");
+  const variadic = parameters?.namedChildren.some((parameter) => parameter.namedChildren.some((child) => child.type === "vararg_expression"));
+  const names = [...parameterBindingNames(parameters), ...(variadic ? ["..."] : [])];
+  const declaredAsMethod = fn.type === "function_declaration" && fn.namedChildren[0]?.type === "method_index_expression";
+  return declaredAsMethod ? ["self", ...names] : names;
+}
+
+function isRequireCall(node: SyntaxNode | undefined): boolean {
+  return node?.type === "function_call" && calleeOf(node)?.text === "require";
+}
+
+function assignmentParts(statement: SyntaxNode): { targets: SyntaxNode[]; values: SyntaxNode[] } {
+  const assignment = statement.type === "assignment_statement"
+    ? statement
+    : statement.namedChildren.find((child) => child.type === "assignment_statement");
+  const targets = variableListTargets(assignment?.namedChildren.find((child) => child.type === "variable_list"));
+  const values = assignment?.namedChildren.find((child) => child.type === "expression_list")?.namedChildren ?? [];
+
+  return { targets: targets.map(unwrapExpression), values: values.map(unwrapExpression) };
+}
+
+function singleAssignment(statement: SyntaxNode): { target: SyntaxNode; value: SyntaxNode } | null {
+  const { targets, values } = assignmentParts(statement);
+  return targets.length === 1 && values.length === 1 ? { target: targets[0]!, value: values[0]! } : null;
+}
+
+function member(node: SyntaxNode | undefined, owners: Set<string>): string | null {
+  if (node?.type !== "dot_index_expression" && node?.type !== "method_index_expression") return null;
+  const [object, name] = node.namedChildren;
+  const owner = object && unwrapExpression(object);
+
+  return owner?.type === "identifier" && owners.has(owner.text) && name ? name.text : null;
+}
+
+// Cleanup libraries call each object's own release method by a computed name, as in `object[method](object)`
+function isDynamicIndex(node: SyntaxNode): boolean {
+  if (node.type !== "bracket_index_expression") return false;
+  const [object, key] = node.namedChildren;
+
+  return object?.text !== "self" && key?.type !== "string" && key?.type !== "number";
+}
+
+function sameValue(left: SyntaxNode | undefined, right: SyntaxNode | undefined): boolean {
+  return Boolean(left && right) && left!.text.replace(/\s+/g, "") === right!.text.replace(/\s+/g, "");
+}
+
+function isReleasingMember(node: SyntaxNode): boolean {
+  if (node.type !== "dot_index_expression" && node.type !== "method_index_expression") return false;
+  const [object, name] = node.namedChildren;
+
+  return object?.text !== "self" && Boolean(name && RELEASING_METHODS.has(name.text));
+}
+
+function returnedExpression(root: SyntaxNode): SyntaxNode | undefined {
+  const statements = root.namedChildren.filter((child) => child.type === "return_statement");
+  const value = statements.at(-1)?.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0];
+
+  return value && unwrapExpression(value);
+}
+
+/** Reads the class a module returns: how to build it, and which of its methods release what it holds */
+export function moduleCleanupClass(root: SyntaxNode): ModuleCleanupClass {
+  const none = { summary: null, forward: null };
+  const returned = returnedExpression(root);
+  if (returned && isRequireCall(returned)) return { summary: null, forward: argumentsOf(returned)[0]?.text ?? null };
+
+  // Constructors are recognized by their setmetatable call, so most modules are ruled out by their text alone
+  const constructs = root.text.includes("setmetatable");
+  if (!constructs && (returned?.type !== "identifier" || !root.text.includes("require"))) return none;
+
+  const topLevelValues = new Map<string, SyntaxNode>();
+
+  for (const statement of root.namedChildren) {
+    if (statement.type !== "variable_declaration") continue;
+    const assignment = singleAssignment(statement);
+    if (assignment?.target.type === "identifier") topLevelValues.set(assignment.target.text, assignment.value);
+  }
+
+  if (returned?.type === "identifier" && isRequireCall(topLevelValues.get(returned.text))) {
+    return { summary: null, forward: argumentsOf(topLevelValues.get(returned.text)!)[0]?.text ?? null };
+  }
+
+  if (!constructs) return none;
+
+  // Exported names map to the class table's members, directly or through a table of constructors
+  let classTable: string | null = null;
+  const exported = new Map<string, string>();
+
+  if (returned?.type === "identifier") {
+    classTable = returned.text;
+  } else if (returned?.type === "table_constructor") {
+    for (const field of returned.namedChildren) {
+      const [key, value] = field.namedChildren;
+      const reference = value && unwrapExpression(value);
+      const [object, name]: Array<SyntaxNode | undefined> = reference?.type === "dot_index_expression" ? reference.namedChildren : [];
+      if (!key || object?.type !== "identifier" || !name) continue;
+      if (classTable && classTable !== object.text) return { summary: null, forward: null };
+      classTable = object.text;
+      exported.set(key.text, name.text);
+    }
+  }
+
+  if (!classTable) return none;
+
+  const classNames = new Set([classTable]);
+  for (const [name, value] of topLevelValues) {
+    if (value.type === "identifier" && classNames.has(value.text)) classNames.add(name);
+  }
+
+  const methods = new Map<string, SyntaxNode>();
+  const aliases = new Map<string, string>();
+  const localFunctions = new Map<string, SyntaxNode>();
+
+  for (const statement of root.namedChildren) {
+    if (statement.type === "function_declaration") {
+      const name = statement.namedChildren[0];
+      const method = member(name, classNames);
+      if (method) methods.set(method, statement);
+      else if (name?.type === "identifier") localFunctions.set(name.text, statement);
+      continue;
+    }
+
+    const assignment = singleAssignment(statement);
+    if (!assignment) continue;
+
+    const method = member(assignment.target, classNames);
+    const value = assignment.value;
+
+    if (method && value.type === "function_definition") methods.set(method, value);
+    else if (method && member(value, classNames)) aliases.set(method, member(value, classNames)!);
+    else if (method && value.type === "identifier" && localFunctions.has(value.text)) methods.set(method, localFunctions.get(value.text)!);
+    else if (assignment.target.type === "identifier" && value.type === "function_definition") localFunctions.set(assignment.target.text, value);
+  }
+
+  const methodNamed = (name: string): SyntaxNode | undefined => {
+    const seen = new Set<string>();
+    let current = name;
+    while (aliases.has(current) && !seen.has(current)) {
+      seen.add(current);
+      current = aliases.get(current)!;
+    }
+    return methods.get(current);
+  };
+
+  const releasing = new Map<string, boolean>();
+
+  // Whether calling fn releases something, given which parameters hold the caller's own arguments and which are nil
+  const releases = (fn: SyntaxNode, arguments_: Set<string>, absent: Set<string>): boolean => {
+    const key = `${fn.id}:${[...arguments_].sort().join(",")}:${[...absent].sort().join(",")}`;
+    const known = releasing.get(key);
+    if (known !== undefined) return known;
+
+    // A recursive call proves nothing by itself, so it counts as not releasing
+    releasing.set(key, false);
+    const body = bodyOf(fn);
+    // Values built from the caller's arguments only release what the caller names, so they prove nothing
+    const fromArguments = new Set(arguments_);
+    const nils = new Set(absent);
+    // Locals holding a release method, with the object it belongs to
+    const releasingLocals = new Map<string, SyntaxNode | undefined>();
+    let result = false;
+
+    const releasesThrough = (callee: SyntaxNode | undefined, passed: SyntaxNode[]): boolean => {
+      if (!callee) return false;
+      const parameters = parametersOf(callee);
+      const last = passed.at(-1) && unwrapExpression(passed.at(-1)!);
+      // A trailing call or vararg can fill any number of parameters
+      const expands = last?.type === "function_call" || last?.type === "vararg_expression";
+      const forwarded = new Set(parameters.filter((_, index) => passed[index] && mentions(passed[index], fromArguments)));
+      const missing = new Set(parameters.filter((name, index) => name !== "..." && (passed[index] ? isNil(passed[index], nils) : !expands)));
+      return releases(callee, forwarded, missing);
+    };
+
+    for (const node of body ? runningNodes(body, fromArguments, nils) : []) {
+      if (node.type === "variable_declaration" || node.type === "assignment_statement") {
+        const { targets, values } = assignmentParts(node);
+        const names = targets.filter((target) => target.type === "identifier").map((target) => target.text);
+        const value = values.length === 1 ? values[0] : undefined;
+        names.forEach((name) => nils.delete(name));
+
+        if (values.some((candidate) => mentions(candidate, fromArguments))) names.forEach((name) => fromArguments.add(name));
+        else if (names.length === 1 && value && (isDynamicIndex(value) || isReleasingMember(value))) releasingLocals.set(names[0]!, value.namedChildren[0]);
+        continue;
+      }
+
+      if (node.type !== "function_call") continue;
+
+      const wrapped = CALLING_WRAPPERS.has(calleeOf(node)?.text ?? "") ? argumentsOf(node)[0] : undefined;
+      const callee = wrapped ? unwrapExpression(wrapped) : calleeOf(node);
+      if (!callee) continue;
+
+      const passed = wrapped ? argumentsOf(node).slice(1) : argumentsOf(node);
+      const receiver = callee.type === "method_index_expression" ? callee.namedChildren[0] : undefined;
+      const passedWithSelf = receiver ? [receiver, ...passed] : passed;
+      const target = callee.type === "identifier" || RELEASING_FUNCTIONS.has(callee.text) ? passed[0] : callee.namedChildren[0];
+      const ownTarget = !mentions(target, fromArguments);
+
+      if (receiver?.text === "self") {
+        const method = callee.namedChildren[1] && methodNamed(callee.namedChildren[1].text);
+        result = releasesThrough(method, passedWithSelf);
+      } else if (member(callee, classNames)) {
+        result = releasesThrough(methodNamed(member(callee, classNames)!), passedWithSelf);
+      } else if (RELEASING_FUNCTIONS.has(callee.text) || isReleasingMember(callee)) {
+        result = ownTarget;
+      } else if (isDynamicIndex(callee)) {
+        result = ownTarget && sameValue(passed[0], callee.namedChildren[0]);
+      } else if (callee.type === "identifier") {
+        const method = releasingLocals.has(callee.text);
+        result = (method && ownTarget && sameValue(passed[0], releasingLocals.get(callee.text)))
+          || releasesThrough(localFunctions.get(callee.text), passed);
+      }
+
+      if (result) break;
+    }
+
+    releasing.set(key, result);
+    return result;
+  };
+
+  const constructsInstance = (fn: SyntaxNode): boolean => {
+    const body = bodyOf(fn);
+
+    for (const node of body ? ownNodes(body) : []) {
+      if (node.type !== "function_call" || calleeOf(node)?.text !== "setmetatable") continue;
+      const metatable = argumentsOf(node)[1] && unwrapExpression(argumentsOf(node)[1]!);
+      if (metatable?.type === "identifier" && classNames.has(metatable.text)) return true;
+      if (metatable?.type !== "table_constructor") continue;
+
+      for (const field of metatable.namedChildren) {
+        const [key, value] = field.namedChildren;
+        if (key?.text === "__index" && value && classNames.has(unwrapExpression(value).text)) return true;
+      }
+    }
+
+    return false;
+  };
+
+  const constructorMembers = [...methods].filter(([, fn]) => constructsInstance(fn)).map(([name]) => name);
+  const constructors = exported.size > 0
+    ? [...exported].filter(([, name]) => constructorMembers.includes(name)).map(([key]) => key)
+    : constructorMembers;
+  if (constructors.length === 0) return { summary: null, forward: null };
+
+  const names = [...new Set([...methods.keys(), ...aliases.keys()])];
+  // Cleanup calls release everything without saying what, so methods are judged as called with no arguments
+  const releasesWithoutArguments = (fn: SyntaxNode) => {
+    const parameters = new Set(parametersOf(fn).filter((name) => name !== "self"));
+    return releases(fn, parameters, parameters);
+  };
+
+  return {
+    summary: {
+      constructors: constructors.sort(),
+      releasing: names.filter((name) => {
+        const fn = methodNamed(name);
+        return fn !== undefined && releasesWithoutArguments(fn);
+      }).sort(),
+    },
+    forward: null,
+  };
+}

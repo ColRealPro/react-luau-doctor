@@ -15,6 +15,7 @@
 
 - When several findings come from the same piece of code, the score counts them once. Each one is still listed, and the summary says how many were grouped
 - Directory scans skip hidden folders such as `.worktrees`
+- `effect-needs-cleanup` no longer assumes a connection is cleaned up just because it's given to something named `maid` or `trove`. Doctor now reads the actual class, even from your installed packages, and checks that your cleanup really disconnects it. Giving a connection to a Maid your cleanup never cleans, like one passed in through props, is now reported
 
 ### Fixed
 

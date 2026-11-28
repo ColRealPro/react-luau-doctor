@@ -176,6 +176,14 @@ export interface HookReturnSummary {
   fields: Record<string, HookValue>;
 }
 
+/** A class whose instances hold resources, read from the module that defines it */
+export interface CleanupClassSummary {
+  /** Functions on the class table that return a new instance */
+  constructors: string[];
+  /** Instance methods that disconnect, destroy or cancel what the instance holds */
+  releasing: string[];
+}
+
 export interface SourceEffectModuleSummary {
   effectfulMembers: Set<string>;
   /** Path to the outside change for each effectful member, keyed by member name or "" for the export */
@@ -194,6 +202,10 @@ export interface SourceEffectModuleSummary {
   instanceFactories: Set<string>;
   /** Set when the module exports a hook */
   hookReturn?: HookReturnSummary;
+  /** Set when the module exports a class with constructors */
+  cleanupClass?: CleanupClassSummary;
+  /** Id of the scanned module this one re-exports its class from */
+  cleanupForward?: string;
 }
 
 export interface ComponentExportSummary {
