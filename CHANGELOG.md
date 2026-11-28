@@ -13,20 +13,20 @@
 
 ### Changed
 
-- When several findings come from the same piece of code, the score counts them once. Each one is still listed, and the summary says how many were grouped
-- Directory scans skip hidden folders such as `.worktrees`
+- If several findings come from the same mistake, the score only counts it once. You still see every finding, and the summary tells you how many were grouped
+- Scanning a folder now skips hidden folders like `.worktrees`
 - `effect-needs-cleanup` no longer assumes a connection is cleaned up just because it's given to something named `maid` or `trove`. Doctor now reads the actual class, even from your installed packages, and checks that your cleanup really disconnects it. Giving a connection to a Maid your cleanup never cleans, like one passed in through props, is now reported
 
 ### Fixed
 
-- Requires resolve to the exact file through `.luaurc` aliases, `@self`, relative paths and `script.Parent`. Before, two modules with the same name, as in monorepos, turned off the checks that follow code across files
-- React packages with hyphenated names, such as `react-lua`, are recognized as React, and packages that only start with `react-`, such as `react-ripple`, no longer are
-- Dependency tables and props wrapped in a type cast are checked like any other, instead of being skipped
-- `exhaustive-deps` no longer decides from a name such as `setValue` or `spring` that a custom hook's result never changes. It reads the hook's code instead: a result that never changes can be left out, a function the hook rebuilds every render gets a warning that explains why, and anything else is reported as a missing dependency
-- `exhaustive-deps` warns about calls inside the dependency table, such as `{ drag.isActive() }`
-- `exhaustive-deps` names `plugin` as the missing dependency instead of `plugin:GetMouse().Icon`
-- `no-array-index-as-key` no longer reports string keys shown by a type annotation or cast, loops over props, constant arrays that never change order, or elements stored in data rows rather than rendered as children
-- `rules-of-hooks` no longer reports hooks inside an anonymous function passed to another function outside any component, such as `renderHook(function() ... end)` in tests. React's own rule does the same, and hooks in such functions inside a component are still reported
+- Two modules with the same name, which is common in monorepos, no longer switch off the checks that follow your code between files. Requires now point to the right file whether they use `.luaurc` aliases, `@self`, relative paths or `script.Parent`
+- Packages named like `react-lua` are now recognized as React, and packages that just start with `react-`, like `react-ripple`, aren't anymore
+- Dependency lists and props wrapped in a type cast (`::`) are now checked instead of skipped
+- `exhaustive-deps` no longer assumes a custom hook's result never changes just because it's named something like `setValue` or `spring`. Doctor now reads the hook itself. Values that really never change can be left out, functions the hook recreates every render get a warning explaining why, and anything else is reported as missing
+- `exhaustive-deps` now warns about function calls inside the dependency list, like `{ drag.isActive() }`
+- `exhaustive-deps` now says `plugin` is the missing dependency instead of `plugin:GetMouse().Icon`
+- `no-array-index-as-key` no longer reports keys that are typed or cast as strings, loops over props, lists that never change order, or elements that are stored in data instead of rendered
+- `rules-of-hooks` no longer reports hooks in a function passed to something outside a component, like `renderHook(function() ... end)` in tests. This matches React's own rule, and the same code inside a component is still reported
 
 ## 0.22.1
 
