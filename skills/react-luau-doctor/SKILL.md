@@ -1,6 +1,6 @@
 ---
 name: react-luau-doctor
-description: Use before committing changes to React-Luau code (Roblox `.lua`/`.luau` components or hooks), and whenever the user asks to run, use, or check with react-luau-doctor
+description: Always use before committing changes to React-Luau code (Roblox `.lua`/`.luau` components or hooks), and whenever the user asks to run, use, or check with react-luau-doctor
 ---
 
 # React-Luau Doctor
