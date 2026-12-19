@@ -23,6 +23,9 @@
 - `exhaustive-deps` and `no-effect-with-fresh-deps` now check custom hooks that take a dependency list and pass it on to React, like `useSignal(signal, callback, deps)`. A callback that reads a value its list leaves out is reported where you call the hook, including when the list is left out and the hook falls back to `{}`. The hook itself no longer gets a "dynamic unpack" suggestion for unpacking the list it was given
 - `no-effect-with-fresh-deps` now reports bindings made during render, like `binding:map(...)` or `React.joinBindings(...)`, in a dependency list. They're a new binding every render, so the hook runs again every time
 
+- `no-derived-state-effect` now also reports values computed by a helper in the same file that only calculates, or by functions like `math.max`, when the effect lists everything the helper reads
+- `no-derived-state-effect` now suggests a fix for effects that only copy a value into state while a condition holds, like `if props.active then setShown(true) end`. Nothing sets the state back, so it stops following its source. This is a suggestion, since keeping the last value on purpose, for example for an exit animation, is fine
+
 ### Fixed
 
 - Two modules with the same name, which is common in monorepos, no longer switch off the checks that follow your code between files. Requires now point to the right file whether they use `.luaurc` aliases, `@self`, relative paths or `script.Parent`

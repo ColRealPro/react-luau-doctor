@@ -1,14 +1,17 @@
 import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
-import { nodeKey, rootIdentifier } from "../ast/walk";
-import { unwrapExpression } from "../ast/local-values";
+import { nodeKey, normalizeExpressionText, rootIdentifier } from "../ast/walk";
+import { resolveLocalFunction, unwrapExpression } from "../ast/local-values";
+import { capturedNames, loopBindingNames } from "../ast/captures";
 import { freshValueKind, isRenderCreatedBinding } from "../ast/value-identity";
 import { calledHookSummary } from "../ast/hook-returns";
 import { resolveDependencyTable } from "./dependency-tables";
+import { isPureCallPath } from "./exhaustive-deps";
 
 import {
   callNameNode,
   containsUnshadowedIdentifier,
+  declarationNames,
   dependencyExpressions,
   functionInfoForNode,
   isEffectPath,
@@ -96,9 +99,134 @@ function directTopLevelCalls(
   );
 }
 
-function hasCall(node: SyntaxNode, context: RuleContext): boolean {
+const pureFunctions = new WeakMap<RuleContext, Map<number, boolean>>();
+
+// A local function can run during render when it only computes: no writes outside itself and no calls that could yield
+function isPureLocalFunction(
+  context: RuleContext,
+  fn: FunctionInfo,
+  visiting: Set<number>,
+): boolean {
+  let cache = pureFunctions.get(context);
+
+  if (!cache) {
+    cache = new Map();
+    pureFunctions.set(context, cache);
+  }
+
+  const key = nodeKey(fn.node);
+  const cached = cache.get(key);
+
+  if (cached !== undefined) return cached;
+  if (visiting.has(key) || !fn.body) return false;
+
+  visiting.add(key);
+
+  const locals = new Set(fn.parameters);
+
+  for (const node of context.walk(fn.body)) {
+    if (node.type === "variable_declaration")
+      for (const name of declarationNames(node)) locals.add(name);
+    else if (node.type === "for_statement")
+      for (const name of loopBindingNames(node)) locals.add(name);
+  }
+
+  let pure = true;
+
+  for (const node of context.walk(fn.body)) {
+    if (
+      node.type === "function_definition" ||
+      node.type === "function_declaration"
+    ) {
+      pure = false;
+      break;
+    }
+
+    if (node.type === "function_call" && !isPureCall(context, node, visiting)) {
+      pure = false;
+      break;
+    }
+
+    if (
+      (node.type !== "assignment_statement" &&
+        node.type !== "update_statement") ||
+      node.parent?.type === "variable_declaration"
+    )
+      continue;
+
+    const targets =
+      node.namedChildren.find((child) => child.type === "variable_list")
+        ?.namedChildren ?? [];
+
+    // Writing a field of a parameter changes the caller's table
+    const writesOutside = targets.some((target) => {
+      const root = rootIdentifier(target.text);
+      if (!root || !locals.has(root)) return true;
+      return target.type !== "identifier" && fn.parameters.includes(root);
+    });
+
+    if (writesOutside) {
+      pure = false;
+      break;
+    }
+  }
+
+  visiting.delete(key);
+  cache.set(key, pure);
+
+  return pure;
+}
+
+function isPureCall(
+  context: RuleContext,
+  call: SyntaxNode,
+  visiting = new Set<number>(),
+): boolean {
+  const rawPath = context.getCallPath(call);
+
+  if (!rawPath) return false;
+
+  if (isPureCallPath(normalizeExpressionText(context.resolveCallPath(rawPath))))
+    return true;
+
+  const name = callNameNode(call);
+  const fn = name.type === "identifier" ? resolveLocalFunction(context, name) : null;
+
+  return Boolean(fn && !fn.isHook && !fn.isComponent && isPureLocalFunction(context, fn, visiting));
+}
+
+// Render values a local function reads without taking them as arguments, through any local function it calls
+function hiddenCalleeReads(
+  context: RuleContext,
+  node: SyntaxNode,
+  available: Set<string>,
+  seen = new Set<number>(),
+): Set<string> {
+  const reads = new Set<string>();
+
+  for (const call of context.walk(node)) {
+    if (call.type !== "function_call") continue;
+
+    const name = callNameNode(call);
+    const fn = name.type === "identifier" ? resolveLocalFunction(context, name) : null;
+
+    if (!fn?.body || seen.has(fn.node.id)) continue;
+
+    seen.add(fn.node.id);
+
+    for (const captured of capturedNames(fn.node))
+      if (available.has(captured)) reads.add(captured);
+
+    for (const read of hiddenCalleeReads(context, fn.body, available, seen)) reads.add(read);
+  }
+
+  return reads;
+}
+
+// Values computed through calls only count when every call could run during render instead
+function hasImpureCall(node: SyntaxNode, context: RuleContext): boolean {
   for (const child of context.walk(node)) {
-    if (child.type === "function_call") return true;
+    if (child.type === "function_call" && !isPureCall(context, child)) return true;
   }
 
   return false;
@@ -211,6 +339,40 @@ function guaranteedRepeatedStateChange(
   return false;
 }
 
+function isLiteral(node: SyntaxNode): boolean {
+  return ["true", "false", "nil", "number", "string"].includes(unwrapExpression(node).type);
+}
+
+// `if source then setValue(...) end` as the effect's only work, with no branch that sets it back
+function latchedSetterCalls(
+  context: RuleContext,
+  callback: SyntaxNode,
+  setters: Map<string, string>,
+): { condition: SyntaxNode; calls: SyntaxNode[] } | null {
+  const statements = functionInfoForNode(context, callback)?.body?.namedChildren ?? [];
+  const [statement] = statements;
+
+  if (statements.length !== 1 || statement.type !== "if_statement") return null;
+
+  const [condition, block, ...branches] = statement.namedChildren;
+
+  if (!condition || block?.type !== "block" || branches.length > 0) return null;
+
+  const calls = block.namedChildren;
+
+  if (
+    calls.length === 0 ||
+    !calls.every(
+      (call) =>
+        call.type === "function_call" &&
+        setters.has(context.getCallPath(call) ?? ""),
+    )
+  )
+    return null;
+
+  return { condition, calls };
+}
+
 export const noDerivedStateEffect: RuleDefinition = {
   id: "react-luau/no-derived-state-effect",
   category: "Effects",
@@ -264,7 +426,7 @@ export const noDerivedStateEffect: RuleDefinition = {
         if (
           !argument ||
           argument.type === "function_definition" ||
-          hasCall(argument, context)
+          hasImpureCall(argument, context)
         )
           continue;
 
@@ -275,6 +437,12 @@ export const noDerivedStateEffect: RuleDefinition = {
         );
 
         if (sourceNames.length === 0) continue;
+
+        // A helper that reads values the list leaves out makes the effect a deliberate snapshot
+        const listed = parseDependencyRoots(parts.deps);
+        const hidden = [...hiddenCalleeReads(context, argument, available)];
+
+        if (hidden.some((name) => !listed.has(name))) continue;
 
         diagnostics.push({
           node: callNameNode(setterCall),
@@ -289,6 +457,55 @@ export const noDerivedStateEffect: RuleDefinition = {
             after: `local ${targetState} = ${argument.sourceText}`,
             note: "Remove the state pair and the setter call if the effect has no other work. Keep state when the delay is intentional.",
           },
+        });
+      }
+
+      const latch = latchedSetterCalls(context, parts.callback, setterToValue);
+
+      for (const setterCall of latch?.calls ?? []) {
+        const setter = context.getCallPath(setterCall) ?? "";
+        const targetState = setterToValue.get(setter)!;
+        const argument = context.callArguments(setterCall)[0];
+
+        if (
+          !latch ||
+          !argument ||
+          argument.type === "function_definition" ||
+          hasImpureCall(argument, context) ||
+          hasImpureCall(latch.condition, context) ||
+          setterCalledOutsideCallback(context, owner, parts.callback, setter) ||
+          containsUnshadowedIdentifier(argument, targetState, context, owner) ||
+          containsUnshadowedIdentifier(latch.condition, targetState, context, owner)
+        )
+          continue;
+
+        const sourceNames = [...available].filter(
+          (name) =>
+            name !== targetState &&
+            (containsUnshadowedIdentifier(argument, name, context, owner) ||
+              containsUnshadowedIdentifier(latch.condition, name, context, owner)),
+        );
+
+        if (sourceNames.length === 0) continue;
+
+        const listed = parseDependencyRoots(parts.deps);
+        const hidden = [...hiddenCalleeReads(context, latch.condition, available), ...hiddenCalleeReads(context, argument, available)];
+
+        if (hidden.some((name) => !listed.has(name))) continue;
+
+        const sources = sourceNames.slice(0, 3).join(", ");
+        const condition = latch.condition.sourceText.trim();
+        const shown = condition.length <= 40 && !condition.includes("\n") ? `\`${condition}\`` : "its condition";
+        const constant = isLiteral(argument);
+
+        diagnostics.push({
+          node: callNameNode(setterCall),
+          severity: "suggestion" as const,
+          message: constant
+            ? `${setter}(${argument.sourceText.trim()}) only runs while ${shown} holds and nothing resets ${targetState}, so it stays that way after ${sources} change back`
+            : `${setter}() copies a value derived from ${sources} into state only while ${shown} holds, so ${targetState} keeps its old value once that stops`,
+          explanation: `Nothing sets ${targetState} when ${shown} stops holding, so it no longer follows ${sources}. Keeping the last value on purpose, for example for an exit animation, is fine`,
+          help: `Calculate ${targetState} during render instead, or reset it in the effect when ${shown} stops holding`,
         });
       }
     }

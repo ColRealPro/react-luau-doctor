@@ -15,8 +15,82 @@ ruleTester("react-luau/no-derived-state-effect", {
         end
       `,
     },
+    {
+      name: "values from helpers that change things, read values the list leaves out, or live in other modules are not derived",
+      code: dedent`
+        local Util = require(script.Parent.Util)
+        local cache = {}
+        local function remember(item)
+          cache[item.id] = item
+          return item
+        end
+        local function Component(props)
+          local stats, setStats = React.useState(nil)
+          local order, setOrder = React.useState(nil)
+          local kept, setKept = React.useState(nil)
+          local shown, setShown = React.useState(false)
+          local function snapshot()
+            return #props.items
+          end
+          React.useEffect(function() setStats(Util.getStats(props.item)) end, { props.item })
+          React.useEffect(function() setKept(remember(props.item)) end, { props.item })
+          React.useEffect(function() setOrder(snapshot()) end, { props.tab })
+          React.useEffect(function()
+            if props.active then setShown(true) end
+          end, { props.active })
+          return React.createElement("TextButton", { [React.Event.Activated] = function() setShown(false) end })
+        end
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "values computed by helpers that only calculate are derived state",
+      code: dedent`
+        local function scaled(value)
+          local result = value * 2
+          return result
+        end
+        local function Component(props)
+          local size, setSize = React.useState(0)
+          local width, setWidth = React.useState(0)
+          React.useEffect(function() setSize(scaled(props.size)) end, { props.size })
+          React.useEffect(function() setWidth(math.max(props.width, 0)) end, { props.width })
+        end
+      `,
+      errors: [
+        { line: 8, message: "setSize() stores a value derived from props inside an effect." },
+        { line: 9, message: "setWidth() stores a value derived from props inside an effect." },
+      ],
+    },
+    {
+      name: "state copied only while a condition holds keeps its old value afterwards",
+      code: dedent`
+        local function useEnabled(effects, name)
+          local enabled, setEnabled = React.useState(false)
+          local shown, setShown = React.useState(false)
+          React.useEffect(function()
+            if effects then setEnabled(effects[name] ~= nil) end
+          end, { effects, name })
+          React.useEffect(function()
+            if effects.active then setShown(true) end
+          end, { effects.active })
+          return enabled, shown
+        end
+      `,
+      errors: [
+        {
+          line: 5,
+          severity: "suggestion",
+          message: "setEnabled() copies a value derived from effects, name into state only while `effects` holds, so enabled keeps its old value once that stops",
+        },
+        {
+          line: 8,
+          severity: "suggestion",
+          message: "setShown(true) only runs while `effects.active` holds and nothing resets shown, so it stays that way after effects change back",
+        },
+      ],
+    },
     {
       name: "effect derives state from props",
       code: dedent`

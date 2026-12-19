@@ -251,6 +251,11 @@ function dependencyPathsWithAliases(
 
 const PURE_DERIVED_CALL = /^(?:math\.(?!random(?:seed)?$)[A-Za-z_][A-Za-z0-9_]*|string\.[A-Za-z_][A-Za-z0-9_]*|table\.(?:find|concat|clone|create|isfrozen|pack)|(?:Color3|Vector2|Vector3|UDim|UDim2|CFrame|BrickColor|Rect|NumberRange|NumberSequence|ColorSequence|TweenInfo|Font|Ray|Region3|PhysicalProperties)\.[A-Za-z_][A-Za-z0-9_]*|[^:]+:(?:ToHSV|Lerp|Dot|Cross|FuzzyEq|Inverse|ToObjectSpace|ToWorldSpace))$/;
 
+/** Engine and library calls that only compute a value from their arguments */
+export function isPureCallPath(path: string): boolean {
+  return PURE_DERIVED_CALL.test(path);
+}
+
 function isPureDerivedExpression(node: SyntaxNode, context: RuleContext): boolean {
   for (const candidate of context.walk(node)) {
     if (candidate !== node && (candidate.type === "function_definition" || candidate.type === "function_declaration")) return false;
