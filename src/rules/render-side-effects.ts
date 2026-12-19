@@ -19,9 +19,12 @@ import { callNameNode } from "./helpers";
 
 import {
   type ReachedCall,
-  calledLocalFunction,
+  calledLocalName,
   callsReachedThrough,
+  describeReach,
   executingFunction,
+  innermostCalls,
+  reportedCallNode,
 } from "./local-calls";
 
 interface SourceBinding<T> {
@@ -524,32 +527,6 @@ function renderCalls(context: RuleContext): Array<{
   return result;
 }
 
-function locationText(context: RuleContext, call: SyntaxNode): string {
-  return `${context.getCallPath(call) ?? "call"} at line ${call.startPosition.row + 1}`;
-}
-
-function describeReach(context: RuleContext, reached: ReachedCall): string {
-  const steps = [...reached.via.slice(1), reached.call];
-
-  return reached.via
-    .map((site, index) => `${calledLocalName(context, site)} calls ${locationText(context, steps[index])}`)
-    .join(", then ");
-}
-
-function calledLocalName(context: RuleContext, call: SyntaxNode): string {
-  return calledLocalFunction(context, call)?.name ?? reportedCallNode(context, call).text;
-}
-
-// `pcall(helper)` is reported on the helper rather than on pcall
-function reportedCallNode(context: RuleContext, call: SyntaxNode): SyntaxNode {
-  const path = context.getCallPath(call);
-  const first = context.callArguments(call)[0];
-
-  if ((path === "pcall" || path === "xpcall") && first?.type === "identifier") return first;
-
-  return callNameNode(call);
-}
-
 function reachedDiagnostic(
   context: RuleContext,
   site: SyntaxNode,
@@ -557,10 +534,7 @@ function reachedDiagnostic(
   found: ReachedCall[],
   what: string,
 ) {
-  // A chained call such as `TweenService:Create(...):Play()` is shown by its inner call
-  const evidence = found.filter((entry) =>
-    !found.some((other) => other !== entry && other.call.startIndex >= entry.call.startIndex && other.call.endIndex < entry.call.endIndex),
-  );
+  const evidence = innermostCalls(found);
   const first = evidence[0];
   const path = context.resolveCallPath(context.getCallPath(first.call) ?? "");
   const name = calledLocalName(context, site);

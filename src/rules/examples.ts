@@ -182,6 +182,48 @@ end, {})`,
 	end
 end, {})`,
     note: "Post effects, lights and GUI objects only apply once they are parented",
+  "react-luau/no-yield-in-effect": {
+    before: `React.useEffect(function()
+\tlocal character = player.Character or player.CharacterAdded:Wait()
+\tsetHumanoid(character:WaitForChild("Humanoid"))
+end, { player })`,
+    after: `React.useEffect(function()
+\tlocal thread = task.spawn(function()
+\t\tlocal character = player.Character or player.CharacterAdded:Wait()
+\t\tsetHumanoid(character:WaitForChild("Humanoid"))
+\tend)
+\treturn function()
+\t\ttask.cancel(thread)
+\tend
+end, { player })`,
+    note: "The effect returns right away, and cleanup stops the wait if the player changes first",
+  },
+
+  "react-luau/no-unguarded-async-set-state": {
+    before: `React.useEffect(function()
+\tlocal connection = store.Changed:Connect(function(id)
+\t\tsetTarget(store.load(id):expect())
+\tend)
+\treturn function()
+\t\tconnection:Disconnect()
+\tend
+end, { store })`,
+    after: `React.useEffect(function()
+\tlocal latest = 0
+\tlocal connection = store.Changed:Connect(function(id)
+\t\tlatest += 1
+\t\tlocal request = latest
+\t\tlocal result = store.load(id):expect()
+\t\tif request == latest then
+\t\t\tsetTarget(result)
+\t\tend
+\tend)
+\treturn function()
+\t\tlatest += 1
+\t\tconnection:Disconnect()
+\tend
+end, { store })`,
+    note: "Only the newest request sets state, and cleanup makes any request still waiting outdated",
   },
 
   "react-luau/no-derived-state-effect": {

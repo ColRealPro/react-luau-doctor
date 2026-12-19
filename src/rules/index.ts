@@ -11,6 +11,7 @@ import { fixExampleForRule } from "./examples";
 import { effectNeedsCleanup } from "./effect-needs-cleanup";
 import { noDiscardedCleanup } from "./no-discarded-cleanup";
 import { noUnparentedInstance } from "./no-unparented-instance";
+import { noUnguardedAsyncSetState, noYieldInEffect } from "./effect-async-rules";
 
 import {
   noDerivedStateEffect,
@@ -83,6 +84,8 @@ const definitions: RuleDefinition[] = [
   effectNeedsCleanup,
   noDiscardedCleanup,
   noUnparentedInstance,
+  noYieldInEffect,
+  noUnguardedAsyncSetState,
   noDerivedStateEffect,
   noSelfUpdatingEffect,
   noSnapshotOverwritingEdits,

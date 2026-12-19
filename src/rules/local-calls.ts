@@ -1,6 +1,7 @@
 import type { SyntaxNode } from "../syntax";
 import type { FunctionInfo, RuleContext } from "../types";
 import { resolveLocalFunction, unwrapExpression } from "../ast/local-values";
+import { callNameNode } from "./helpers";
 
 export interface ReachedCall {
   call: SyntaxNode;
@@ -110,4 +111,37 @@ export function callsReachedThrough(context: RuleContext, call: SyntaxNode, dept
     call: reached.call,
     via: [call, ...reached.via],
   }));
+}
+
+// A chained call such as `TweenService:Create(...):Play()` is shown by its inner call
+export function innermostCalls(found: ReachedCall[]): ReachedCall[] {
+  return found.filter((entry) =>
+    !found.some((other) => other !== entry && other.call.startIndex >= entry.call.startIndex && other.call.endIndex < entry.call.endIndex),
+  );
+}
+
+export function locationText(context: RuleContext, call: SyntaxNode): string {
+  return `${context.getCallPath(call) ?? "call"} at line ${call.startPosition.row + 1}`;
+}
+
+export function describeReach(context: RuleContext, reached: ReachedCall): string {
+  const steps = [...reached.via.slice(1), reached.call];
+
+  return reached.via
+    .map((site, index) => `${calledLocalName(context, site)} calls ${locationText(context, steps[index])}`)
+    .join(", then ");
+}
+
+export function calledLocalName(context: RuleContext, call: SyntaxNode): string {
+  return calledLocalFunction(context, call)?.name ?? reportedCallNode(context, call).text;
+}
+
+// `pcall(helper)` is reported on the helper rather than on pcall
+export function reportedCallNode(context: RuleContext, call: SyntaxNode): SyntaxNode {
+  const path = context.getCallPath(call);
+  const first = context.callArguments(call)[0];
+
+  if ((path === "pcall" || path === "xpcall") && first?.type === "identifier") return first;
+
+  return callNameNode(call);
 }
