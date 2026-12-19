@@ -1,6 +1,6 @@
 import type { SyntaxNode } from "../syntax";
 import type { CleanupClassSummary, DiagnosticInput, FixPreview, FunctionInfo, RuleContext, RuleDefinition, Severity } from "../types";
-import { resolveLocalValue } from "../ast/local-values";
+import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { sameNode } from "../ast/walk";
 import { isPropertyName } from "../ast/captures";
 import { dependencyCleanupClass } from "../dependency-modules";
@@ -482,6 +482,8 @@ function cleanupHelp(resources: Resource[], details: string[]): string {
     action = "Call UnbindActivate with the same input type in cleanup.";
   } else if (labels.size === 1 && labels.has("React root")) {
     action = "Unmount the root in cleanup.";
+  } else if (labels.size === 1 && labels.has("tween on a shared Instance")) {
+    action = "Keep the tween and Cancel it in returned cleanup.";
   } else if (labels.size === 1 && labels.has("parented Instance")) {
     action = "Destroy the Instance in returned cleanup, or a copy is left behind each time the effect runs again and after unmount.";
   } else {
@@ -647,6 +649,52 @@ function destroyedByOwnTask(variable: string, callback: FunctionInfo, context: R
   });
 }
 
+// The camera, services and what lives under them are shared with code outside the component
+function sharedInstanceName(node: SyntaxNode | undefined, context: RuleContext, depth = 0): string | null {
+  if (!node || depth > 4) return null;
+  const expression = unwrapExpression(node);
+  const text = expression.text.replace(/\s+/g, "");
+  if (serviceName(expression, context)) return text;
+  if (/^(?:workspace|game\.Workspace)(?:\.CurrentCamera)?$/.test(text) || /^game\.(?:Lighting|Workspace)$/.test(text)) return text;
+
+  if (expression.type === "identifier") {
+    const value = resolveLocalValue(context, expression);
+    return value && value.returnIndex === 0 && !sameNode(value.value, expression) && sharedInstanceName(value.value, context, depth + 1) ? text : null;
+  }
+  if (expression.type === "dot_index_expression") return sharedInstanceName(expression.namedChildren[0], context, depth + 1) ? text : null;
+  return null;
+}
+
+function tweenResource(call: SyntaxNode, variable: string | null, context: RuleContext, callback: FunctionInfo): Resource | null {
+  const target = sharedInstanceName(context.callArguments(call)[0], context);
+  if (!target) return null;
+
+  const chained = call.parent?.type === "method_index_expression" && call.parent.namedChildren[1]?.text === "Play";
+  const local = variable && /^[A-Za-z_][A-Za-z0-9_]*$/.test(variable) ? variable : null;
+  const played = chained || Boolean(local && new RegExp(`(?:^|[^A-Za-z0-9_.:])${escapeRegExp(local)}\\s*:\\s*Play\\s*\\(`).test(callback.body?.text ?? ""));
+  if (!played) return null;
+
+  // A tween kept in a ref and cancelled before the next one starts, as `tweenRef.current:Cancel()`, is owned by the component
+  const owner = context.nearestFunction(callback.node);
+  const stored = local && callback.body?.text.match(new RegExp(`([A-Za-z_][A-Za-z0-9_]*\\.current)\\s*=\\s*${escapeRegExp(local)}\\b`))?.[1];
+  if (stored && isRefPath(stored, owner, context) && cancelsTween(owner?.body?.text ?? "", stored)) return null;
+
+  return {
+    call,
+    label: "tween on a shared Instance",
+    variable: local,
+    detail: `The tween keeps changing ${target} after the effect runs again or unmounts, fighting any other code that sets the same properties.`,
+    severity: "suggestion",
+    cleanupMatches(text, name) {
+      return Boolean(name && (cancelsTween(text, name) || cleanupIteratesAndReleases(text, name, cancelsTween)));
+    },
+  };
+}
+
+function cancelsTween(text: string, name: string): boolean {
+  return new RegExp(`(?:^|[^A-Za-z0-9_.:])${escapeRegExp(name)}\\s*:\\s*(?:Cancel|Pause|Destroy)\\s*\\(`).test(text);
+}
+
 function effectDependencies(callback: FunctionInfo, context: RuleContext): SyntaxNode | null {
   const call = callback.node.parent?.type === "arguments" ? callback.node.parent.parent : null;
   return call ? context.callArguments(call).at(-1) ?? null : null;
@@ -774,6 +822,7 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
   }
 
   if (path === "Instance.new" || /:Clone$/.test(rawPath)) return instanceResource(call, variable, context, callback);
+  if (finalMember === "Create" && serviceName(methodReceiver(call) ?? undefined, context) === "TweenService") return tweenResource(call, variable, context, callback);
 
   if (path === "task.delay" || path === "task.defer" || path === "task.spawn") {
     const taskCallback = taskCallbackNode(call, context, callback);

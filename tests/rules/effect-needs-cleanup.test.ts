@@ -587,8 +587,43 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
     },
+    {
+      name: "tweens on the component's own Instances, or ones it cancels",
+      code: dedent`
+        local TweenService = game:GetService("TweenService")
+        local Lighting = game:GetService("Lighting")
+        local function Zoom(props)
+          local frameRef = React.useRef(nil)
+          local fovTween = React.useRef(nil)
+          React.useEffect(function()
+            TweenService:Create(frameRef.current, TweenInfo.new(1), { Size = props.size }):Play()
+            local camera = workspace.CurrentCamera
+            if fovTween.current then fovTween.current:Cancel() end
+            local tween = TweenService:Create(camera, TweenInfo.new(1), { FieldOfView = props.fov })
+            fovTween.current = tween
+            tween:Play()
+            local fade = TweenService:Create(Lighting, TweenInfo.new(1), { ExposureCompensation = 1 })
+            fade:Play()
+            return function() fade:Cancel() end
+          end, { props.size, props.fov })
+          return React.createElement("Frame", { ref = frameRef })
+        end
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "a tween on the camera keeps running after the effect runs again or unmounts",
+      code: dedent`
+        local TweenService = game:GetService("TweenService")
+        local function Zoom(props)
+          React.useEffect(function()
+            TweenService:Create(workspace.CurrentCamera, TweenInfo.new(1), { FieldOfView = props.fov }):Play()
+          end, { props.fov })
+        end
+      `,
+      errors: [{ line: 4, column: 5, severity: "suggestion", message: "Effect creates tween on a shared Instance without matching returned cleanup." }],
+    },
     {
       name: "global settings an effect changes and never restores",
       code: dedent`
