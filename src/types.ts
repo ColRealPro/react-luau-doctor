@@ -197,6 +197,8 @@ export interface CleanupClassSummary {
   releasing: string[];
   /** Parameters of the function the module exports that it calls without using what they return */
   ignoredCallbackReturns?: number[];
+  /** Exported functions that return a function undoing what they did, with "" for the export itself */
+  subscriptions?: string[];
 }
 
 export interface SourceEffectModuleSummary {

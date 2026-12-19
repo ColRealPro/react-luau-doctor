@@ -266,17 +266,104 @@ function descendants(node: SyntaxNode): SyntaxNode[] {
   return result;
 }
 
+// Whether calling the function undoes something, such as disconnecting, cancelling, or removing a listener from a table
+function releasesSomething(fn: SyntaxNode): boolean {
+  return descendants(bodyOf(fn) ?? fn).some((node) => {
+    if (node.type === "assignment_statement") {
+      const { targets, values } = assignmentParts(node);
+      return targets.length === 1 && values[0]?.type === "nil" && (targets[0]!.type === "bracket_index_expression" || targets[0]!.type === "dot_index_expression");
+    }
+    if (node.type !== "function_call") return false;
+    const callee = calleeOf(node);
+    if (!callee) return false;
+    if (RELEASING_FUNCTIONS.has(callee.text) || callee.text === "table.remove" || callee.text === "table.clear") return true;
+    return callee.type === "method_index_expression" && RELEASING_METHODS.has(callee.namedChildren[1]?.text ?? "");
+  });
+}
+
+// Functions like `subscribe(listener)` that hand back a function undoing what they did
+function returnsReleaser(fn: SyntaxNode): boolean {
+  const body = bodyOf(fn);
+  if (!body) return false;
+
+  const localFunctions = new Map<string, SyntaxNode>();
+  for (const node of body.namedChildren) {
+    if (node.type === "function_declaration" && node.namedChildren[0]?.type === "identifier") localFunctions.set(node.namedChildren[0].text, node);
+    const assignment = node.type === "variable_declaration" ? singleAssignment(node) : null;
+    if (assignment?.value.type === "function_definition") localFunctions.set(assignment.target.text, assignment.value);
+  }
+
+  const returned = [...ownNodes(body)]
+    .filter((node) => node.type === "return_statement")
+    .map((node) => node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0])
+    .filter((value): value is SyntaxNode => value !== undefined)
+    .map(unwrapExpression);
+  if (returned.length === 0) return false;
+
+  return returned.every((value) => {
+    const released = value.type === "function_definition" ? value : value.type === "identifier" ? localFunctions.get(value.text) : undefined;
+    return released !== undefined && releasesSomething(released);
+  });
+}
+
+// The functions a module exports by name, with "" for a function it returns directly
+function exportedFunctions(root: SyntaxNode, returned: SyntaxNode | undefined): Map<string, SyntaxNode> {
+  const exported = new Map<string, SyntaxNode>();
+  const direct = exportedFunction(root, returned);
+  if (direct) exported.set("", direct);
+
+  const localFunctions = new Map<string, SyntaxNode>();
+  const table = returned?.type === "identifier" ? new Set([returned.text]) : new Set<string>();
+
+  for (const statement of root.namedChildren) {
+    if (statement.type === "function_declaration") {
+      const name = statement.namedChildren[0];
+      const method = member(name, table);
+      if (method) exported.set(method, statement);
+      else if (name?.type === "identifier") localFunctions.set(name.text, statement);
+      continue;
+    }
+    const assignment = singleAssignment(statement);
+    if (!assignment || assignment.value.type !== "function_definition") continue;
+    const method = member(assignment.target, table);
+    if (method) exported.set(method, assignment.value);
+    else if (assignment.target.type === "identifier") localFunctions.set(assignment.target.text, assignment.value);
+  }
+
+  if (returned?.type === "table_constructor") {
+    for (const field of returned.namedChildren) {
+      const [key, value] = field.namedChildren;
+      const fn = value?.type === "function_definition" ? value : value?.type === "identifier" ? localFunctions.get(value.text) : undefined;
+      if (key?.type === "identifier" && fn) exported.set(key.text, fn);
+    }
+  }
+
+  return exported;
+}
+
 /** Reads the class a module returns: how to build it, and which of its methods release what it holds */
 export function moduleCleanupClass(root: SyntaxNode): ModuleCleanupClass {
   const returned = returnedExpression(root);
   if (returned && isRequireCall(returned)) return { summary: null, forward: argumentsOf(returned)[0]?.text ?? null };
 
   const module = moduleClass(root, returned);
-  const fn = module.forward ? null : exportedFunction(root, returned);
-  const ignored = fn ? ignoredCallbackReturns(fn) : [];
-  if (ignored.length === 0) return module;
+  if (module.forward) return module;
 
-  return { summary: { constructors: [], releasing: [], ...module.summary, ignoredCallbackReturns: ignored }, forward: null };
+  const fn = exportedFunction(root, returned);
+  const ignored = fn ? ignoredCallbackReturns(fn) : [];
+  const subscriptions = [...exportedFunctions(root, returned)].filter(([, exported]) => returnsReleaser(exported)).map(([name]) => name).sort();
+  if (ignored.length === 0 && subscriptions.length === 0) return module;
+
+  return {
+    summary: {
+      constructors: [],
+      releasing: [],
+      ...module.summary,
+      ...(ignored.length > 0 ? { ignoredCallbackReturns: ignored } : {}),
+      ...(subscriptions.length > 0 ? { subscriptions } : {}),
+    },
+    forward: null,
+  };
 }
 
 function moduleClass(root: SyntaxNode, returned: SyntaxNode | undefined): ModuleCleanupClass {

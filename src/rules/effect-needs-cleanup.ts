@@ -482,6 +482,8 @@ function cleanupHelp(resources: Resource[], details: string[]): string {
     action = "Call UnbindActivate with the same input type in cleanup.";
   } else if (labels.size === 1 && labels.has("React root")) {
     action = "Unmount the root in cleanup.";
+  } else if (labels.size === 1 && labels.has("subscription")) {
+    action = "Keep the function the subscription returns and call it in returned cleanup.";
   } else if (labels.size === 1 && labels.has("tween on a shared Instance")) {
     action = "Keep the tween and Cancel it in returned cleanup.";
   } else if (labels.size === 1 && labels.has("parented Instance")) {
@@ -547,6 +549,19 @@ return function()
 	ContextActionService:UnbindAction(actionName)
 end`,
       note: "Unbind the same action name in the effect cleanup.",
+    };
+  }
+
+  if (labels.size === 1 && labels.has("subscription")) {
+    return {
+      kind: "pattern",
+      before: `store.subscribe(onChanged)`,
+      after: `local unsubscribe = store.subscribe(onChanged)
+
+return function()
+	unsubscribe()
+end`,
+      note: "Call the function the subscription returns when the effect cleans up",
     };
   }
 
@@ -695,6 +710,34 @@ function cancelsTween(text: string, name: string): boolean {
   return new RegExp(`(?:^|[^A-Za-z0-9_.:])${escapeRegExp(name)}\\s*:\\s*(?:Cancel|Pause|Destroy)\\s*\\(`).test(text);
 }
 
+// React's binding subscribe hands back the disconnect function of the signal behind the binding
+const KNOWN_SUBSCRIPTIONS = new Set(["React.__subscribeToBinding"]);
+
+/** Calls that return a function undoing them, as read from the module that exports them */
+function isSubscriptionCall(call: SyntaxNode, context: RuleContext): boolean {
+  if (KNOWN_SUBSCRIPTIONS.has(context.resolveCallPath(context.getCallPath(call) ?? ""))) return true;
+
+  const callee = call.namedChildren[0];
+  const [object, member] = callee?.type === "dot_index_expression" || callee?.type === "method_index_expression" ? callee.namedChildren : [callee, undefined];
+  if (object?.type !== "identifier") return false;
+
+  const required = resolveLocalValue(context, object)?.value;
+  if (required?.type !== "function_call" || context.getCallPath(required) !== "require") return false;
+  return requiredClass(required, context)?.subscriptions?.includes(member?.text ?? "") ?? false;
+}
+
+function subscriptionResource(call: SyntaxNode, variable: string | null): Resource {
+  return {
+    call,
+    label: "subscription",
+    variable,
+    cleanupMatches(text, name) {
+      return Boolean(name && (cleanupCallsDisposer(text, name)
+        || cleanupIteratesAndReleases(text, name, (body, item) => cleanupCallsDisposer(body, item))));
+    },
+  };
+}
+
 function effectDependencies(callback: FunctionInfo, context: RuleContext): SyntaxNode | null {
   const call = callback.node.parent?.type === "arguments" ? callback.node.parent.parent : null;
   return call ? context.callArguments(call).at(-1) ?? null : null;
@@ -762,6 +805,8 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
       },
     };
   }
+
+  if (isSubscriptionCall(call, context)) return subscriptionResource(call, variable);
 
   if (CONNECTION_RETURNING_METHODS.has(finalMember)) {
     return connectionResource(call, variable, `${finalMember} connection`);
@@ -921,6 +966,11 @@ function droppedResources(callback: FunctionInfo, cleanupNodes: SyntaxNode[], cl
       const owner = connectionOwnerExpression(rawPath);
       if (owner && createdInstanceBefore(owner, candidate.startIndex, nested, context)) continue;
       dropped.push(connectionResource(candidate, null, "connection/subscription"));
+      continue;
+    }
+
+    if (isSubscriptionCall(candidate, context)) {
+      dropped.push(subscriptionResource(candidate, null));
       continue;
     }
 

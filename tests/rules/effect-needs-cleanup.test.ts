@@ -1,5 +1,21 @@
 import { dedent, ruleTester } from "../helpers/rule-tester";
 
+const store = dedent`
+  local listeners = {}
+  local Store = {}
+  function Store.subscribe(listener)
+  	listeners[listener] = true
+  	local function unsubscribe()
+  		listeners[listener] = nil
+  	end
+  	return unsubscribe
+  end
+  function Store.select(selector)
+  	return function() return selector(listeners) end
+  end
+  return Store
+`;
+
 ruleTester("react-luau/effect-needs-cleanup", {
   valid: [
     {
@@ -610,8 +626,47 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
     },
+    {
+      name: "the function a subscription returns is called in cleanup, and functions that only return a getter are not subscriptions",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local Store = require(script.Parent.Store)
+          local function Component(props)
+          	React.useEffect(function()
+          		local unsubscribe = Store.subscribe(props.onChange)
+          		Store.select(props.selector)
+          		return function() unsubscribe() end
+          	end, { props.onChange, props.selector })
+          	return nil
+          end
+          return Component
+        `,
+        "Store.luau": store,
+      },
+    },
   ],
   invalid: [
+    {
+      name: "a subscription whose returned unsubscribe function is thrown away",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local Store = require(script.Parent.Store)
+          local function Component(props)
+          	local value, setValue = React.useBinding(0)
+          	React.useEffect(function()
+          		Store.subscribe(props.onChange)
+          		React.__subscribeToBinding(props.binding, setValue)
+          	end, { props.onChange, props.binding })
+          	return nil
+          end
+          return Component
+        `,
+        "Store.luau": store,
+      },
+      errors: [{ line: 6, file: "Component.luau", message: "Effect creates subscription without matching returned cleanup.", highlights: [{ line: 6, column: 3, endLine: 6, endColumn: 18 }, { line: 7, column: 3, endLine: 7, endColumn: 29 }] }],
+    },
     {
       name: "a tween on the camera keeps running after the effect runs again or unmounts",
       code: dedent`
