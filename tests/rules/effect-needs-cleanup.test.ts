@@ -402,6 +402,105 @@ ruleTester("react-luau/effect-needs-cleanup", {
         `,
       },
     },
+    {
+      name: "a function handed to an owner the cleanup releases runs as cleanup",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local RunService = game:GetService("RunService")
+          local Bag = require(script.Parent.Bag)
+          local function Component(props)
+          	React.useEffect(function()
+          		local tasks = Bag.new()
+          		if props.enabled then
+          			RunService:BindToRenderStep("Spin", 1, function() end)
+          			tasks:Add(function()
+          				RunService:UnbindFromRenderStep("Spin")
+          			end)
+          		end
+          		return function() tasks:Destroy() end
+          	end, { props.enabled })
+          	return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "Bag.luau": dedent`
+          local Bag = {}
+          Bag.__index = Bag
+          function Bag.new()
+          	return setmetatable({ items = {} }, Bag)
+          end
+          function Bag:Add(item)
+          	table.insert(self.items, item)
+          end
+          function Bag:Destroy()
+          	for _, item in self.items do
+          		if type(item) == "function" then item() else item:Disconnect() end
+          	end
+          end
+          return Bag
+        `,
+      },
+    },
+    {
+      name: "cleanup reaches threads through the collection they were inserted into and connections through the local functions it calls",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local function Marker(props)
+          React.useEffect(function()
+            local threads = {}
+            local connection
+            for _, item in props.items do
+              local thread = task.delay(1, function() print(item) end)
+              table.insert(threads, thread)
+            end
+            connection = RunService.RenderStepped:Connect(function() end)
+            local function stop()
+              connection:Disconnect()
+            end
+            return function()
+              for _, thread in threads do
+                if coroutine.status(thread) ~= "dead" then task.cancel(thread) end
+              end
+              stop()
+            end
+          end, { props.items })
+        end
+      `,
+    },
+    {
+      name: "a thread kept in a ref is cancelled by the unmount cleanup of another effect",
+      code: dedent`
+        local function Pulse(props)
+          local pending = React.useRef(nil)
+          local leaving = React.useRef({})
+          React.useEffect(function()
+            return function()
+              if pending.current then task.cancel(pending.current) end
+              for _, thread in leaving.current do task.cancel(thread) end
+            end
+          end, {})
+          React.useEffect(function()
+            if pending.current then task.cancel(pending.current) end
+            pending.current = task.delay(1, function() pending.current = nil end)
+            table.insert(leaving.current, task.delay(2, function() print(props.value) end))
+          end, { props.value })
+        end
+      `,
+    },
+    {
+      name: "a spawned task that only preloads assets touches nothing the component owns",
+      code: dedent`
+        local ContentProvider = game:GetService("ContentProvider")
+        local function Icons(props)
+          React.useEffect(function()
+            task.spawn(function()
+              ContentProvider:PreloadAsync({ props.icon })
+            end)
+          end, { props.icon })
+        end
+      `,
+    },
   ],
   invalid: [
     {
