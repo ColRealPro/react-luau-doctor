@@ -134,6 +134,33 @@ function hasDirectHookCall(
   });
 }
 
+// Only direct element returns count, so story and mount functions that render into a root do not
+function returnsOnlyElements(
+  body: SyntaxNode,
+  aliases: Map<string, string>,
+  reactNamespaces: Set<string>,
+  reactRobloxNamespaces: Set<string>,
+): boolean {
+  let returnsElement = false;
+  const pending = [...body.namedChildren];
+  while (pending.length > 0) {
+    const node = pending.pop()!;
+    if (node.type === "function_definition" || node.type === "function_declaration") continue;
+    if (node.type !== "return_statement") {
+      pending.push(...node.namedChildren);
+      continue;
+    }
+    const values = node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren ?? [];
+    if (values.length === 0 || (values.length === 1 && values[0].type === "nil")) continue;
+    if (values.length !== 1 || values[0].type !== "function_call") return false;
+    const name = values[0].childForFieldName("name")?.text ?? "";
+    const path = resolvePath(name, aliases, reactNamespaces, reactRobloxNamespaces);
+    if (path !== "React.createElement" && path !== "ReactRoblox.createPortal") return false;
+    returnsElement = true;
+  }
+  return returnsElement;
+}
+
 function isMemoWrappedFunction(
   node: SyntaxNode,
   aliases: Map<string, string>,
@@ -435,7 +462,11 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
     const hookEvidence = hasHooks && (simplePascalName || isReturnedFunction(info.node) || !isNestedFunction(info.node));
     if (hookEvidence || isMemoWrappedFunction(info.node, aliases, reactNamespaces) || (simplePascalName && renders)) {
       info.isComponent = true;
-    } else if (!info.name && isModuleReturnedFunction(info.node) && hasHooks) {
+    } else if (
+      !info.name
+      && isModuleReturnedFunction(info.node)
+      && (hasHooks || (info.parameters.length <= 1 && returnsOnlyElements(info.body, aliases, reactNamespaces, reactRobloxNamespaces)))
+    ) {
       info.isComponent = true;
     }
   }

@@ -30,6 +30,7 @@
 - `rules-of-hooks` no longer reports hooks in a function passed to something outside a component, like `renderHook(function() ... end)` in tests. This matches React's own rule, and the same code inside a component is still reported
 - `rules-of-hooks` now reports hooks after an early return like `if not enabled then return end` when `enabled` is typed as `boolean`, `any` or another type that can be `false` or `nil`. Before, any type without `?` was treated as never empty
 - `rules-of-hooks` now checks hooks imported under a capitalized name like `local UseStore = require(...)` when the module is a hook. Calls like `UseItem(item)` to modules that aren't hooks are still left alone
+- Components written as `return function(props) ... end` that return an element are now recognized even when they call no hooks, so checks like `no-prop-mutation` now cover them. Story files that mount into a target and helpers that take more than one argument still aren't treated as components
 
 ## 0.22.1
 

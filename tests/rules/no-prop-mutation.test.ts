@@ -75,6 +75,30 @@ ruleTester("react-luau/no-prop-mutation", {
         end
       `,
     },
+    {
+      name: "module-returned mount functions and multi-argument render helpers are not components",
+      files: {
+        "Panel.story.luau": dedent`
+          local React = require(script.Parent.React)
+          local ReactRoblox = require(script.Parent.ReactRoblox)
+          return function(target)
+            target.Name = "Story"
+            local root = ReactRoblox.createRoot(target)
+            root:render(React.createElement("Frame"))
+            return function()
+              root:unmount()
+            end
+          end
+        `,
+        "renderRow.luau": dedent`
+          local React = require(script.Parent.React)
+          return function(row, theme)
+            row.rendered = true
+            return React.createElement("TextLabel", { Text = row.text, TextColor3 = theme.text })
+          end
+        `,
+      },
+    },
   ],
   invalid: [
     {
@@ -271,6 +295,25 @@ ruleTester("react-luau/no-prop-mutation", {
         { line: 16, column: 5 },
         { line: 18, column: 83 },
       ],
+    },
+    {
+      name: "module-returned functions that return elements are components",
+      code: dedent`
+        local React = require(script.Parent.React)
+        local defaults = { TextSize = 14 }
+        return function(props)
+          for key, value in defaults do
+            if props[key] == nil then
+              props[key] = value
+            end
+          end
+          if not props.Text then
+            return nil
+          end
+          return React.createElement("TextLabel", props)
+        end
+      `,
+      errors: [{ line: 6, column: 7, message: "Component mutates props directly." }],
     },
     {
       name: "ref props get forwarding advice instead of generic prop mutation advice",
