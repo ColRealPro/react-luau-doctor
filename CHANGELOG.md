@@ -22,6 +22,8 @@
 - If several findings come from the same mistake, the score only counts it once. You still see every finding, and the summary tells you how many were grouped
 - Scanning a folder now skips hidden folders like `.worktrees`
 - `no-array-index-as-key` is now a warning that only reports position keys in lists your code filters, sorts, shuffles, or shifts with inserts and removals, including state lists changed by their setters and children added with `table.insert`. It no longer reports fixed slots, lists that never change order, dictionaries, or children that only render their props, and it points at the line that moves the items
+- `no-side-effects-in-render`, `no-task-spawn-in-render` and `no-yield-in-render` now also check functions in the same file that render calls, also through `pcall`, up to two calls deep. The finding is on the call in render and highlights what the function does
+- `no-yield-in-render` now knows more APIs that wait, like `TextService:GetTextBoundsAsync`, `RemoteFunction:InvokeServer`, `MarketplaceService:UserOwnsGamePassAsync` and the newer `*Async` versions of `Players` and `Humanoid` methods. `WaitForChild` and `Event:Wait()` now count on any object, and so does the old global `wait`
 - `effect-needs-cleanup` no longer assumes a connection is cleaned up just because it's given to something named `maid` or `trove`. Doctor now reads the actual class, even from your installed packages, and checks that your cleanup really disconnects it. Giving a connection to a Maid your cleanup never cleans, like one passed in through props, is now reported
 - `rules-of-hooks` now says when a hook is called inside a callback, like one passed to `useMemo` or `task.spawn`, instead of saying it is outside a component
 
@@ -46,6 +48,9 @@
 - `exhaustive-deps` no longer asks you to list setters from animation hooks like `useTween` or `useSpring` that hand back a function from a `useMemo` that never reruns. This also works when the hook comes from a module that returns a table of hooks, like `Flow.useTween` or `local useTween = Flow.useTween`
 - `exhaustive-deps` no longer asks you to list hook results kept in a table, like `sounds.click.play` from `local sounds = { click = useSound() }`, state read without its setter, or a local built from `...` when the list already has `{ ... }`
 - `exhaustive-deps` now says `plugin` is the missing dependency instead of `plugin:GetMouse().Icon`
+- `no-array-index-as-key` no longer reports keys that are typed or cast as strings, loops over props, lists that never change order, or elements that are stored in data instead of rendered
+- `no-side-effects-in-render` no longer reports `Instance.new` for a throwaway object that never joins the game or leaves the function, like `GetTextBoundsParams` passed to `TextService`
+- `no-side-effects-in-render` no longer reports lookups that fill a cache on their first call and also count or record the new entry
 - `rules-of-hooks` no longer reports hooks in a function passed to something outside a component, like `renderHook(function() ... end)` in tests. This matches React's own rule, and the same code inside a component is still reported
 - `rules-of-hooks` now reports hooks after an early return like `if not enabled then return end` when `enabled` is typed as `boolean`, `any` or another type that can be `false` or `nil`. Before, any type without `?` was treated as never empty
 - `rules-of-hooks` now checks hooks imported under a capitalized name like `local UseStore = require(...)` when the module is a hook. Calls like `UseItem(item)` to modules that aren't hooks are still left alone
