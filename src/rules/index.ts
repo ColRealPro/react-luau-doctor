@@ -44,6 +44,8 @@ import { noImpureReadInRender } from "./no-impure-read-in-render";
 import { noSetStateInRender } from "./no-set-state-in-render";
 import { noSetterAsEventHandler } from "./no-setter-as-event-handler";
 import { noTruncatedMultivalue } from "./no-truncated-multivalue";
+import { noFalseHostProp } from "./no-false-host-prop";
+import { orDefaultAfterArithmetic } from "./or-default-after-arithmetic";
 import { parseErrors } from "./parse-errors";
 
 import {
@@ -151,6 +153,8 @@ const definitions: RuleDefinition[] = [
   noArrayIndexAsKey,
   unstableContextValue,
   noTruncatedMultivalue,
+  orDefaultAfterArithmetic,
+  noFalseHostProp,
 ];
 
 export const rules: RuleDefinition[] = definitions.map((rule) => ({

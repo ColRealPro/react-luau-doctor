@@ -21,6 +21,8 @@
 - `react-luau/no-layout-measurement-restarting-effect` suggests a ref when a loop, tween or timer restarts whenever a measured `AbsoluteSize`, `AbsolutePosition` or `TextBounds` changes. Those change every frame while a parent's UIScale or size animates, so the animation keeps starting over
 - `react-luau/prefer-store-selector` catches components that read one to three fields from a hook that returns the whole store, which rerenders them on every store change. It also catches selectors that return the whole state. When the project has a matching selector hook, like `useStoreSelector` next to `useStore`, the help names it
 - `react-luau/no-truncated-multivalue` catches `unpack(...)` or `...` that isn't the last item of a table or argument list. Luau keeps only its first value there, so `{ unpack(a), unpack(b) }` drops most of `a`, and in a dependency table those values never rerun the hook when they change
+- `react-luau/or-default-after-arithmetic` catches defaults like `0.5 * props.size or 1`. Math and `..` run before `or`, so the default never applies and a missing `props.size` errors instead
+- `react-luau/no-false-host-prop` catches host props like `BackgroundTransparency = hovered and 0.5` with no `or`. When the condition is false the prop becomes `false`, and Roblox throws because it can't assign `false` to a number, string or UDim2 property
 
 ### Added
 

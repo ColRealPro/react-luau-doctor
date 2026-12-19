@@ -79,6 +79,7 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | `no-array-index-as-key`         | warning    | A child is keyed by its position in a list that gets filtered, sorted, or shifted        |
 | `no-array-index-as-key`         | suggestion | A child uses its position in a changing list as its identity                             |
 | `no-truncated-multivalue`       | warning    | `unpack(...)` or `...` before the end of a table or argument list keeps one value        |
+| `or-default-after-arithmetic`   | warning    | An `or` default follows arithmetic or `..`, so it never applies                          |
 
 ## Performance
 
@@ -114,3 +115,4 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | `no-create-root-in-render`   | error   | A component creates a ReactRoblox root during render |
 | `no-function-host-prop`      | error   | A host element sets a plain prop to a function       |
 | `no-instance-as-event-value` | error   | A handler uses the Instance as the event value       |
+| `no-false-host-prop`         | error   | A host prop is `condition and value` with no `or`, so it can become false |

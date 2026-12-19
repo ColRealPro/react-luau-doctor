@@ -843,6 +843,18 @@ table.move(second, 1, #second, #values + 1, values)`,
     note: "Only the last item of a list expands to every value, so append the rest with table.move",
   },
 
+  "react-luau/or-default-after-arithmetic": {
+    before: `Size = UDim2.fromScale(0.5 * props.scale or 1, 1)`,
+    after: `Size = UDim2.fromScale(0.5 * (props.scale or 1), 1)`,
+    note: "Put the default on the operand that can be missing so it applies before the math",
+  },
+
+  "react-luau/no-false-host-prop": {
+    before: `BackgroundTransparency = hovered and 0.5`,
+    after: `BackgroundTransparency = if hovered then 0.5 else nil`,
+    note: "nil leaves the property at its default, while false makes Roblox throw",
+  },
+
   "react-luau/unstable-context-value": {
     before: `return React.createElement(Context.Provider, {
 \tvalue = { user = user, theme = theme },
