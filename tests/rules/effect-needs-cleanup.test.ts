@@ -570,8 +570,48 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
     },
+    {
+      name: "global settings the cleanup puts back",
+      code: dedent`
+        local StarterGui = game:GetService("StarterGui")
+        local UserInputService = game:GetService("UserInputService")
+        local function Match(props)
+          React.useEffect(function()
+            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, not props.inMatch)
+            UserInputService.MouseIconEnabled = false
+            return function()
+              StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, true)
+              UserInputService.MouseIconEnabled = true
+            end
+          end, { props.inMatch })
+        end
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "global settings an effect changes and never restores",
+      code: dedent`
+        local GamepadService = game:GetService("GamepadService")
+        local StarterGui = game:GetService("StarterGui")
+        local UserInputService = game:GetService("UserInputService")
+        local function Menu(props)
+          React.useEffect(function()
+            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+            UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+            task.defer(function()
+              GamepadService:EnableGamepadCursor(props.first)
+            end)
+          end, { props.first })
+        end
+      `,
+      errors: [
+        { line: 6, column: 5, severity: "suggestion", message: "Effect changes whether Enum.CoreGuiType.Backpack is shown but its cleanup never changes it back" },
+        { line: 7, column: 5, severity: "suggestion", message: "Effect changes UserInputService.MouseBehavior but its cleanup never changes it back" },
+        { line: 8, column: 5, severity: "suggestion", message: "Effect creates deferred task without matching returned cleanup." },
+        { line: 9, column: 7, severity: "suggestion", message: "Effect changes the gamepad cursor but its cleanup never changes it back" },
+      ],
+    },
     {
       name: "an effect parents a new Instance its cleanup never destroys",
       code: dedent`

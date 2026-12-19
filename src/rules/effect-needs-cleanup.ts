@@ -1015,6 +1015,67 @@ function heldInstanceFindings(effects: EffectCallback[], context: RuleContext): 
   return findings;
 }
 
+function serviceName(node: SyntaxNode | undefined, context: RuleContext): string | null {
+  if (!node) return null;
+  const value = resolveLocalValue(context, node)?.value ?? node;
+  return value.text.trim().match(/^game\s*:\s*GetService\s*\(\s*["']([A-Za-z]+)["']\s*\)$/)?.[1] ?? null;
+}
+
+interface Toggle {
+  node: SyntaxNode;
+  setting: string;
+  restored: RegExp;
+}
+
+// Engine settings shared by the whole client, which stay changed after unmount unless cleanup puts them back
+function globalToggle(node: SyntaxNode, context: RuleContext): Toggle | null {
+  if (node.type === "function_call" && node.namedChildren[0]?.type === "method_index_expression") {
+    const [receiver, method] = node.namedChildren[0].namedChildren;
+    const service = serviceName(receiver, context);
+
+    if (service === "GamepadService" && method?.text === "EnableGamepadCursor") {
+      return { node: callNameNode(node), setting: "the gamepad cursor", restored: /:\s*DisableGamepadCursor\s*\(/ };
+    }
+    const coreGui = context.callArguments(node)[0]?.text.trim();
+    if (service === "StarterGui" && method?.text === "SetCoreGuiEnabled" && coreGui) {
+      return {
+        node: callNameNode(node),
+        setting: `whether ${coreGui} is shown`,
+        restored: new RegExp(`:\\s*SetCoreGuiEnabled\\s*\\(\\s*(?:${escapeRegExp(coreGui)}|Enum\\.CoreGuiType\\.All)\\s*,`),
+      };
+    }
+  }
+
+  if (node.type === "dot_index_expression" && node.parent?.type === "variable_list" && node.parent.parent?.type === "assignment_statement") {
+    const [object, field] = node.namedChildren;
+    if (serviceName(object, context) === "UserInputService" && (field?.text === "MouseBehavior" || field?.text === "MouseIconEnabled")) {
+      return { node, setting: `UserInputService.${field.text}`, restored: new RegExp(`\\.\\s*${field.text}\\s*=`) };
+    }
+  }
+
+  return null;
+}
+
+function toggleFindings(callback: FunctionInfo, cleanupNodes: SyntaxNode[], cleanup: string[], context: RuleContext): DiagnosticInput[] {
+  const findings: DiagnosticInput[] = [];
+
+  for (const node of context.walk(callback.node)) {
+    if (node.type !== "function_call" && node.type !== "dot_index_expression") continue;
+    if (cleanupNodes.some((fn) => fn.startIndex <= node.startIndex && node.endIndex <= fn.endIndex)) continue;
+    const toggle = globalToggle(node, context);
+    if (!toggle || cleanup.some((text) => toggle.restored.test(text))) continue;
+
+    findings.push({
+      node: toggle.node,
+      severity: "suggestion",
+      message: `Effect changes ${toggle.setting} but its cleanup never changes it back`,
+      help: "Restore the setting in the returned cleanup, or it stays changed after the component unmounts or the effect runs again",
+    });
+  }
+
+  return findings;
+}
+
 interface EffectCallback {
   call: SyntaxNode;
   callback: FunctionInfo;
@@ -1069,6 +1130,7 @@ export const effectNeedsCleanup: RuleDefinition = {
     for (const { call, callback } of effects) {
       const callbackNode = callback.node;
       const cleanup = cleanupByEffect.get(callback)!;
+      diagnostics.push(...toggleFindings(callback, cleanupNodesByEffect.get(callback)!, cleanup, context));
       const dropped = droppedResources(callback, cleanupNodesByEffect.get(callback)!, cleanup, context);
       if (dropped.length > 0) diagnostics.push(droppedFinding(dropped));
       const owner = context.nearestFunction(call);
