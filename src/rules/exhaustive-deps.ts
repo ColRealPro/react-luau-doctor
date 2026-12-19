@@ -1,12 +1,12 @@
 import type { SyntaxNode } from "../syntax";
-import type { DiagnosticInput, FunctionInfo, HookReturnSummary, HookValue, HookValueIdentity, RuleContext, RuleDefinition } from "../types";
-import { summarizeHookReturn } from "../ast/hook-returns";
-import { normalizeRequireTarget, resolveModuleReference } from "../module-resolution";
+import type { DiagnosticInput, FunctionInfo, HookValue, HookValueIdentity, RuleContext, RuleDefinition } from "../types";
+import { calledHookSummary, forwardedParameters } from "../ast/hook-returns";
+import { isRenderCreatedBinding } from "../ast/value-identity";
 import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode } from "../ast/walk";
 import { mutableDependencyBase } from "../roblox-semantics";
 import { callNameNode, declarationNames, dependencyExpressions, tableStartNode } from "./helpers";
 import { HOOK_ARGUMENTS, resolveDependencyTable } from "./dependency-tables";
-import { resolveLocalFunction, resolveLocalValue, unwrapExpression } from "../ast/local-values";
+import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { isLocallyBoundOccurrence, isPropertyName, runtimeDescendants } from "../ast/captures";
 
 const GLOBALS = new Set([
@@ -345,14 +345,20 @@ function expandDerivedLocalCaptures(
   return result;
 }
 
-function hasDynamicUnpackDependencies(node: SyntaxNode, context: RuleContext): boolean {
+// `forwarded` names the arguments a hook unpacks for its callers, whose own lists are checked where it is called
+function hasDynamicUnpackDependencies(node: SyntaxNode, context: RuleContext, forwarded = new Set<string>()): boolean {
   for (const dependency of dependencyExpressions(node)) {
     for (const candidate of context.walk(dependency)) {
       if (candidate.type !== "function_call") continue;
       const rawPath = context.getCallPath(candidate);
       if (!rawPath) continue;
       const path = normalizeExpressionText(context.resolveCallPath(rawPath));
-      if (path === "unpack" || path === "table.unpack") return true;
+      if (path !== "unpack" && path !== "table.unpack") continue;
+
+      const list = context.callArguments(candidate)[0];
+      const value = list && unwrapExpression(list);
+      const source = value?.type === "binary_expression" ? value.childForFieldName("left") : value;
+      if (!source || source.type !== "identifier" || !forwarded.has(source.text)) return true;
     }
   }
   return false;
@@ -435,46 +441,6 @@ interface HookResultIdentity {
   hook: string;
 }
 
-function requiredHookReturn(callee: SyntaxNode, context: RuleContext): HookReturnSummary | null {
-  const value = resolveLocalValue(context, callee)?.value;
-  if (value?.type !== "function_call" || context.getCallPath(value) !== "require") return null;
-
-  const target = context.callArguments(value)[0];
-  if (!target) return null;
-
-  return resolveModuleReference(normalizeRequireTarget(target.text, context), context.project.sourceEffects)?.hookReturn ?? null;
-}
-
-function memberHookReturn(name: SyntaxNode, context: RuleContext): HookReturnSummary | null {
-  const table = name.namedChildren[0];
-  const member = name.childForFieldName("field")?.text;
-  if (table?.type !== "identifier" || !member) return null;
-
-  const hook = requiredHookReturn(table, context)?.members?.[member];
-  return typeof hook === "object" ? hook : null;
-}
-
-// What a hook named by a call returns when its source is in another module
-function requiredCalleeReturn(name: SyntaxNode, context: RuleContext): HookReturnSummary | null {
-  if (name.type === "dot_index_expression") return memberHookReturn(name, context);
-  if (name.type !== "identifier") return null;
-
-  // `local useFoo = Hooks.useFoo` names a hook a required table returns
-  const value = resolveLocalValue(context, name)?.value;
-  const alias = value && unwrapExpression(value);
-  return alias?.type === "dot_index_expression" ? memberHookReturn(alias, context) : requiredHookReturn(name, context);
-}
-
-function hookReturnOfCall(call: SyntaxNode, context: RuleContext): HookReturnSummary | null {
-  const name = callNameNode(call);
-  const local = name.type === "identifier" ? resolveLocalFunction(context, name) : null;
-  if (!local) return requiredCalleeReturn(name, context);
-
-  return summarizeHookReturn(local, context.model, (callee, position) =>
-    requiredCalleeReturn(callee, context)?.positions[position] ?? null
-  );
-}
-
 function provenIdentity(value: HookValue | undefined): HookValueIdentity | null {
   return typeof value === "string" ? value : null;
 }
@@ -487,7 +453,7 @@ function hookResultIdentities(owner: FunctionInfo, context: RuleContext): Map<st
   const addResults = (call: SyntaxNode, names: string[]): void => {
     if (call.type !== "function_call" || !isCustomHookCall(call, context)) return;
 
-    const summary = hookReturnOfCall(call, context);
+    const summary = calledHookSummary(call, context);
     if (!summary) return;
 
     const hook = callNameNode(call).text;
@@ -549,6 +515,10 @@ function setterlessStateNames(owner: FunctionInfo, context: RuleContext): Set<st
   return names;
 }
 
+function ordinal(value: number): string {
+  return ["first", "second", "third", "fourth", "fifth"][value - 1] ?? `#${value}`;
+}
+
 export const exhaustiveDeps: RuleDefinition = {
   id: "react-luau/exhaustive-deps",
   category: "Hooks",
@@ -561,23 +531,20 @@ export const exhaustiveDeps: RuleDefinition = {
     const memoizedProducersByOwner = new Map<number, Map<string, Set<string>>>();
     const transparentAliasesByOwner = new Map<number, Map<string, string>>();
     const stableVariablesByOwner = new Map<number, Set<string>>();
+    const contractsByOwner = new Map<number, { deps: Set<string>; callbacks: Set<string> }>();
 
-    for (const call of context.findCalls()) {
-      const rawPath = context.getCallPath(call);
-      if (!rawPath) continue;
-      const path = context.resolveCallPath(rawPath);
-      const shape = HOOK_ARGUMENTS.get(path);
-      if (!shape) continue;
+    interface Check {
+      path: string;
+      callback: SyntaxNode;
+      tables: SyntaxNode[];
+      depsNode: SyntaxNode;
+      owner: FunctionInfo;
+      missingHelp?: (missing: string[]) => string;
+      // A table shared by several callbacks only needs its calls reported once
+      listCalls?: boolean;
+    }
 
-      const args = context.callArguments(call);
-      const callback = args[shape.callbackIndex];
-      const depsArgument = args[shape.depsIndex];
-      const deps = resolveDependencyTable(context, depsArgument);
-      if (!callback || callback.type !== "function_definition" || !deps || !depsArgument) continue;
-      const depsNode = tableStartNode(depsArgument);
-
-      const owner = context.nearestFunction(call);
-      if (!owner || (!owner.isComponent && !owner.isHook)) continue;
+    const check = ({ path, callback, tables, depsNode, owner, missingHelp, listCalls = true }: Check): void => {
       const ownerKey = nodeKey(owner.node);
       const available = context.model.componentLocals.get(ownerKey) ?? new Set<string>();
       let stableVariables = stableVariablesByOwner.get(ownerKey);
@@ -602,7 +569,7 @@ export const exhaustiveDeps: RuleDefinition = {
         transparentAliases = immutableTransparentAliases(owner, context);
         transparentAliasesByOwner.set(ownerKey, transparentAliases);
       }
-      const dependencies = dependencyPathsWithAliases(deps, transparentAliases);
+      const dependencies = new Set(tables.flatMap((table) => [...dependencyPathsWithAliases(table, transparentAliases)]));
       let derivedDependencies = derivedDependenciesByOwner.get(ownerKey);
       if (!derivedDependencies) {
         derivedDependencies = derivedLocalDependencies(owner, available, stableVariables, externallyMutableRoots, context);
@@ -613,14 +580,31 @@ export const exhaustiveDeps: RuleDefinition = {
         derivedDependencies,
         dependencies,
       );
-      const dynamicUnpack = hasDynamicUnpackDependencies(deps, context);
+      let contract = contractsByOwner.get(ownerKey);
+      if (!contract) {
+        const forwarding = owner.isHook ? forwardedParameters(owner, context.model) : undefined;
+        contract = {
+          deps: new Set(forwarding?.deps.map((index) => owner.parameters[index])),
+          callbacks: new Set(forwarding?.callbacks.map((index) => owner.parameters[index])),
+        };
+        contractsByOwner.set(ownerKey, contract);
+      }
+      const forwarded = contract.deps;
+      const dynamicUnpack = tables.some((table) => hasDynamicUnpackDependencies(table, context, forwarded));
+      const unpacksForwarded = forwarded.size > 0 && tables.some((table) => hasDynamicUnpackDependencies(table, context));
+      // What a forwarded list guards is up to the hook's callers
+      const byContract = (dependency: string): boolean => {
+        const root = rootIdentifier(dependency) ?? dependency;
+        return unpacksForwarded && (forwarded.has(root) || contract.callbacks.has(root));
+      };
       const reportedAsCalls = new Set<string>();
 
-      if (!dynamicUnpack) {
-        for (const listed of dependencyExpressions(deps)) {
+      if (!dynamicUnpack && listCalls) {
+        for (const listed of tables.flatMap((table) => dependencyExpressions(table))) {
           const expression = unwrapExpression(listed);
           const called = pathBeforeFirstCall(expression);
-          if (called === expression) continue;
+          if (called === expression || isRenderCreatedBinding(context, expression, owner)) continue;
+          if (/^(?:table\.)?unpack$/.test(normalizeExpressionText(called.text))) continue;
 
           const calledPath = normalizeExpressionText(called.text);
 
@@ -636,8 +620,9 @@ export const exhaustiveDeps: RuleDefinition = {
         }
       }
 
-      const missing = minimalMissingDependencies(captured, dependencies).filter((dependency) => !reportedAsCalls.has(dependency));
-      if (missing.length === 0) continue;
+      const missing = minimalMissingDependencies(captured, dependencies)
+        .filter((dependency) => !reportedAsCalls.has(dependency) && !byContract(dependency));
+      if (missing.length === 0) return;
 
       if (dynamicUnpack) {
         diagnostics.push({
@@ -646,7 +631,7 @@ export const exhaustiveDeps: RuleDefinition = {
           message: `${path} uses dynamic unpack(...) dependencies, so exhaustive dependency analysis is partial.`,
           help: "The analyzer cannot prove which values unpack(...) contributes. Review the explicit dependencies and the custom hook contract.",
         });
-        continue;
+        return;
       }
 
       let hookResults = hookResultsByOwner.get(ownerKey);
@@ -681,7 +666,7 @@ export const exhaustiveDeps: RuleDefinition = {
         diagnostics.push({
           node: depsNode,
           message: `${path} dependency table is missing ${reactiveMissing.join(", ")}.`,
-          help: `Add ${reactiveMissing.join(", ")} to the dependency table, or stop capturing ${reactiveMissing.length === 1 ? "that value" : "those values"} in the callback.`,
+          help: missingHelp?.(reactiveMissing) ?? `Add ${reactiveMissing.join(", ")} to the dependency table, or stop capturing ${reactiveMissing.length === 1 ? "that value" : "those values"} in the callback.`,
         });
       }
 
@@ -694,6 +679,63 @@ export const exhaustiveDeps: RuleDefinition = {
         });
       }
 
+    };
+
+    for (const call of context.findCalls()) {
+      const owner = context.nearestFunction(call);
+      if (!owner || (!owner.isComponent && !owner.isHook)) continue;
+
+      const rawPath = context.getCallPath(call);
+      if (!rawPath) continue;
+      const path = context.resolveCallPath(rawPath);
+      const args = context.callArguments(call);
+      const shape = HOOK_ARGUMENTS.get(path);
+
+      if (shape) {
+        const callback = args[shape.callbackIndex];
+        const depsArgument = args[shape.depsIndex];
+        const deps = resolveDependencyTable(context, depsArgument);
+        if (callback?.type !== "function_definition" || !deps || !depsArgument) continue;
+        check({ path, callback, tables: [deps], depsNode: tableStartNode(depsArgument), owner });
+        continue;
+      }
+
+      if (!isCustomHookCall(call, context)) continue;
+      const forwarding = calledHookSummary(call, context)?.forwardsDeps;
+      if (!forwarding) continue;
+
+      const callbacks = forwarding.callbacks.map((index) => args[index]).filter((arg) => arg?.type === "function_definition");
+      if (callbacks.length === 0) continue;
+
+      // The hook lists these arguments for React, so they are this call's dependency table
+      const tables: SyntaxNode[] = [];
+      let left: number | null = null;
+      let unknown = false;
+
+      for (const index of forwarding.deps) {
+        const argument = args[index];
+        if (!argument || argument.type === "nil") {
+          if (forwarding.emptyWhenMissing.includes(index)) left = index;
+          else unknown = true;
+          continue;
+        }
+        const table = resolveDependencyTable(context, argument);
+        if (table) tables.push(table);
+        else unknown = true;
+      }
+
+      if (unknown || (tables.length === 0 && left === null)) continue;
+
+      const depsArgument = forwarding.deps.map((index) => args[index]).find((arg) => arg && arg.type !== "nil");
+      const depsNode = left === null && depsArgument ? tableStartNode(depsArgument) : callNameNode(call);
+      const position = left === null ? null : ordinal(left + 1);
+      const missingHelp = position
+        ? (missing: string[]) => `${rawPath} runs with an empty dependency table when its ${position} argument is left out, so pass one with ${missing.join(", ")}`
+        : undefined;
+
+      callbacks.forEach((callback, index) =>
+        check({ path: rawPath, callback, tables, depsNode, owner, missingHelp, listCalls: index === 0 })
+      );
     }
 
     return diagnostics;

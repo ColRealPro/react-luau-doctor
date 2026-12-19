@@ -1,9 +1,20 @@
 import type { SyntaxNode } from "../syntax";
-import type { FunctionInfo, HookReturnSummary, HookValue, ReactModel, SourceEffectModuleSummary } from "../types";
+import type {
+  FunctionInfo,
+  HookDependencyForwarding,
+  HookReturnSummary,
+  HookValue,
+  ReactModel,
+  RuleContext,
+  SourceEffectModuleSummary,
+} from "../types";
+import { normalizeRequireTarget, resolveModuleReference } from "../module-resolution";
+import { HOOK_ARGUMENTS } from "../rules/dependency-tables";
+import { dependencyExpressions } from "../rules/helpers";
 import { capturedNames, loopBindingNames } from "./captures";
-import { unwrapExpression } from "./local-values";
+import { resolveLocalFunction, resolveLocalValue, unwrapExpression } from "./local-values";
 import { buildReactModel } from "./react-model";
-import { nodeKey, variableListTargets, walk } from "./walk";
+import { nodeKey, normalizeExpressionText, variableListTargets, walk } from "./walk";
 
 /** What a required hook's result is, for hooks that return another hook's result */
 export type RequiredHookValue = (callee: SyntaxNode, position: number) => HookValue;
@@ -105,6 +116,95 @@ function agreeing(values: Array<HookValue | undefined>): HookValue {
 
   const text = JSON.stringify(first);
   return values.every((value) => JSON.stringify(value) === text) ? first : null;
+}
+
+function reactCallPath(call: SyntaxNode, model: ReactModel): string {
+  const path = normalizeExpressionText(call.childForFieldName("name")?.text ?? "");
+  const alias = model.aliases.get(path);
+  if (alias) return alias;
+
+  const namespace = path.match(/^([A-Za-z_][A-Za-z0-9_]*)\.(.+)$/);
+  return namespace && model.reactNamespaces.has(namespace[1]) ? `React.${namespace[2]}` : path;
+}
+
+function isEmptyTable(node: SyntaxNode | null): boolean {
+  return node?.type === "table_constructor" && node.namedChildren.every((child) => child.type !== "field");
+}
+
+// Which arguments a hook hands to React as dependencies, like `deps`, `deps or {}` or `{ unpack(deps) }`
+function forwardedDependencies(
+  hook: FunctionInfo,
+  body: SyntaxNode,
+  model: ReactModel,
+  reassigned: Set<string>,
+): HookDependencyForwarding | undefined {
+  const deps = new Set<number>();
+  const callbacks = new Set<number>();
+  const emptyWhenMissing = new Set<number>();
+
+  const parameterIndex = (node: SyntaxNode | null): number => {
+    const value = node && unwrapExpression(node);
+    if (value?.type !== "identifier" || reassigned.has(value.text)) return -1;
+    return hook.parameters.indexOf(value.text);
+  };
+
+  const forwarded = (node: SyntaxNode): number[] => {
+    const value = unwrapExpression(node);
+    const direct = parameterIndex(value);
+    if (direct >= 0) return [direct];
+
+    if (value.type === "binary_expression" && value.children.some((child) => child.type === "or")) {
+      const index = parameterIndex(value.childForFieldName("left"));
+      const fallback = value.childForFieldName("right");
+      if (index >= 0 && fallback && isEmptyTable(unwrapExpression(fallback))) emptyWhenMissing.add(index);
+      return index >= 0 ? [index] : [];
+    }
+
+    if (value.type !== "table_constructor") return [];
+
+    return dependencyExpressions(value).flatMap((entry) => {
+      const call = unwrapExpression(entry);
+      const path = call.type === "function_call" ? normalizeExpressionText(call.childForFieldName("name")?.text ?? "") : "";
+      const list = call.childForFieldName("arguments")?.namedChildren[0];
+      return (path === "unpack" || path === "table.unpack") && list ? forwarded(list) : [];
+    });
+  };
+
+  for (const call of ownNodes(body)) {
+    if (call.type !== "function_call") continue;
+
+    const shape = HOOK_ARGUMENTS.get(reactCallPath(call, model));
+    const args = call.childForFieldName("arguments")?.namedChildren ?? [];
+    const depsArgument = shape && args[shape.depsIndex];
+    const callback = shape && args[shape.callbackIndex];
+    if (!depsArgument || !callback) continue;
+
+    const indexes = forwarded(depsArgument);
+    if (indexes.length === 0) continue;
+
+    for (const index of indexes) deps.add(index);
+
+    const direct = parameterIndex(callback);
+    const read = direct >= 0
+      ? [direct]
+      : isFunctionNode(callback) ? [...capturedNames(callback)].map((name) => hook.parameters.indexOf(name)) : [];
+
+    for (const index of read) if (index >= 0) callbacks.add(index);
+  }
+
+  for (const index of deps) callbacks.delete(index);
+  if (deps.size === 0 || callbacks.size === 0) return undefined;
+
+  return {
+    deps: [...deps].sort(),
+    callbacks: [...callbacks].sort(),
+    emptyWhenMissing: [...emptyWhenMissing].filter((index) => deps.has(index)).sort(),
+  };
+}
+
+/** Arguments a hook hands to React as dependencies, which its callers have to fill */
+export function forwardedParameters(hook: FunctionInfo, model: ReactModel): HookDependencyForwarding | undefined {
+  return hook.body ? forwardedDependencies(hook, hook.body, model, writtenNames(hook.body).reassigned) : undefined;
 }
 
 /** What the hook's own source proves about each returned value */
@@ -220,7 +320,10 @@ export function summarizeHookReturn(
     .filter((node) => node.type === "return_statement")
     .map((node) => node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren ?? []);
 
-  if (returns.length === 0) return null;
+  const forwardsDeps = forwardedDependencies(hook, body, model, reassigned);
+  const extra = forwardsDeps ? { forwardsDeps } : {};
+
+  if (returns.length === 0) return forwardsDeps ? { positions: [], fields: {}, ...extra } : null;
 
   const positions = returns.map((values) => values.map((value) => expressionValue(value)));
   const fields = returns.map((values) => returnedFields(values[0]));
@@ -233,6 +336,7 @@ export function summarizeHookReturn(
       const value = agreeing(fields.map((entry) => entry[name]));
       return value ? [[name, value]] : [];
     })),
+    ...extra,
   };
 }
 
@@ -335,7 +439,8 @@ export function settleHookReturns(summaries: Map<string, SourceEffectModuleSumma
     return settle(target?.positions[value.position], seen);
   };
 
-  const settleSummary = ({ positions, fields }: HookReturnSummary): HookReturnSummary => ({
+  const settleSummary = ({ positions, fields, forwardsDeps }: HookReturnSummary): HookReturnSummary => ({
+    ...(forwardsDeps ? { forwardsDeps } : {}),
     positions: positions.map((value) => settle(value, new Set())),
     fields: Object.fromEntries(Object.entries(fields).flatMap(([name, value]) => {
       const settled = settle(value, new Set());
@@ -359,8 +464,51 @@ export function settleHookReturns(summaries: Map<string, SourceEffectModuleSumma
       ...summary.hookReturn!,
       members: Object.fromEntries(Object.entries(members).flatMap(([name, member]) => {
         const hook = typeof member === "string" ? summaries.get(member)?.hookReturn : settleSummary(member);
-        return hook && hook.positions.length > 0 ? [[name, { positions: hook.positions, fields: hook.fields }]] : [];
+        return hook && !hook.members ? [[name, hook]] : [];
       })),
     };
   }
+}
+
+function requiredHookReturn(callee: SyntaxNode, context: RuleContext): HookReturnSummary | null {
+  const value = resolveLocalValue(context, callee)?.value;
+  if (value?.type !== "function_call" || context.getCallPath(value) !== "require") return null;
+
+  const target = context.callArguments(value)[0];
+  if (!target) return null;
+
+  return resolveModuleReference(normalizeRequireTarget(target.text, context), context.project.sourceEffects)?.hookReturn ?? null;
+}
+
+function memberHookReturn(name: SyntaxNode, context: RuleContext): HookReturnSummary | null {
+  const table = name.namedChildren[0];
+  const member = name.childForFieldName("field")?.text;
+  if (table?.type !== "identifier" || !member) return null;
+
+  const hook = requiredHookReturn(table, context)?.members?.[member];
+  return typeof hook === "object" ? hook : null;
+}
+
+// What a hook named by a call returns when its source is in another module
+function requiredCalleeReturn(name: SyntaxNode, context: RuleContext): HookReturnSummary | null {
+  if (name.type === "dot_index_expression") return memberHookReturn(name, context);
+  if (name.type !== "identifier") return null;
+
+  // `local useFoo = Hooks.useFoo` names a hook a required table returns
+  const value = resolveLocalValue(context, name)?.value;
+  const alias = value && unwrapExpression(value);
+  return alias?.type === "dot_index_expression" ? memberHookReturn(alias, context) : requiredHookReturn(name, context);
+}
+
+/** What the source of the hook a call runs proves about it, from this file or a scanned module */
+export function calledHookSummary(call: SyntaxNode, context: RuleContext): HookReturnSummary | null {
+  const name = call.childForFieldName("name");
+  if (!name) return null;
+
+  const local = name.type === "identifier" ? resolveLocalFunction(context, name) : null;
+  if (!local) return requiredCalleeReturn(name, context);
+
+  return summarizeHookReturn(local, context.model, (callee, position) =>
+    requiredCalleeReturn(callee, context)?.positions[position] ?? null
+  );
 }

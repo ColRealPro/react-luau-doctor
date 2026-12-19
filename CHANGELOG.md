@@ -19,6 +19,9 @@
 - `effect-needs-cleanup` no longer assumes a connection is cleaned up just because it's given to something named `maid` or `trove`. Doctor now reads the actual class, even from your installed packages, and checks that your cleanup really disconnects it. Giving a connection to a Maid your cleanup never cleans, like one passed in through props, is now reported
 - `rules-of-hooks` now says when a hook is called inside a callback, like one passed to `useMemo` or `task.spawn`, instead of saying it is outside a component
 
+- `exhaustive-deps` and `no-effect-with-fresh-deps` now check custom hooks that take a dependency list and pass it on to React, like `useSignal(signal, callback, deps)`. A callback that reads a value its list leaves out is reported where you call the hook, including when the list is left out and the hook falls back to `{}`. The hook itself no longer gets a "dynamic unpack" suggestion for unpacking the list it was given
+- `no-effect-with-fresh-deps` now reports bindings made during render, like `binding:map(...)` or `React.joinBindings(...)`, in a dependency list. They're a new binding every render, so the hook runs again every time
+
 ### Fixed
 
 - Two modules with the same name, which is common in monorepos, no longer switch off the checks that follow your code between files. Requires now point to the right file whether they use `.luaurc` aliases, `@self`, relative paths or `script.Parent`

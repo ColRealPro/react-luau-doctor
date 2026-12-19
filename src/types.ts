@@ -176,6 +176,17 @@ export interface HookReturnSummary {
   fields: Record<string, HookValue>;
   /** Hooks a module returns as fields of its table, or the id of the module each one is required from */
   members?: Record<string, HookReturnSummary | string>;
+  /** Set when the hook hands some of its arguments to React as a dependency table */
+  forwardsDeps?: HookDependencyForwarding;
+}
+
+export interface HookDependencyForwarding {
+  /** Arguments that end up in a React dependency table */
+  deps: number[];
+  /** Arguments the hook only reads again when those dependencies change */
+  callbacks: number[];
+  /** Dependency arguments the hook replaces with an empty table when they are left out */
+  emptyWhenMissing: number[];
 }
 
 /** A class whose instances hold resources, read from the module that defines it */

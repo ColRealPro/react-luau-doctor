@@ -45,6 +45,28 @@ ruleTester("react-luau/no-effect-with-fresh-deps", {
   ],
   invalid: [
     {
+      name: "bindings made during render are new every render, also in a list a custom hook hands to React",
+      code: dedent`
+        local function useBindingEffect(callback, bindings)
+          React.useEffect(function()
+            callback(bindings[1]:getValue())
+          end, { unpack(bindings) })
+        end
+        local function Component(props)
+          local health = React.useBinding(1)
+          local shield = React.useBinding(0)
+          local percent = health:map(function(value) return value * 100 end)
+          local memoized = React.useMemo(function() return health:map(tostring) end, {})
+          React.useMemo(function() return percent end, { percent, memoized })
+          useBindingEffect(print, { React.joinBindings({ health, shield }), health })
+        end
+      `,
+      errors: [
+        { line: 11, message: "React.useMemo depends on percent that can be a new binding when the component renders" },
+        { line: 12, message: "useBindingEffect depends on an inline value that can be a new binding when the component renders" },
+      ],
+    },
+    {
       name: "sees through a cast on the dependency table",
       code: dedent`
         local function Component(props)

@@ -2,6 +2,7 @@ import type { SyntaxNode } from "../syntax";
 import type { FunctionInfo, RuleContext } from "../types";
 import { apiReferenceForCall } from "../api-reference";
 import {
+  reactApiPath,
   resolveLocalFunction,
   resolveLocalValue,
   unwrapExpression,
@@ -133,4 +134,41 @@ export function freshValueKind(
   }
 
   return null;
+}
+
+const BINDING_FACTORIES = new Set(["React.createBinding", "React.joinBindings"]);
+
+/** A binding made by this render, which is a new object every time the component renders */
+export function isRenderCreatedBinding(
+  context: RuleContext,
+  expression: SyntaxNode,
+  lifetime: FunctionInfo,
+  seen = new Set<number>(),
+): boolean {
+  const node = unwrapExpression(expression);
+  if (seen.has(node.id)) return false;
+  seen.add(node.id);
+
+  if (node.type === "identifier") {
+    const binding = resolveLocalValue(context, node);
+    if (!binding || binding.returnIndex !== 0 || context.nearestFunction(binding.value) !== lifetime) return false;
+    return isRenderCreatedBinding(context, binding.value, lifetime, seen);
+  }
+
+  if (node.type !== "function_call") return false;
+  if (BINDING_FACTORIES.has(reactApiPath(context, node) ?? "")) return true;
+
+  const name = node.childForFieldName("name");
+  if (name?.type !== "method_index_expression" || name.namedChildren.at(-1)?.text !== "map") return false;
+
+  // Mapping any binding makes a new one, so only the receiver has to be proven a binding
+  const receiver = name.namedChildren[0];
+  return Boolean(receiver && (isRenderCreatedBinding(context, receiver, lifetime, seen) || isBindingValue(context, receiver)));
+}
+
+function isBindingValue(context: RuleContext, expression: SyntaxNode): boolean {
+  const resolved = resolveLocalValue(context, expression);
+  return resolved?.returnIndex === 0
+    && resolved.value.type === "function_call"
+    && reactApiPath(context, resolved.value) === "React.useBinding";
 }

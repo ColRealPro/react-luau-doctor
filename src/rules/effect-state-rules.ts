@@ -1,8 +1,10 @@
 import type { SyntaxNode } from "../syntax";
-import type { FunctionInfo, RuleContext, RuleDefinition } from "../types";
+import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
 import { nodeKey, rootIdentifier } from "../ast/walk";
 import { unwrapExpression } from "../ast/local-values";
-import { freshValueKind } from "../ast/value-identity";
+import { freshValueKind, isRenderCreatedBinding } from "../ast/value-identity";
+import { calledHookSummary } from "../ast/hook-returns";
+import { resolveDependencyTable } from "./dependency-tables";
 
 import {
   callNameNode,
@@ -379,20 +381,12 @@ export const noEffectWithFreshDeps: RuleDefinition = {
     "Dependency tables should not contain reference values recreated during render",
 
   run(context) {
-    const diagnostics = [];
+    const diagnostics: DiagnosticInput[] = [];
 
-    for (const call of context.findCalls()) {
-      const path = context.resolveCallPath(context.getCallPath(call) ?? "");
-
-      if (!HOOKS_WITH_DEPS.has(path)) continue;
-
-      const owner = ownerForHook(context, call);
-      const parts = callbackAndDeps(context, call);
-
-      if (!owner || !parts) continue;
-
-      for (const dependency of dependencyExpressions(parts.deps)) {
-        const kind = freshValueKind(context, dependency, owner);
+    const report = (path: string, deps: SyntaxNode, owner: FunctionInfo) => {
+      for (const dependency of dependencyExpressions(deps)) {
+        const kind = freshValueKind(context, dependency, owner)
+          ?? (isRenderCreatedBinding(context, dependency, owner) ? "binding" : null);
 
         if (!kind) continue;
 
@@ -404,6 +398,31 @@ export const noEffectWithFreshDeps: RuleDefinition = {
           message: `${path} depends on${label || " an inline value"} that can be a new ${kind} when the component renders`,
           help: "Move the value inside the hook callback and depend on its simple inputs, or intentionally stabilize the value with useMemo/useCallback when identity is part of the contract",
         });
+      }
+    };
+
+    for (const call of context.findCalls()) {
+      const rawPath = context.getCallPath(call) ?? "";
+      const path = context.resolveCallPath(rawPath);
+      const owner = ownerForHook(context, call);
+
+      if (!owner) continue;
+
+      if (HOOKS_WITH_DEPS.has(path)) {
+        const parts = callbackAndDeps(context, call);
+        if (parts) report(path, parts.deps, owner);
+        continue;
+      }
+
+      // Custom hooks that hand an argument to React as dependencies get the same check
+      if (path.startsWith("React.") || !/^use[A-Z0-9_]/.test(path.split(/[.:]/).at(-1) ?? "")) continue;
+
+      const forwarding = calledHookSummary(call, context)?.forwardsDeps;
+      const args = context.callArguments(call);
+
+      for (const index of forwarding?.deps ?? []) {
+        const deps = resolveDependencyTable(context, args[index]);
+        if (deps) report(rawPath, deps, owner);
       }
     }
 

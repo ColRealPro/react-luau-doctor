@@ -307,8 +307,72 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
     },
+    {
+      name: "custom hooks that hand an argument to React as dependencies are checked where they are called",
+      code: dedent`
+        local function useSignal(signal, callback, deps)
+          React.useEffect(function()
+            local connection = signal:Connect(callback)
+            return function() connection:Disconnect() end
+          end, deps)
+        end
+        local function Component(props)
+          local count, setCount = React.useState(0)
+          useSignal(props.signal, function() setCount(count + props.step) end, { count, props.step })
+          useSignal(props.signal, function() setCount(count) end)
+        end
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "a custom hook's forwarded dependency table must cover its callback, also when left out and defaulted to empty",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local useSignal = require(script.Parent.useSignal)
+          local useBindingEffect = require(script.Parent.useBindingEffect)
+          local function Component(props)
+            local visible, setVisible = React.useState(false)
+            local health = React.useBinding(1)
+            useSignal(props.died, function() setVisible(not visible) end, {})
+            useSignal(props.died, function() setVisible(not visible) end)
+            useBindingEffect(function(value) setVisible(value > props.limit) end, { health }, {})
+            return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "useSignal.luau": dedent`
+          local React = require(script.Parent.React)
+          local function useSignal(signal, callback, deps)
+            React.useEffect(function()
+              local connection = signal:Connect(callback)
+              return function() connection:Disconnect() end
+            end, deps or {})
+          end
+          return useSignal
+        `,
+        "useBindingEffect.luau": dedent`
+          local React = require(script.Parent.React)
+          local function useBindingEffect(callback, bindings, deps)
+            React.useEffect(function()
+              callback(bindings[1]:getValue())
+            end, { unpack(bindings), unpack(deps or {}) })
+          end
+          return useBindingEffect
+        `,
+      },
+      errors: [
+        { line: 7, file: "Component.luau", message: "useSignal dependency table is missing visible." },
+        {
+          line: 8,
+          file: "Component.luau",
+          message: "useSignal dependency table is missing visible.",
+          help: "useSignal runs with an empty dependency table when its third argument is left out, so pass one with visible",
+        },
+        { line: 9, file: "Component.luau", message: "useBindingEffect dependency table is missing props.limit." },
+      ],
+    },
     {
       name: "members of a ref's current value or of a memo with changing dependencies are not stable",
       code: dedent`
@@ -632,8 +696,8 @@ ruleTester("react-luau/exhaustive-deps", {
     {
       name: "dynamic unpack dependency tables are reported as partial-analysis suggestions",
       code: dedent`
-        local function useDynamicEffect(callback, bindings, deps)
-          React.useEffect(function() callback(bindings) end, { unpack(bindings), unpack(deps or {}) })
+        local function useDynamicEffect(callback, bindings)
+          React.useEffect(function() callback(bindings) end, { unpack(bindings.list) })
         end
         local function DependencyConfidence(props)
           local memoizedValue = React.useMemo(function() return props.value * 2 end, { props.value })
