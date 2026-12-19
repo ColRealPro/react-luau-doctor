@@ -1,123 +1,111 @@
 import type { SyntaxNode } from "../syntax";
-import type { RuleContext, RuleDefinition } from "../types";
-import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
+import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
+import { resolveLocalFunction, unwrapExpression } from "../ast/local-values";
 import { sameNode, variableListTargets } from "../ast/walk";
-import { assignmentLeft, fieldName, fieldValue } from "./helpers";
-import { collectionKeyKindResolver, isUnshadowedBuiltin, type CollectionKeyKind } from "./collection-key-kind";
+import { assignmentLeft, fieldName, fieldValue, isHookPath } from "./helpers";
+import { collectionKeyKindResolver, isUnshadowedBuiltin } from "./collection-key-kind";
+import { filterGuard, listReorderingResolver, loopCollection, readsRenderValues, type ListChange, type Reordering } from "./list-reordering";
 
-// A counted loop only builds fixed slots, so its index is the identity unless it walks a collection's positions
-function followsCollection(context: RuleContext, loop: SyntaxNode, clause: SyntaxNode, index: string): boolean {
-  const bounds = clause.namedChildren.slice(1);
-  if (bounds.some((bound) => [...context.walk(bound)].some((node) => node.type === "unary_expression" && node.text.trimStart().startsWith("#")))) return true;
+// Host instances that keep user-visible state outside their props
+const STATEFUL_HOSTS = new Set(["TextBox", "ScrollingFrame", "VideoFrame"]);
 
-  const body = loop.namedChildren.find((child) => child.type === "block");
-  if (!body) return false;
+// Hooks whose results follow props and context rather than the instance's history
+const STATELESS_HOOKS = new Set(["React.useContext", "React.useMemo", "React.useCallback"]);
 
-  return [...context.walk(body)].some((node) =>
-    node.type === "bracket_index_expression" &&
-    node.namedChildren[1]?.type === "identifier" &&
-    node.namedChildren[1].text === index &&
-    node.parent?.type !== "variable_list"
-  );
+const CHANGE_WORDS: Record<ListChange, string> = {
+  filtered: "filtered",
+  sorted: "sorted",
+  reordered: "reordered",
+  inserted: "inserts",
+  removed: "removals",
+};
+
+function isCreateElement(context: RuleContext, node: SyntaxNode | null | undefined): boolean {
+  return node?.type === "function_call" && context.resolveCallPath(context.getCallPath(node) ?? "") === "React.createElement";
 }
 
-const READ_ONLY_COLLECTION_CALLS = new Set(["pairs", "ipairs", "next", "unpack", "table.find", "table.concat", "table.clone", "table.unpack"]);
+function isLiteral(node: SyntaxNode): boolean {
+  return ["nil", "true", "false", "string", "number"].includes(node.type);
+}
 
-function onlyReadsCollection(context: RuleContext, occurrence: SyntaxNode): boolean {
-  const parent = occurrence.parent;
-  if (!parent) return false;
+// A child that only renders its props shows the right item wherever it lands, so its key cannot leak state
+function mayKeepState(context: RuleContext, element: SyntaxNode, visiting = new Set<number>()): boolean {
+  const [type, props, children] = context.callArguments(element);
+  if (!type) return true;
 
-  switch (parent.type) {
-    case "variable_list":
-      return parent.parent?.parent?.type === "variable_declaration";
-    case "dot_index_expression":
-      if (!sameNode(parent.namedChildren[0], occurrence)) return true;
-      return parent.parent?.type !== "variable_list";
-    case "bracket_index_expression":
-      return parent.parent?.type !== "variable_list";
-    case "unary_expression":
-      return true;
-    case "field":
-      return sameNode(parent.childForFieldName("name"), occurrence);
-    case "expression_list":
-      return parent.parent?.type === "for_generic_clause";
-    case "arguments": {
-      const call = parent.parent;
-      return Boolean(call && READ_ONLY_COLLECTION_CALLS.has(context.getCallPath(call) ?? ""));
-    }
-    default:
-      return false;
+  if (type.type !== "string") {
+    const component = resolveLocalFunction(context, type);
+    if (!component || componentMayKeepState(context, component, visiting)) return true;
+  } else if (STATEFUL_HOSTS.has(type.text.slice(1, -1))) {
+    return true;
   }
+
+  if (props && !isLiteral(props)) {
+    if (props.type !== "table_constructor") return true;
+
+    for (const field of props.namedChildren) {
+      const name = field.type === "field" ? field.childForFieldName("name")?.text ?? "" : "";
+      const value = fieldValue(field);
+      if (name === "ref" || /\bRef\b/.test(name)) return true;
+      if (/\bChildren\b/.test(name) && value && childMayKeepState(context, value, visiting)) return true;
+    }
+  }
+
+  return children ? childMayKeepState(context, children, visiting) : false;
 }
 
-function holdsOnlyLiterals(table: SyntaxNode): boolean {
-  return table.namedChildren.every((field) => {
-    const value = field.type === "field" ? fieldValue(field) : null;
-    if (!value) return false;
-    if (value.type === "table_constructor") return holdsOnlyLiterals(value);
-    return ["string", "number", "true", "false"].includes(value.type);
+function childMayKeepState(context: RuleContext, node: SyntaxNode, visiting: Set<number>): boolean {
+  const value = unwrapExpression(node);
+  if (isLiteral(value)) return false;
+  if (isCreateElement(context, value)) return mayKeepState(context, value, visiting);
+  if (value.type !== "table_constructor") return true;
+
+  return value.namedChildren.some((field) => {
+    const child = fieldValue(field);
+    return child ? childMayKeepState(context, child, visiting) : false;
   });
 }
 
-// Render values can leave gaps or change which item sits in a slot, so only constants count
-function isConstantTable(context: RuleContext, expression: SyntaxNode): boolean {
-  let node = unwrapExpression(expression);
+// A component in this file is stateless when it uses no per-instance hooks and renders only stateless elements
+function componentMayKeepState(context: RuleContext, component: FunctionInfo, visiting: Set<number>): boolean {
+  if (!component.body || visiting.has(component.node.id)) return true;
+  visiting.add(component.node.id);
 
-  if (node.type === "function_call" && context.getCallPath(node) === "table.freeze") {
-    const frozen = context.callArguments(node)[0];
-    if (!frozen) return false;
-    node = unwrapExpression(frozen);
-  }
+  try {
+    for (const call of context.walk(component.body)) {
+      if (call.type !== "function_call") continue;
 
-  return node.type === "table_constructor" && (!context.nearestFunction(node) || holdsOnlyLiterals(node));
-}
-
-// Nothing can move an item in a constant table that is only ever read, so its positions are stable
-function isFixedCollection(context: RuleContext, expression: SyntaxNode): boolean {
-  const node = unwrapExpression(expression);
-  if (isConstantTable(context, node)) return true;
-  if (node.type !== "identifier") return false;
-
-  const binding = resolveLocalValue(context, node);
-  if (!binding || !isConstantTable(context, binding.value)) return false;
-
-  return [...context.walk()].every((candidate) =>
-    candidate.type !== "identifier" || candidate.text !== node.text || onlyReadsCollection(context, candidate)
-  );
-}
-
-function loopIdentity(
-  context: RuleContext,
-  loop: SyntaxNode,
-  kindFor: (expression: SyntaxNode, site: SyntaxNode) => CollectionKeyKind,
-): { index: string; kind: CollectionKeyKind } | null {
-  const numeric = loop.namedChildren.find((child) => child.type === "for_numeric_clause");
-  if (numeric) {
-    const index = numeric.namedChildren[0]?.text;
-    if (!index || !followsCollection(context, loop, numeric, index)) return null;
-    const length = numeric.namedChildren.slice(1).flatMap((bound) => [...context.walk(bound)])
-      .find((node) => node.type === "unary_expression" && node.text.trimStart().startsWith("#"));
-    const measured = length?.namedChildren[0];
-    return measured && isFixedCollection(context, measured) ? null : { index, kind: "array" };
-  }
-  const clause = loop.namedChildren.find((child) => child.type === "for_generic_clause");
-  const variableList = clause?.namedChildren.find((child) => child.type === "variable_list");
-  const variables = variableListTargets(variableList);
-  if (variables.length < 2) return null;
-  const annotation = variableList?.namedChildren[1];
-  if (annotation && !sameNode(annotation, variables[1]) && annotation.text.trim() === "string") return null;
-  let collection = clause?.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0];
-  if (!collection) return null;
-  if (collection.type === "function_call") {
-    const path = context.getCallPath(collection);
-    if (path === "ipairs" && isUnshadowedBuiltin(collection, "ipairs")) {
-      const source = context.callArguments(collection)[0];
-      return source && isFixedCollection(context, source) ? null : { index: variables[0].text, kind: "array" };
+      const path = context.resolveCallPath(context.getCallPath(call) ?? "");
+      if (isHookPath(path) && !STATELESS_HOOKS.has(path)) return true;
+      if (isCreateElement(context, call) && context.nearestFunction(call) === component && mayKeepState(context, call, visiting)) return true;
     }
-    if (path === "pairs" && isUnshadowedBuiltin(collection, "pairs")) collection = context.callArguments(collection)[0];
+    return false;
+  } finally {
+    visiting.delete(component.node.id);
   }
-  if (!collection || isFixedCollection(context, collection)) return null;
-  return { index: variables[0].text, kind: kindFor(collection, loop) };
+}
+
+function describeChanges(changes: Reordering[]): string {
+  const kinds = new Set(changes.map((entry) => entry.change));
+  const words: string[] = [];
+  for (const kind of ["filtered", "sorted", "reordered"] as const) if (kinds.has(kind)) words.push(CHANGE_WORDS[kind]);
+
+  const shifts = (["inserted", "removed"] as const).filter((kind) => kinds.has(kind)).map((kind) => CHANGE_WORDS[kind]);
+  if (shifts.length > 0) words.push(`shifted by ${shifts.join(" and ")}`);
+
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0] ?? "reordered";
+}
+
+// The condition that decides whether an item is skipped
+function guardCondition(guard: SyntaxNode): SyntaxNode {
+  for (let current: SyntaxNode | null = guard; current; current = current.parent) {
+    if (current.type === "if_statement") return current.namedChildren[0] ?? current;
+  }
+  return guard;
+}
+
+function highlightFor(change: Reordering): SyntaxNode {
+  return change.node.type === "if_statement" || change.node.type === "continue_statement" ? guardCondition(change.node) : change.node;
 }
 
 function assignmentAncestor(call: SyntaxNode, loop: SyntaxNode): SyntaxNode | null {
@@ -138,74 +126,137 @@ function assignsElementDirectly(call: SyntaxNode, assignment: SyntaxNode): boole
   return true;
 }
 
-function createElementCallsInLoop(context: RuleContext, loop: SyntaxNode): SyntaxNode[] {
-  const result: SyntaxNode[] = [];
-  for (const node of context.walk(loop)) {
-    if (node.type !== "function_call") continue;
-    const path = context.resolveCallPath(context.getCallPath(node) ?? "");
-    if (path === "React.createElement") result.push(node);
-  }
-  return result;
+function loopIndex(loop: SyntaxNode): { name: string; annotation: SyntaxNode | null } | null {
+  const numeric = loop.namedChildren.find((child) => child.type === "for_numeric_clause");
+  if (numeric) return numeric.namedChildren[0] ? { name: numeric.namedChildren[0].text, annotation: null } : null;
+
+  const variables = loop.namedChildren.find((child) => child.type === "for_generic_clause")
+    ?.namedChildren.find((child) => child.type === "variable_list");
+  const [index] = variableListTargets(variables);
+  const annotation = variables?.namedChildren[1];
+  return index ? { name: index.text, annotation: annotation && !sameNode(annotation, variableListTargets(variables)[1]) ? annotation : null } : null;
 }
+
+// Appending an element gives it the next position in the children table as its key
+function appendedElement(context: RuleContext, call: SyntaxNode): SyntaxNode | null {
+  const parent = call.parent;
+
+  if (parent?.type === "arguments") {
+    const insert = parent.parent;
+    const args = insert ? context.callArguments(insert) : [];
+    const appends = insert && context.getCallPath(insert) === "table.insert" && isUnshadowedBuiltin(insert, "table");
+    return appends && args.length === 2 && sameNode(args[1], call) ? insert : null;
+  }
+
+  const assignment = parent?.type === "expression_list" ? parent.parent : null;
+  if (assignment?.type !== "assignment_statement" || assignment.parent?.type === "variable_declaration") return null;
+
+  const target = assignment.namedChildren.find((child) => child.type === "variable_list")?.namedChildren[0];
+  const table = target?.type === "bracket_index_expression" ? target.namedChildren[0]?.text : null;
+  return table && target?.namedChildren[1]?.text.replace(/\s+/g, "") === `#${table}+1` ? assignment : null;
+}
+
+function walksByPosition(context: RuleContext, loop: SyntaxNode): boolean {
+  if (loop.namedChildren.some((child) => child.type === "for_numeric_clause")) return true;
+
+  const collection = loop.namedChildren.find((child) => child.type === "for_generic_clause")
+    ?.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0];
+  return collection?.type === "function_call" && context.getCallPath(collection) === "ipairs" && isUnshadowedBuiltin(collection, "ipairs");
+}
+
+function enclosingLoop(node: SyntaxNode): SyntaxNode | null {
+  for (let current = node.parent; current; current = current.parent) {
+    if (current.type === "for_statement") return current;
+    if (current.type === "function_definition" || current.type === "function_declaration") return null;
+  }
+  return null;
+}
+
+const explanation = "React-Lua uses each children table key as the element key. When a list is filtered, sorted, or shifted, the same position can hold a different item on the next render, and the child there keeps the previous item's state, springs, refs, and mount effects";
+const help = "Key each child by something stable about its item, such as children[item.id], and keep the order with LayoutOrder";
 
 export const noArrayIndexAsKey: RuleDefinition = {
   id: "react-luau/no-array-index-as-key",
   category: "Correctness",
-  severity: "suggestion",
-  description: "Review dynamic React children that use their current array position as identity.",
+  severity: "warning",
+  description: "Catch children keyed by position in a list that gets filtered, sorted, or shifted",
   run(context) {
-    const diagnostics = [];
+    const diagnostics: DiagnosticInput[] = [];
     let resolveKind: ReturnType<typeof collectionKeyKindResolver> | undefined;
-    const kindFor = (expression: SyntaxNode, site: SyntaxNode): CollectionKeyKind =>
-      (resolveKind ??= collectionKeyKindResolver(context))(expression, site);
+    let resolveChanges: ReturnType<typeof listReorderingResolver> | undefined;
+    const changesFor = (expression: SyntaxNode, site: SyntaxNode) => (resolveChanges ??= listReorderingResolver(context))(expression, site);
+    const kindFor = (expression: SyntaxNode, site: SyntaxNode) => (resolveKind ??= collectionKeyKindResolver(context))(expression, site);
 
-    for (const node of context.walk()) {
-      if (node.type !== "for_statement") continue;
-      const identity = loopIdentity(context, node, kindFor);
-      if (!identity || identity.kind === "dictionary") continue;
-      const { index, kind } = identity;
-      const escaped = index.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const keyProp = new RegExp(`\\bkey\\s*=\\s*${escaped}\\b`);
+    const report = (keys: SyntaxNode[], changes: Reordering[], message: string): void => {
+      diagnostics.push({
+        node: keys[0],
+        highlights: [...keys, ...changes.map(highlightFor)],
+        message,
+        explanation,
+        help,
+        editorRanges: changes.map((change) => ({ node: highlightFor(change), summary: `The list is ${describeChanges([change])} here, which moves items to new positions` })),
+      });
+    };
+
+    const elements = context.findCalls().filter((call) => isCreateElement(context, call));
+
+    for (const loop of context.walk()) {
+      if (loop.type !== "for_statement") continue;
+
+      const index = loopIndex(loop);
+      const collection = loopCollection(context, loop);
+      if (!index || !collection || index.annotation?.text.trim() === "string") continue;
+
+      if (!walksByPosition(context, loop) && kindFor(collection, loop) === "dictionary") continue;
+
+      const escaped = index.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const indexedTarget = new RegExp(`\\[\\s*${escaped}\\s*\\]\\s*$`);
+      const keys: SyntaxNode[] = [];
 
-      const highlights: SyntaxNode[] = [];
-      for (const call of createElementCallsInLoop(context, node)) {
+      for (const call of elements) {
+        if (call.startIndex < loop.startIndex || call.endIndex > loop.endIndex || !mayKeepState(context, call)) continue;
+
         const props = context.callArguments(call)[1];
-        if (props?.type === "table_constructor" && keyProp.test(props.text)) {
-          const keyField = props.namedChildren.find((field) =>
-            field.type === "field" && fieldName(field) === "key" && fieldValue(field)?.text.trim() === index
-          );
-          highlights.push(fieldValue(keyField ?? props) ?? keyField ?? props);
-        }
+        const keyField = props?.type === "table_constructor"
+          ? props.namedChildren.find((field) => fieldName(field) === "key" && fieldValue(field)?.text.trim() === index.name)
+          : undefined;
+        if (keyField) keys.push(fieldValue(keyField) ?? keyField);
 
-        const assignment = assignmentAncestor(call, node);
-        const targetTable = assignment?.namedChildren.find((child) => child.type === "variable_list")?.namedChildren[0]?.namedChildren[0];
+        const assignment = assignmentAncestor(call, loop);
+        const target = assignment?.namedChildren.find((child) => child.type === "variable_list")?.namedChildren[0];
         if (
-          assignment &&
+          assignment && target &&
           indexedTarget.test(assignmentLeft(assignment.text)) &&
           assignsElementDirectly(call, assignment) &&
-          !(targetTable && kindFor(targetTable, assignment) === "dictionary")
+          kindFor(target.namedChildren[0] ?? target, assignment) !== "dictionary"
         ) {
-          const indexNode = [...context.walk(assignment)].find((candidate) =>
-            candidate.type === "identifier" && candidate.text === index && candidate.startIndex < call.startIndex
-          );
-          highlights.push(indexNode ?? assignment);
+          keys.push(target.namedChildren[1] ?? assignment);
         }
       }
 
-      if (highlights.length === 0) continue;
-      diagnostics.push({
-        node: highlights[0],
-        highlights,
-        message: kind === "array"
-          ? `Loop index ${index} is used as React child identity.`
-          : `Loop key ${index} may be an array position used as React child identity.`,
-        ...(kind === "unknown" ? {
-          explanation: "This collection's key type could not be established. Luau generic iteration can yield either array positions or dictionary keys.",
-          caveat: "A stable dictionary key is valid child identity. Review this only if the loop key represents the item's current position.",
-        } : {}),
-        help: "Use a stable item key when children can be inserted, removed, reordered, or kept alive for exit animation.",
-      });
+      if (keys.length === 0) continue;
+
+      const changes = changesFor(collection, loop);
+      if (changes.length === 0) continue;
+
+      report(keys, changes, `Loop index ${index.name} is the child key in a list that gets ${describeChanges(changes)}`);
+    }
+
+    for (const call of elements) {
+      const append = appendedElement(context, call);
+      const loop = append && enclosingLoop(append);
+      if (!append || !loop || !mayKeepState(context, call)) continue;
+
+      const collection = loopCollection(context, loop);
+      const changes = collection ? changesFor(collection, loop) : [];
+
+      // Skipping some items shifts every later child, unless the loop only reads constants
+      const guard = loop.parent && filterGuard(context, append, loop.parent);
+      if (guard && readsRenderValues(context, [guardCondition(guard), ...(collection ? [collection] : [])], loop.startIndex)) changes.unshift({ change: "filtered", node: guard });
+
+      if (changes.length === 0) continue;
+
+      report([call], changes, `Children are keyed by insertion order in a list that gets ${describeChanges(changes)}`);
     }
 
     return diagnostics;

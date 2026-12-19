@@ -559,17 +559,18 @@ end)`,
   },
 
   "react-luau/no-array-index-as-key": {
-    before: `for index, item in items do
-\tchildren[index] = React.createElement(Row, {
-\t\tkey = index,
-\t})
+    before: `table.sort(sorted, byScore)
+for index, item in sorted do
+\tchildren[index] = React.createElement(Row, { item = item })
 end`,
-    after: `for _, item in items do
+    after: `table.sort(sorted, byScore)
+for index, item in sorted do
 \tchildren[item.id] = React.createElement(Row, {
-\t\tkey = item.id,
+\t\titem = item,
+\t\tLayoutOrder = index,
 \t})
 end`,
-    note: "Use stable item identity when items can move. Keep positional identity only when replacing the occupant of a slot is intentional.",
+    note: "Key each child by its item so its state follows the item when the list moves. LayoutOrder keeps the sorted order",
   },
 
   "react-luau/unstable-context-value": {

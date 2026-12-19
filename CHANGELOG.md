@@ -15,6 +15,7 @@
 
 - If several findings come from the same mistake, the score only counts it once. You still see every finding, and the summary tells you how many were grouped
 - Scanning a folder now skips hidden folders like `.worktrees`
+- `no-array-index-as-key` is now a warning that only reports position keys in lists your code filters, sorts, shuffles, or shifts with inserts and removals, including state lists changed by their setters and children added with `table.insert`. It no longer reports fixed slots, lists that never change order, dictionaries, or children that only render their props, and it points at the line that moves the items
 - `effect-needs-cleanup` no longer assumes a connection is cleaned up just because it's given to something named `maid` or `trove`. Doctor now reads the actual class, even from your installed packages, and checks that your cleanup really disconnects it. Giving a connection to a Maid your cleanup never cleans, like one passed in through props, is now reported
 
 ### Fixed
@@ -25,7 +26,6 @@
 - `exhaustive-deps` no longer assumes a custom hook's result never changes just because it's named something like `setValue` or `spring`. Doctor now reads the hook itself. Values that really never change can be left out, functions the hook recreates every render get a warning explaining why, and anything else is reported as missing
 - `exhaustive-deps` now warns about function calls inside the dependency list, like `{ drag.isActive() }`
 - `exhaustive-deps` now says `plugin` is the missing dependency instead of `plugin:GetMouse().Icon`
-- `no-array-index-as-key` no longer reports keys that are typed or cast as strings, loops over props, lists that never change order, or elements that are stored in data instead of rendered
 - `rules-of-hooks` no longer reports hooks in a function passed to something outside a component, like `renderHook(function() ... end)` in tests. This matches React's own rule, and the same code inside a component is still reported
 
 ## 0.22.1
