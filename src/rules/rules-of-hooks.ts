@@ -56,8 +56,12 @@ function staticIterationImports(
   return result;
 }
 
-function nonReactHookImports(context: RuleContext): Set<string> {
-  const result = new Set<string>();
+function hookModuleImports(context: RuleContext): {
+  ignored: Set<string>;
+  capitalized: Set<string>;
+} {
+  const ignored = new Set<string>();
+  const capitalized = new Set<string>();
 
   for (const node of context.walk(context.root)) {
     if (node.type !== "variable_declaration") continue;
@@ -66,17 +70,20 @@ function nonReactHookImports(context: RuleContext): Set<string> {
       /^\s*local\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*require\s*\((.*?)\)\s*$/s,
     );
 
-    if (!match || !/^use[A-Z0-9_]/.test(match[1])) continue;
+    if (!match || !/^[uU]se[A-Z0-9_]/.test(match[1])) continue;
 
     const kind = resolveModuleReference(
       normalizeRequireTarget(match[2], context),
       context.project.reactHookModules,
     );
 
-    if (kind === false) result.add(match[1]);
+    if (kind === false) ignored.add(match[1]);
+    // A capitalized import such as UseStore only counts when its module is a known hook,
+    // since game code often names plain actions like UseItem
+    else if (kind === true && match[1].startsWith("U")) capitalized.add(match[1]);
   }
 
-  return result;
+  return { ignored, capitalized };
 }
 
 function conditionalHookModeImports(
@@ -1369,7 +1376,7 @@ export const rulesOfHooks: RuleDefinition = {
     const moduleTables = staticModuleTables(context);
     const moduleInvariants = moduleInvariantVariables(context);
     const modeImports = conditionalHookModeImports(context);
-    const ignoredHookImports = nonReactHookImports(context);
+    const hookImports = hookModuleImports(context);
     const currentModeSummary = currentConditionalHookMode(context);
     const callbacks = callbackFunctions(context);
     const reachableReturns = new Map<number, SyntaxNode[]>();
@@ -1380,13 +1387,20 @@ export const rulesOfHooks: RuleDefinition = {
 
       if (!rawPath) continue;
 
-      if (ignoredHookImports.has(rawPath)) continue;
+      if (hookImports.ignored.has(rawPath)) continue;
 
       const path = context.resolveCallPath(rawPath);
 
-      if (!isHookPath(path)) continue;
-
       const fn = context.nearestFunction(call);
+
+      if (
+        !isHookPath(path) &&
+        !(
+          hookImports.capitalized.has(rawPath) &&
+          (!fn || moduleNameIsUnshadowed(rawPath, call, fn, context))
+        )
+      )
+        continue;
 
       if (
         !fn ||

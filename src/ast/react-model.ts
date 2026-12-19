@@ -298,12 +298,12 @@ function importedHookKinds(
     const match = declaration.text.match(
       /^\s*local\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*require\s*\((.*?)\)\s*$/s,
     );
-    if (!match || !/^use[A-Z0-9_]/.test(match[1])) continue;
+    if (!match || !/^[uU]se[A-Z0-9_]/.test(match[1])) continue;
     const kind = resolveModuleReference(
       normalizeRequireTarget(match[2], origin),
       project.reactHookModules,
     );
-    if (kind !== null) result.set(match[1], kind);
+    if (kind === true || (kind === false && match[1].startsWith("u"))) result.set(match[1], kind);
   }
   return result;
 }

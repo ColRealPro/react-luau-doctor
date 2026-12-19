@@ -121,6 +121,30 @@ ruleTester("react-luau/rules-of-hooks", {
       `,
     },
     {
+      name: "capitalized Use calls that are not hook modules are plain calls",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local UseItem = require(script.Parent.UseItem)
+          local function Component(props)
+            local onActivated = React.useCallback(function()
+              UseItem(props.item)
+              props.inventory.UseItem(props.item)
+              props.inventory:UseItem(props.item)
+            end, { props.item })
+            return React.createElement("TextButton", { [React.Event.Activated] = onActivated })
+          end
+          return Component
+        `,
+        "UseItem.luau": dedent`
+          local function UseItem(item)
+            item.used = true
+          end
+          return UseItem
+        `,
+      },
+    },
+    {
       name: "rules of hooks ignores an early return guarded only by an impossible nil check on a non-optional parameter",
       code: dedent`
         local function useThing(modifier: React.Binding<number>)
@@ -523,6 +547,31 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [{ line: 3, message: /outside a React component/ }],
+    },
+    {
+      name: "a hook module imported under a capitalized Use name is still a hook",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local UseCount = require(script.Parent.UseCount)
+          local function Component(props)
+            local items = React.useMemo(function()
+              return UseCount(props.start)
+            end, { props.start })
+            return React.createElement("TextLabel", { Text = tostring(items) })
+          end
+          return Component
+        `,
+        "UseCount.luau": dedent`
+          local React = require(script.Parent.React)
+          local function useCount(start)
+            local count = React.useState(start)
+            return count
+          end
+          return useCount
+        `,
+      },
+      errors: [{ line: 5, message: /UseCount/ }],
     },
     {
       name: "hook inside a conditional branch",
