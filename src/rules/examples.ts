@@ -836,6 +836,13 @@ end`,
     note: "Key each child by its item so its state follows the item when the list moves. LayoutOrder keeps the sorted order",
   },
 
+  "react-luau/no-truncated-multivalue": {
+    before: `local values = { unpack(first), unpack(second) }`,
+    after: `local values = table.clone(first)
+table.move(second, 1, #second, #values + 1, values)`,
+    note: "Only the last item of a list expands to every value, so append the rest with table.move",
+  },
+
   "react-luau/unstable-context-value": {
     before: `return React.createElement(Context.Provider, {
 \tvalue = { user = user, theme = theme },

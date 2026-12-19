@@ -43,6 +43,7 @@ import { noRandomKey } from "./no-random-key";
 import { noImpureReadInRender } from "./no-impure-read-in-render";
 import { noSetStateInRender } from "./no-set-state-in-render";
 import { noSetterAsEventHandler } from "./no-setter-as-event-handler";
+import { noTruncatedMultivalue } from "./no-truncated-multivalue";
 import { parseErrors } from "./parse-errors";
 
 import {
@@ -149,6 +150,7 @@ const definitions: RuleDefinition[] = [
   noStaticNameProp,
   noArrayIndexAsKey,
   unstableContextValue,
+  noTruncatedMultivalue,
 ];
 
 export const rules: RuleDefinition[] = definitions.map((rule) => ({

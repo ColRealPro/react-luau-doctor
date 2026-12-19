@@ -20,6 +20,7 @@
 - `react-luau/no-state-relay-effect` catches state that only exists so an effect can pass it to another setter or callback. Each update costs an extra render, and setting the same value twice never runs the effect, so that update is lost. Call the target directly where you set the state
 - `react-luau/no-layout-measurement-restarting-effect` suggests a ref when a loop, tween or timer restarts whenever a measured `AbsoluteSize`, `AbsolutePosition` or `TextBounds` changes. Those change every frame while a parent's UIScale or size animates, so the animation keeps starting over
 - `react-luau/prefer-store-selector` catches components that read one to three fields from a hook that returns the whole store, which rerenders them on every store change. It also catches selectors that return the whole state. When the project has a matching selector hook, like `useStoreSelector` next to `useStore`, the help names it
+- `react-luau/no-truncated-multivalue` catches `unpack(...)` or `...` that isn't the last item of a table or argument list. Luau keeps only its first value there, so `{ unpack(a), unpack(b) }` drops most of `a`, and in a dependency table those values never rerun the hook when they change
 
 ### Added
 

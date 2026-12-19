@@ -77,6 +77,8 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | `no-element-mutation`           | error      | Code changes the props of an existing React element instead of cloning it                |
 | `no-static-name-prop`           | warning    | A child uses a static `Name` prop instead of a child table key                           |
 | `no-array-index-as-key`         | warning    | A child is keyed by its position in a list that gets filtered, sorted, or shifted        |
+| `no-array-index-as-key`         | suggestion | A child uses its position in a changing list as its identity                             |
+| `no-truncated-multivalue`       | warning    | `unpack(...)` or `...` before the end of a table or argument list keeps one value        |
 
 ## Performance
 
