@@ -109,6 +109,19 @@ function hasDirectRenderRead(owner: FunctionInfo, refName: string, context: Rule
   return false;
 }
 
+// `ref.current = value` as an unconditional render statement, with nothing in render reading
+// the ref back, is the standard latest-value mirror read later by effects and handlers
+function isPlainLatestValueMirror(node: SyntaxNode, owner: FunctionInfo, refName: string, context: RuleContext): boolean {
+  if (node.type !== "assignment_statement" || !exactRefCurrentTarget(node, refName)) return false;
+  const right = assignmentRight(node.text);
+  return Boolean(
+    right &&
+    /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(normalizeExpressionText(right)) &&
+    isTopLevelOwnerStatement(node, owner) &&
+    !hasDirectRenderRead(owner, refName, context),
+  );
+}
+
 function isLatestValueMirror(node: SyntaxNode, owner: FunctionInfo, refName: string, context: RuleContext): boolean {
   if (node.type !== "assignment_statement" || !exactRefCurrentTarget(node, refName)) return false;
   const right = assignmentRight(node.text);
@@ -150,6 +163,7 @@ export const noRefCurrentInRender: RuleDefinition = {
       if (!refName || isNilGuardedLazyInit(node, refName)) continue;
       const declaration = refDeclaration(owner, refName, context);
       if (isBindingShadowedBetween(node, owner, refName, declaration)) continue;
+      if (isPlainLatestValueMirror(node, owner, refName, context)) continue;
 
       const latestValueMirror = isLatestValueMirror(node, owner, refName, context);
       diagnostics.push({

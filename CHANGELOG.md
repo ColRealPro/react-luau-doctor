@@ -58,6 +58,7 @@
 - `no-prop-mutation` now follows locals that point at a prop, so `local options = props.options` followed by `options.count += 1` is reported
 - `no-prop-mutation` no longer reports setting properties on a Roblox Instance passed in props, like `props.billboard.MaxDistance = 40`. Doctor knows a prop is an Instance from its type, such as `gui: ScreenGui`, or from how the component uses it, such as calling `GetChildren` or `IsA` on it or using it as a portal target
 - `effect-needs-cleanup` now sees cleanup that happens in a local function your cleanup calls, in a function you give to a Maid your cleanup cleans, in a loop over a list of threads, or in another effect's cleanup when the thread is kept in a ref. A spawned task that only preloads assets is no longer reported
+- `no-ref-current-in-render` no longer reports `ref.current = value` at the top of a component or hook, the usual way to keep the latest value for effects and handlers. Conditional writes and refs that render reads back are still reported
 
 ## 0.22.1
 

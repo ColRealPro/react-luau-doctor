@@ -25,6 +25,29 @@ ruleTester("react-luau/no-ref-current-in-render", {
         end
       `,
     },
+    {
+      name: "top-level latest-value mirrors are allowed, also in hooks reached through call sites",
+      files: {
+        "Component.luau": dedent`
+          local useLatest = require(script.Parent.useLatest)
+          local function Component(props)
+            local latest = useLatest(props.value)
+            local onDone = React.useRef(props.onDone)
+            onDone.current = props.onDone
+            React.useEffect(function() onDone.current() end, {})
+            return React.createElement("Frame", { Name = tostring(latest) })
+          end
+        `,
+        "useLatest.luau": dedent`
+          local function useLatest(value)
+            local ref = React.useRef(value)
+            ref.current = value
+            return ref
+          end
+          return useLatest
+        `,
+      },
+    },
   ],
   invalid: [
     {
@@ -87,26 +110,16 @@ ruleTester("react-luau/no-ref-current-in-render", {
       ],
     },
     {
-      name: "source effect inference does not escalate useRef latest-value mirrors at hook call sites",
-      files: {
-        "Component.luau": dedent`
-          local useLatest = require(script.Parent.useLatest)
-          local function Component(props)
-            local latest = useLatest(props.value)
-            return React.createElement("Frame", { Name = tostring(latest) })
-          end
-        `,
-        "useLatest.luau": dedent`
-          local function useLatest(value)
-            local ref = React.useRef(value)
-            ref.current = value
-            return ref
-          end
-          return useLatest
-        `,
-      },
+      name: "a top-level mirror that render reads back stays a suggestion",
+      code: dedent`
+        local function Component(props)
+          local latest = React.useRef(nil)
+          latest.current = props.value
+          return React.createElement("TextLabel", { Text = latest.current })
+        end
+      `,
       errors: [
-        { file: "useLatest.luau", line: 3, column: 3, message: "ref.current mirrors its latest render value during render.", severity: "suggestion" },
+        { line: 3, column: 3, message: "latest.current mirrors its latest render value during render.", severity: "suggestion" },
       ],
     },
   ],
