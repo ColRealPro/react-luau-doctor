@@ -31,6 +31,8 @@
 - `rules-of-hooks` now reports hooks after an early return like `if not enabled then return end` when `enabled` is typed as `boolean`, `any` or another type that can be `false` or `nil`. Before, any type without `?` was treated as never empty
 - `rules-of-hooks` now checks hooks imported under a capitalized name like `local UseStore = require(...)` when the module is a hook. Calls like `UseItem(item)` to modules that aren't hooks are still left alone
 - Components written as `return function(props) ... end` that return an element are now recognized even when they call no hooks, so checks like `no-prop-mutation` now cover them. Story files that mount into a target and helpers that take more than one argument still aren't treated as components
+- `no-prop-mutation` now follows locals that point at a prop, so `local options = props.options` followed by `options.count += 1` is reported
+- `no-prop-mutation` no longer reports setting properties on a Roblox Instance passed in props, like `props.billboard.MaxDistance = 40`. Doctor knows a prop is an Instance from its type, such as `gui: ScreenGui`, or from how the component uses it, such as calling `GetChildren` or `IsA` on it or using it as a portal target
 
 ## 0.22.1
 

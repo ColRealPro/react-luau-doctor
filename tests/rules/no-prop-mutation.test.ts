@@ -99,6 +99,33 @@ ruleTester("react-luau/no-prop-mutation", {
         `,
       },
     },
+    {
+      name: "properties set on Instances passed in props are not prop mutations",
+      code: dedent`
+        local React = require(script.Parent.React)
+        local ReactRoblox = require(script.Parent.ReactRoblox)
+        local function Prompt(props)
+          React.useEffect(function()
+            for _, child in props.billboard:GetChildren() do
+              child.Visible = false
+            end
+            props.billboard.MaxDistance = 40
+          end, { props.billboard })
+          return nil
+        end
+        local function View(props: { gui: ScreenGui, part: BasePart? })
+          local gui = props.gui
+          gui.DisplayOrder = 10
+          props.part.Transparency = 1
+          return React.createElement("Frame")
+        end
+        local function Overlay(props)
+          props.container.IgnoreGuiInset = true
+          return ReactRoblox.createPortal(React.createElement("Frame"), props.container)
+        end
+        return { Prompt = Prompt, View = View, Overlay = Overlay }
+      `,
+    },
   ],
   invalid: [
     {
@@ -314,6 +341,25 @@ ruleTester("react-luau/no-prop-mutation", {
         end
       `,
       errors: [{ line: 6, column: 7, message: "Component mutates props directly." }],
+    },
+    {
+      name: "writes through local aliases of props members are prop mutations",
+      code: dedent`
+        type Options = { count: number }
+        local function Component(props: { options: Options, style: { color: Color3 } })
+          local options = props.options
+          options.count += 1
+          local style = props.style
+          React.useEffect(function()
+            style.color = Color3.new()
+          end, { style })
+          return React.createElement("Frame")
+        end
+      `,
+      errors: [
+        { line: 4, column: 3, message: "Component mutates props directly." },
+        { line: 7, column: 5, message: "Component mutates props directly." },
+      ],
     },
     {
       name: "ref props get forwarding advice instead of generic prop mutation advice",

@@ -116,7 +116,7 @@ function directChildContaining(block: SyntaxNode, node: SyntaxNode): SyntaxNode 
   return null;
 }
 
-function visibleBinding(name: string, node: SyntaxNode, owner: FunctionInfo): BindingLookup | null {
+export function visibleBinding(name: string, node: SyntaxNode, owner: FunctionInfo): BindingLookup | null {
   let current: SyntaxNode | null = node;
   while (current && !sameNode(current, owner.node)) {
     if ((current.type === "function_definition" || current.type === "function_declaration")
