@@ -17,6 +17,7 @@
 - Scanning a folder now skips hidden folders like `.worktrees`
 - `no-array-index-as-key` is now a warning that only reports position keys in lists your code filters, sorts, shuffles, or shifts with inserts and removals, including state lists changed by their setters and children added with `table.insert`. It no longer reports fixed slots, lists that never change order, dictionaries, or children that only render their props, and it points at the line that moves the items
 - `effect-needs-cleanup` no longer assumes a connection is cleaned up just because it's given to something named `maid` or `trove`. Doctor now reads the actual class, even from your installed packages, and checks that your cleanup really disconnects it. Giving a connection to a Maid your cleanup never cleans, like one passed in through props, is now reported
+- `rules-of-hooks` now says when a hook is called inside a callback, like one passed to `useMemo` or `task.spawn`, instead of saying it is outside a component
 
 ### Fixed
 

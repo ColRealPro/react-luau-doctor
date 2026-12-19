@@ -546,7 +546,7 @@ ruleTester("react-luau/rules-of-hooks", {
           end, {})
         end
       `,
-      errors: [{ line: 3, message: /outside a React component/ }],
+      errors: [{ line: 3, message: "Hook React.useState is called inside a callback passed to React.useEffect, not at the top level of the component" }],
     },
     {
       name: "a hook module imported under a capitalized Use name is still a hook",
@@ -571,7 +571,17 @@ ruleTester("react-luau/rules-of-hooks", {
           return useCount
         `,
       },
-      errors: [{ line: 5, message: /UseCount/ }],
+      errors: [{ line: 5, message: "Hook UseCount is called inside a callback passed to React.useMemo, not at the top level of the component" }],
+    },
+    {
+      name: "hooks with no enclosing component or hook keep the outside message",
+      code: dedent`
+        local value = React.useState(0)
+        local function Component()
+          return React.createElement("Frame")
+        end
+      `,
+      errors: [{ line: 1, message: "Hook React.useState is called outside a React component or custom hook" }],
     },
     {
       name: "hook inside a conditional branch",
@@ -868,7 +878,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 25, message: "Hook React.useState is called outside a React component or custom hook" },
+        { line: 3, column: 25, message: "Hook React.useState is called inside a callback passed to task.defer, not at the top level of the component" },
       ],
     },
     {
@@ -1407,8 +1417,8 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { file: "Component.luau", line: 9, column: 9, message: "Hook useLabel is called outside a React component or custom hook", severity: "error" },
-        { file: "Component.luau", line: 14, column: 23, severity: "error" },
+        { file: "Component.luau", line: 9, column: 9, message: "Hook useLabel is called inside a callback passed to task.spawn, not at the top level of the component", severity: "error" },
+        { file: "Component.luau", line: 14, column: 23, message: "Hook React.useState is called inside a nested function, not at the top level of the component", severity: "error" },
       ],
     },
     {

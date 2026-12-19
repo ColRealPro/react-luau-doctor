@@ -1345,12 +1345,45 @@ function protectedCallOf(context: RuleContext, fnNode: SyntaxNode): string | nul
   return owner && (owner.isComponent || owner.isHook) ? path : null;
 }
 
-function isInsideComponentOrHook(fn: FunctionInfo, context: RuleContext): boolean {
+function enclosingComponentOrHook(fn: FunctionInfo, context: RuleContext): FunctionInfo | null {
   for (let outer = context.nearestFunction(fn.node); outer; outer = context.nearestFunction(outer.node)) {
-    if (outer.isComponent || outer.isHook) return true;
+    if (outer.isComponent || outer.isHook) return outer;
   }
 
-  return false;
+  return null;
+}
+
+function callbackReceiver(context: RuleContext, fnNode: SyntaxNode): string | null {
+  const call = fnNode.parent?.type === "arguments" ? fnNode.parent.parent : null;
+  if (call?.type !== "function_call") return null;
+
+  const rawPath = context.getCallPath(call);
+  return reactApiPath(context, call) ?? (rawPath ? context.resolveCallPath(rawPath) : null);
+}
+
+function nestedCallbackDiagnostic(
+  context: RuleContext,
+  call: SyntaxNode,
+  path: string,
+  fn: FunctionInfo,
+  owner: FunctionInfo,
+): DiagnosticInput {
+  const ownerKind = owner.isHook ? "custom hook" : "component";
+  const receiver = callbackReceiver(context, fn.node);
+  const where = receiver ? `a callback passed to ${receiver}` : "a nested function";
+
+  return {
+    node: callNameNode(call),
+    message: `Hook ${path} is called inside ${where}, not at the top level of the ${ownerKind}`,
+    summary: `${path} is called inside ${where}`,
+    help: `Call the hook at the top level of the ${ownerKind} and use its result inside the callback`,
+    fixPreview: {
+      kind: "pattern",
+      before: `local items = React.useMemo(function()\n\tlocal value = ${path}()\n\treturn build(value)\nend, {})`,
+      after: `local value = ${path}()\nlocal items = React.useMemo(function()\n\treturn build(value)\nend, { value })`,
+      note: "React only tracks hooks called while the component or hook itself runs",
+    },
+  };
 }
 
 export const rulesOfHooks: RuleDefinition = {
@@ -1409,7 +1442,8 @@ export const rulesOfHooks: RuleDefinition = {
       ) {
         // Whoever receives an anonymous callback decides where it runs, as renderHook
         // does, so it only breaks the rules when a component or hook encloses it
-        if (fn && fn.node.parent?.type === "arguments" && !isInsideComponentOrHook(fn, context)) continue;
+        const owner = fn && enclosingComponentOrHook(fn, context);
+        if (fn && fn.node.parent?.type === "arguments" && !owner) continue;
 
         const protectedCall = fn && protectedCallOf(context, fn.node);
 
@@ -1420,6 +1454,11 @@ export const rulesOfHooks: RuleDefinition = {
             help: `Call the hook at the top level and wrap only the code that can fail in ${protectedCall}`,
           });
 
+          continue;
+        }
+
+        if (fn && owner) {
+          diagnostics.push(nestedCallbackDiagnostic(context, call, path, fn, owner));
           continue;
         }
 
