@@ -28,6 +28,7 @@
 - `no-derived-state-effect` now also reports values computed by a helper in the same file that only calculates, or by functions like `math.max`, when the effect lists everything the helper reads
 - `no-derived-state-effect` now suggests a fix for effects that only copy a value into state while a condition holds, like `if props.active then setShown(true) end`. Nothing sets the state back, so it stops following its source. This is a suggestion, since keeping the last value on purpose, for example for an exit animation, is fine
 - `effect-needs-cleanup` now reports connections made inside a spawned task or an event handler in an effect and then thrown away, like a `Humanoid` signal connected from a `CharacterAdded` handler. Nothing can disconnect them, and cancelling the task doesn't either. It also reports a `task.delay` scheduled from inside a task the cleanup cancels, since cancelling the outer task doesn't stop work it already scheduled
+- `effect-needs-cleanup` now reports Instances an effect creates or clones and parents without destroying them, so a copy is left behind each time the effect runs again and after unmount. It also reports a new Instance kept in state or a ref that the component parents but never destroys. Instances handed to a Maid or `Debris`, destroyed by the effect's own delayed task, or placed inside another Instance the effect cleans up are not reported
 
 ### Fixed
 

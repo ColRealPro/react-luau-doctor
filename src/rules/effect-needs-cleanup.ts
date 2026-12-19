@@ -2,6 +2,7 @@ import type { SyntaxNode } from "../syntax";
 import type { CleanupClassSummary, DiagnosticInput, FixPreview, FunctionInfo, RuleContext, RuleDefinition, Severity } from "../types";
 import { resolveLocalValue } from "../ast/local-values";
 import { sameNode } from "../ast/walk";
+import { isPropertyName } from "../ast/captures";
 import { dependencyCleanupClass } from "../dependency-modules";
 import { normalizeRequireTarget, resolveModuleReference } from "../module-resolution";
 import { finalCallMember, functionYieldPoint, knownYieldReason } from "../roblox-semantics";
@@ -201,7 +202,7 @@ function handedTo(resource: Resource, callback: FunctionInfo, context: RuleConte
     if (current.type !== "function_call" || child.type !== "arguments") continue;
 
     const receiver = methodReceiver(current);
-    if (receiver) return receiver;
+    if (receiver && !isServiceExpression(receiver, context)) return receiver;
   }
 
   if (!callback.body || !resource.variable || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(resource.variable)) return null;
@@ -211,10 +212,16 @@ function handedTo(resource: Resource, callback: FunctionInfo, context: RuleConte
     if (node.parent?.type !== "arguments" || !node.parent.parent || context.nearestFunction(node) !== callback) continue;
 
     const receiver = methodReceiver(node.parent.parent);
-    if (receiver) return receiver;
+    if (receiver && !isServiceExpression(receiver, context)) return receiver;
   }
 
   return null;
+}
+
+// Services like TweenService only use what is passed to them and never clean it up
+function isServiceExpression(node: SyntaxNode, context: RuleContext): boolean {
+  const value = resolveLocalValue(context, node)?.value ?? node;
+  return /^game\s*:\s*GetService\s*\(/.test(value.text.trim());
 }
 
 export function requiredClass(requireCall: SyntaxNode, context: RuleContext): CleanupClassSummary | null {
@@ -475,6 +482,8 @@ function cleanupHelp(resources: Resource[], details: string[]): string {
     action = "Call UnbindActivate with the same input type in cleanup.";
   } else if (labels.size === 1 && labels.has("React root")) {
     action = "Unmount the root in cleanup.";
+  } else if (labels.size === 1 && labels.has("parented Instance")) {
+    action = "Destroy the Instance in returned cleanup, or a copy is left behind each time the effect runs again and after unmount.";
   } else {
     action = "Release the owned resources in returned cleanup.";
   }
@@ -539,6 +548,21 @@ end`,
     };
   }
 
+  if (labels.size === 1 && labels.has("parented Instance")) {
+    return {
+      kind: "pattern",
+      before: `local copy = template:Clone()
+copy.Parent = container`,
+      after: `local copy = template:Clone()
+copy.Parent = container
+
+return function()
+	copy:Destroy()
+end`,
+      note: "Destroy what the effect parents so it does not pile up when the effect runs again",
+    };
+  }
+
   if (labels.size === 1 && labels.has("React root")) {
     return {
       kind: "pattern",
@@ -561,6 +585,106 @@ return function()
 	connection:Disconnect()
 end`,
     note: "Return cleanup from the same effect that acquires the resource.",
+  };
+}
+
+const destroys = (body: string, item: string) => cleanupDestroysExpression(body, item);
+
+// Everything an Instance's local can do that keeps it owned by this effect: being configured, parented, tweened, or given children
+function instanceEscapes(variable: string, call: SyntaxNode, callback: FunctionInfo, context: RuleContext): boolean {
+  if (!callback.body) return true;
+
+  for (const node of context.walk(callback.body)) {
+    if (node.type !== "identifier" || node.text !== variable || node.startIndex < call.endIndex || isPropertyName(node)) continue;
+    const parent = node.parent;
+    if (!parent) continue;
+    if ((parent.type === "dot_index_expression" || parent.type === "method_index_expression") && sameNode(parent.namedChildren[0], node)) continue;
+    if (parent.type === "variable_list" && parent.parent?.type === "assignment_statement") continue;
+    if (parent.type === "arguments") {
+      // Method calls hand the Instance to their receiver, which the handoff check judges
+      if (parent.parent && methodReceiver(parent.parent)) continue;
+      return true;
+    }
+    if (parent.type === "expression_list" && parent.parent?.type === "assignment_statement") {
+      const target = parent.parent.namedChildren.find((child) => child.type === "variable_list")?.namedChildren[0];
+      if (target?.type === "dot_index_expression" && target.namedChildren[1]?.text === "Parent") continue;
+    }
+    if (["if_statement", "elseif_statement", "unary_expression", "binary_expression"].includes(parent.type)) continue;
+    return true;
+  }
+
+  return false;
+}
+
+// `humanoid` in `local humanoid = rig:FindFirstChildOfClass("Humanoid")` lives inside `rig`
+function insideCreatedInstance(expression: string, callback: FunctionInfo, context: RuleContext): boolean {
+  let root = expression.match(/^([A-Za-z_][A-Za-z0-9_]*)(?=$|[.:[])/)?.[1];
+
+  for (let depth = 0; root && depth < 4; depth += 1) {
+    if (createdInstanceBefore(root, callback.node.endIndex, callback, context)) return true;
+    const name: string = root;
+    const declaration = [...context.walk(callback.body ?? callback.node)].find((node) =>
+      node.type === "variable_declaration" && declarationNames(node).length === 1 && declarationNames(node)[0] === name);
+    const initializer = declaration && declarationExpressions(declaration)[0];
+    root = initializer?.text.trim().match(/^([A-Za-z_][A-Za-z0-9_]*)\s*[.:]/)?.[1];
+  }
+
+  return false;
+}
+
+// An Instance the effect destroys from its own delayed task is released even if the effect stops first
+function destroyedByOwnTask(variable: string, callback: FunctionInfo, context: RuleContext): boolean {
+  if (!callback.body) return false;
+
+  return [...context.walk(callback.body)].some((node) => {
+    if (node.type !== "function_call" || context.nearestFunction(node) !== callback) return false;
+    const path = context.resolveCallPath(context.getCallPath(node) ?? "");
+    if (path !== "task.delay" && path !== "task.defer") return false;
+    const args = context.callArguments(node);
+    if (args.some((arg) => arg.text.replace(/\s+/g, "") === `${variable}.Destroy`) && args.at(-1)?.text.trim() === variable) return true;
+    const taskCallback = taskCallbackNode(node, context, callback);
+    return Boolean(taskCallback && cleanupDestroysExpression(taskCallback.text, variable));
+  });
+}
+
+function effectDependencies(callback: FunctionInfo, context: RuleContext): SyntaxNode | null {
+  const call = callback.node.parent?.type === "arguments" ? callback.node.parent.parent : null;
+  return call ? context.callArguments(call).at(-1) ?? null : null;
+}
+
+function instanceResource(call: SyntaxNode, variable: string | null, context: RuleContext, callback: FunctionInfo): Resource | null {
+  const path = context.resolveCallPath(context.getCallPath(call) ?? "");
+  const created = path === "Instance.new" ? context.callArguments(call)[1]?.text.trim() : undefined;
+  const local = variable && /^[A-Za-z_][A-Za-z0-9_]*$/.test(variable) ? variable : null;
+  if (variable && !local) return null;
+
+  const bodyText = callback.body?.text ?? "";
+  const assigned = local
+    ? bodyText.match(new RegExp(`(?:^|[^A-Za-z0-9_.:])${escapeRegExp(local)}\\s*\\.\\s*Parent\\s*=\\s*([^\\n;]+)`))?.[1]?.trim()
+    : undefined;
+  const parent = created && created !== "nil" ? created : assigned;
+  if (!parent || parent === "nil") return null;
+
+  // A child of an Instance the effect made goes away with it, so only the outermost one is checked
+  if (insideCreatedInstance(parent, callback, context)) return null;
+  if (local && destroyedByOwnTask(local, callback, context)) return null;
+  if (local && instanceEscapes(local, call, callback, context)) return null;
+  if (local && new RegExp(`:\\s*AddItem\\s*\\(\\s*${escapeRegExp(local)}\\b`).test(bodyText)) return null;
+
+  // React destroys the component's own host Instances on unmount, so a run-once effect may leave its children to that
+  const root = parent.match(/^([A-Za-z_][A-Za-z0-9_]*)\.current$/)?.[1];
+  const dependencies = effectDependencies(callback, context);
+  if (root && context.model.refVariables.has(root) && dependencies?.type === "table_constructor" && dependencies.namedChildren.length === 0) return null;
+
+  return {
+    call,
+    label: "parented Instance",
+    variable: local,
+    cleanupMatches(text, name) {
+      if (name && (cleanupDestroysExpression(text, name) || cleanupIteratesAndReleases(text, name, destroys))) return true;
+      if (name && new RegExp(`(?:^|[^A-Za-z0-9_.:])${escapeRegExp(name)}\\s*\\.\\s*Parent\\s*=\\s*nil\\b`).test(text)) return true;
+      return cleanupDestroysExpression(text, parent);
+    },
   };
 }
 
@@ -649,6 +773,8 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
     };
   }
 
+  if (path === "Instance.new" || /:Clone$/.test(rawPath)) return instanceResource(call, variable, context, callback);
+
   if (path === "task.delay" || path === "task.defer" || path === "task.spawn") {
     const taskCallback = taskCallbackNode(call, context, callback);
     if (taskCallback && onlyWarmsEngineCaches(taskCallback, context)) return null;
@@ -706,9 +832,9 @@ function returnedResources(callback: FunctionInfo, resources: Resource[], contex
   return [...returned];
 }
 
-function createdInstanceBefore(expression: string, call: SyntaxNode, fn: FunctionInfo, context: RuleContext): boolean {
+function createdInstanceBefore(expression: string, before: number, fn: FunctionInfo, context: RuleContext): boolean {
   for (let current: FunctionInfo | null = fn; current; current = context.nearestFunction(current.node)) {
-    if (bodyDeclaresInstanceBefore(current.body, call.startIndex, expression, context)) return true;
+    if (bodyDeclaresInstanceBefore(current.body, before, expression, context)) return true;
     if (current.isComponent || current.isHook) break;
   }
   return false;
@@ -744,7 +870,7 @@ function droppedResources(callback: FunctionInfo, cleanupNodes: SyntaxNode[], cl
     if (/:Connect$/.test(rawPath)) {
       // Destroying an Instance the nested code made is what releases its connections
       const owner = connectionOwnerExpression(rawPath);
-      if (owner && createdInstanceBefore(owner, candidate, nested, context)) continue;
+      if (owner && createdInstanceBefore(owner, candidate.startIndex, nested, context)) continue;
       dropped.push(connectionResource(candidate, null, "connection/subscription"));
       continue;
     }
@@ -778,6 +904,115 @@ function droppedFinding(dropped: Resource[]): DiagnosticInput {
       ? "Keep the thread where the cleanup can cancel it, or have the task check a flag the cleanup sets. Cancelling the outer task does not stop work it already scheduled"
       : "Keep the connection where the cleanup can disconnect it, such as in a Maid the cleanup destroys. Cancelling the task that made it does not disconnect it",
   };
+}
+
+interface InstanceHolder {
+  /** How the component reads the Instance, such as `model` or `modelRef.current` */
+  path: string;
+  /** The name that would let it leave the component */
+  name: string;
+  kind: "state" | "ref";
+}
+
+function holderOf(value: SyntaxNode, owner: FunctionInfo, context: RuleContext): InstanceHolder | null {
+  const parent = value.parent;
+  if (parent?.type === "arguments" && parent.namedChildren.length === 1 && parent.parent) {
+    const setter = parent.parent.namedChildren[0];
+    const binding = setter?.type === "identifier"
+      ? context.model.stateBindings.find((candidate) => candidate.owner === owner && candidate.setterName === setter.text)
+      : undefined;
+    return binding ? { path: binding.valueName, name: binding.valueName, kind: "state" } : null;
+  }
+
+  if (parent?.type === "expression_list" && parent.parent?.type === "assignment_statement" && parent.namedChildren.length === 1) {
+    const target = parent.parent.namedChildren.find((child) => child.type === "variable_list")?.namedChildren;
+    const path = target?.length === 1 ? target[0]!.text.replace(/\s+/g, "") : "";
+    const ref = path.match(/^([A-Za-z_][A-Za-z0-9_]*)\.current$/)?.[1];
+    return ref && isRefPath(path, owner, context) ? { path, name: ref, kind: "ref" } : null;
+  }
+
+  return null;
+}
+
+// Where the effect puts a new Instance, directly or through the local that holds it
+function instanceHolder(call: SyntaxNode, callback: FunctionInfo, owner: FunctionInfo, context: RuleContext): InstanceHolder | null {
+  const direct = holderOf(call, owner, context);
+  if (direct) return direct;
+
+  const local = assignedVariableName(call, context.nearestFunction(call) ?? callback, context);
+  if (!local || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(local) || !callback.body) return null;
+
+  for (const node of context.walk(callback.body)) {
+    if (node.type !== "identifier" || node.text !== local || node.startIndex <= call.endIndex) continue;
+    const holder = holderOf(node, owner, context);
+    if (holder) return holder;
+  }
+  return null;
+}
+
+// Whether the held Instance can leave the component, through its returns, props or calls
+function holderEscapes(holder: InstanceHolder, owner: FunctionInfo, context: RuleContext): boolean {
+  for (const node of context.walk(owner.node)) {
+    if (node.type !== "identifier" || node.text !== holder.name || isPropertyName(node)) continue;
+    const expression = holder.kind === "ref" && node.parent?.type === "dot_index_expression" && node.parent.namedChildren[1]?.text === "current"
+      ? node.parent
+      : node;
+    const parent = expression.parent;
+    if (!parent) continue;
+
+    if (parent.type === "field") {
+      const table = parent.parent;
+      const call = table?.parent?.type === "arguments" ? table.parent.parent : null;
+      if (call && sameNode(context.callArguments(call).at(-1), table) && /^React\.use/.test(context.resolveCallPath(context.getCallPath(call) ?? ""))) continue;
+      return true;
+    }
+    if (parent.type === "arguments") {
+      const call = parent.parent;
+      if (call && holder.kind === "state" && context.model.stateBindings.some((binding) => binding.call.id === call.id)) continue;
+      if (call && methodReceiver(call) && isServiceExpression(methodReceiver(call)!, context)) continue;
+      return true;
+    }
+    if (parent.type === "expression_list" && parent.parent?.type === "return_statement") return true;
+    if (holder.kind === "ref" && expression === node && parent.type !== "variable_list") return true;
+  }
+  return false;
+}
+
+// A clone kept in state or a ref outlives the effect that made it, so the component must destroy it wherever it parents it
+function heldInstanceFindings(effects: EffectCallback[], context: RuleContext): DiagnosticInput[] {
+  const findings: DiagnosticInput[] = [];
+
+  for (const { call: effect, callback } of effects) {
+    const owner = context.nearestFunction(effect);
+    if (!owner?.body) continue;
+    const ownerText = owner.body.text;
+
+    for (const call of context.walk(callback.node)) {
+      if (call.type !== "function_call") continue;
+      const rawPath = context.getCallPath(call) ?? "";
+      if (context.resolveCallPath(rawPath) !== "Instance.new" && !/:Clone$/.test(rawPath)) continue;
+      if (context.callArguments(call).length > 1) continue;
+
+      const holder = instanceHolder(call, callback, owner, context);
+      if (!holder) continue;
+
+      const escaped = escapeRegExp(holder.path).replace(/\\\./g, "\\s*\\.\\s*");
+      const parented = new RegExp(`(?:^|[^A-Za-z0-9_.:])${escaped}\\s*\\.\\s*Parent\\s*=\\s*(?!nil\\b)`).test(ownerText);
+      const destroyed = new RegExp(`(?:^|[^A-Za-z0-9_.:])${escaped}\\s*:\\s*Destroy\\s*\\(|:\\s*AddItem\\s*\\(\\s*${escaped}\\b`).test(ownerText);
+      if (!parented || destroyed || holderEscapes(holder, owner, context)) continue;
+      const local = assignedVariableName(call, context.nearestFunction(call) ?? callback, context);
+      if (local && cleanupDestroysExpression(callback.node.text, local)) continue;
+
+      findings.push({
+        node: callNameNode(call),
+        severity: "warning",
+        message: `Effect keeps a new Instance in ${holder.kind === "state" ? `state as ${holder.path}` : holder.path} and the component parents it, but nothing destroys it`,
+        help: `Destroy ${holder.path} in the cleanup of the effect that parents it, or each new one leaves the old one behind`,
+      });
+    }
+  }
+
+  return findings;
 }
 
 interface EffectCallback {
@@ -902,6 +1137,7 @@ export const effectNeedsCleanup: RuleDefinition = {
       });
     }
 
+    diagnostics.push(...heldInstanceFindings(effects, context));
     return diagnostics;
   },
 };

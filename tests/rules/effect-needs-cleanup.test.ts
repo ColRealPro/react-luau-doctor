@@ -517,8 +517,99 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
     },
+    {
+      name: "Instances the effect destroys, hands off, nests in its own Instances or leaves to the component's host",
+      code: dedent`
+        local Debris = game:GetService("Debris")
+        local function Preview(props)
+          local viewportRef = React.useRef(nil)
+          local model, setModel = React.useState(nil)
+          React.useEffect(function()
+            local world = Instance.new("WorldModel")
+            local rig = props.character:Clone()
+            local humanoid = rig:FindFirstChildOfClass("Humanoid")
+            local animator = Instance.new("Animator")
+            animator.Parent = humanoid
+            rig.Parent = world
+            world.Parent = viewportRef.current
+            local spark = props.spark:Clone()
+            spark.Parent = workspace
+            local fade = task.delay(1, function() spark:Destroy() end)
+            local hit = props.hit:Clone()
+            hit.Parent = workspace
+            Debris:AddItem(hit, 2)
+            local copy = props.template:Clone()
+            copy.Parent = workspace
+            setModel(copy)
+            return function()
+              world:Destroy()
+              task.cancel(fade)
+            end
+          end, { props.character })
+          React.useEffect(function()
+            local glow = Instance.new("Highlight")
+            glow.Parent = viewportRef.current
+          end, {})
+          return React.createElement("ViewportFrame", { ref = viewportRef }, { Model = model and React.createElement(props.render, { model = model }) })
+        end
+      `,
+    },
+    {
+      name: "a clone kept in state is destroyed by the effect that parents it",
+      code: dedent`
+        local function Viewer(props)
+          local model, setModel = React.useState(nil)
+          React.useEffect(function()
+            setModel(props.template:Clone())
+          end, { props.template })
+          React.useEffect(function()
+            if not model then return end
+            model.Parent = workspace
+            return function() model:Destroy() end
+          end, { model })
+        end
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "an effect parents a new Instance its cleanup never destroys",
+      code: dedent`
+        local function Ping(props)
+          React.useEffect(function()
+            local marker = props.template:Clone()
+            marker.Position = props.position
+            marker.Parent = workspace
+          end, { props.position })
+        end
+      `,
+      errors: [{ line: 3, column: 20, severity: "warning", message: "Effect creates parented Instance without matching returned cleanup." }],
+    },
+    {
+      name: "a new Instance kept in state or a ref and parented by the component is never destroyed",
+      code: dedent`
+        local Lighting = game:GetService("Lighting")
+        local function Viewer(props)
+          local model, setModel = React.useState(nil)
+          local blurRef = React.useRef(nil)
+          React.useEffect(function()
+            local copy = props.template:Clone()
+            setModel(copy)
+          end, { props.template })
+          React.useEffect(function()
+            if model then model.Parent = workspace end
+          end, { model })
+          React.useEffect(function()
+            blurRef.current = Instance.new("BlurEffect")
+            blurRef.current.Parent = Lighting
+          end, {})
+        end
+      `,
+      errors: [
+        { line: 6, column: 18, message: "Effect keeps a new Instance in state as model and the component parents it, but nothing destroys it" },
+        { line: 13, column: 23, message: "Effect keeps a new Instance in blurRef.current and the component parents it, but nothing destroys it" },
+      ],
+    },
     {
       name: "connections a nested function drops cannot be released by the cleanup",
       code: dedent`
