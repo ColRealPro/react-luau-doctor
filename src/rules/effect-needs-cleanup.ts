@@ -44,7 +44,8 @@ function initializerCreatesInstance(initializer: SyntaxNode | undefined, context
   if (!initializer) return false;
   for (const candidate of context.walk(initializer)) {
     if (candidate.type !== "function_call") continue;
-    if (context.resolveCallPath(context.getCallPath(candidate) ?? "") === "Instance.new") return true;
+    const path = context.resolveCallPath(context.getCallPath(candidate) ?? "");
+    if (path === "Instance.new" || /:Clone$/.test(path)) return true;
   }
   return false;
 }
@@ -327,46 +328,47 @@ function ownerReleasedInCleanup(owner: SyntaxNode, cleanup: string[], context: R
 }
 
 // Cleanup also runs the local functions it calls, and functions handed to an owner it releases
-function expandCleanupTexts(texts: string[], callback: FunctionInfo, context: RuleContext): string[] {
-  const expanded = [...texts];
-  const included = new Set<number>();
+function expandCleanupFunctions(functions: SyntaxNode[], callback: FunctionInfo, context: RuleContext): SyntaxNode[] {
+  const expanded = [...functions];
+  const included = new Set(functions.map((fn) => fn.id));
 
   for (let index = 0; index < expanded.length && expanded.length < 32; index += 1) {
-    for (const [, name] of expanded[index]!.matchAll(/(?:^|[^A-Za-z0-9_.:])([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
+    for (const [, name] of expanded[index]!.text.matchAll(/(?:^|[^A-Za-z0-9_.:])([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
       const fn = localFunctionByName(callback, name!, context);
       if (!fn || included.has(fn.id)) continue;
       included.add(fn.id);
-      expanded.push(fn.text);
+      expanded.push(fn);
     }
   }
 
-  if (!callback.body || texts.length === 0) return expanded;
+  if (!callback.body || functions.length === 0) return expanded;
 
+  const texts = expanded.map((fn) => fn.text);
   for (const call of context.walk(callback.body)) {
     if (call.type !== "function_call" || context.nearestFunction(call) !== callback) continue;
     const owner = methodReceiver(call);
     if (!owner) continue;
     const handed = context.callArguments(call).map((arg) => functionArgument(arg, callback, context)).filter((fn) => fn !== null);
-    if (handed.length === 0 || !ownerReleasedInCleanup(owner, expanded, context)) continue;
-    expanded.push(...handed.map((fn) => fn.text));
+    if (handed.length === 0 || !ownerReleasedInCleanup(owner, texts, context)) continue;
+    expanded.push(...handed.filter((fn) => !included.has(fn.id)));
   }
 
   return expanded;
 }
 
-function cleanupTexts(callback: FunctionInfo, context: RuleContext): string[] {
+function cleanupFunctions(callback: FunctionInfo, context: RuleContext): SyntaxNode[] {
   if (!callback.body) return [];
-  const texts: string[] = [];
+  const functions: SyntaxNode[] = [];
 
   for (const node of context.walk(callback.body)) {
     if (node.type !== "return_statement") continue;
     if (context.nearestFunction(node) !== callback) continue;
     const expressionList = node.namedChildren.find((child) => child.type === "expression_list");
     const returned = functionArgument(expressionList?.namedChildren[0], callback, context);
-    if (returned) texts.push(returned.text);
+    if (returned) functions.push(returned);
   }
 
-  return expandCleanupTexts(texts, callback, context);
+  return expandCleanupFunctions(functions, callback, context);
 }
 
 function taskCallbackNode(call: SyntaxNode, context: RuleContext, callback: FunctionInfo): SyntaxNode | null {
@@ -704,6 +706,80 @@ function returnedResources(callback: FunctionInfo, resources: Resource[], contex
   return [...returned];
 }
 
+function createdInstanceBefore(expression: string, call: SyntaxNode, fn: FunctionInfo, context: RuleContext): boolean {
+  for (let current: FunctionInfo | null = fn; current; current = context.nearestFunction(current.node)) {
+    if (bodyDeclaresInstanceBefore(current.body, call.startIndex, expression, context)) return true;
+    if (current.isComponent || current.isHook) break;
+  }
+  return false;
+}
+
+// Work scheduled from a task the cleanup cancels looks covered, but cancelling only stops the outer task if it has not run yet
+function insideCancelledTask(candidate: SyntaxNode, callback: FunctionInfo, cleanup: string[], context: RuleContext): boolean {
+  for (let current = candidate.parent; current && !sameNode(current, callback.node); current = current.parent) {
+    if (current.type !== "function_definition" || current.parent?.type !== "arguments") continue;
+    const outer = current.parent.parent;
+    if (!outer || context.nearestFunction(outer) !== callback) continue;
+    const path = context.resolveCallPath(context.getCallPath(outer) ?? "");
+    if (path !== "task.delay" && path !== "task.spawn" && path !== "task.defer") continue;
+    const thread = assignedVariableName(outer, callback, context);
+    if (thread && cleanup.some((text) => cancelsThread(text, thread))) return true;
+  }
+  return false;
+}
+
+// Results a nested function drops on the floor, which no cleanup can reach afterwards
+function droppedResources(callback: FunctionInfo, cleanupNodes: SyntaxNode[], cleanup: string[], context: RuleContext): Resource[] {
+  const dropped: Resource[] = [];
+
+  for (const candidate of context.walk(callback.node)) {
+    if (candidate.type !== "function_call" || !isStatement(candidate)) continue;
+    const nested = context.nearestFunction(candidate);
+    if (!nested || nested === callback) continue;
+    if (cleanupNodes.some((node) => node.startIndex <= candidate.startIndex && candidate.endIndex <= node.endIndex)) continue;
+
+    const rawPath = context.getCallPath(candidate) ?? "";
+    const path = context.resolveCallPath(rawPath);
+
+    if (/:Connect$/.test(rawPath)) {
+      // Destroying an Instance the nested code made is what releases its connections
+      const owner = connectionOwnerExpression(rawPath);
+      if (owner && createdInstanceBefore(owner, candidate, nested, context)) continue;
+      dropped.push(connectionResource(candidate, null, "connection/subscription"));
+      continue;
+    }
+
+    if (path !== "task.delay" && path !== "task.spawn") continue;
+    if (!insideCancelledTask(candidate, callback, cleanup, context)) continue;
+    const resource = classifyResource(candidate, context, nested);
+    const taskCallback = taskCallbackNode(candidate, context, nested);
+    if (resource && !cleanup.some((text) => cancellationFlagMatches(taskCallback, text, callback))) dropped.push(resource);
+  }
+
+  return dropped;
+}
+
+function droppedFinding(dropped: Resource[]): DiagnosticInput {
+  const labels = [...new Set(dropped.map((resource) => resource.label))];
+  const tasksOnly = dropped.every((resource) => resource.label.includes("task"));
+  const severityRank: Record<Severity, number> = { suggestion: 0, warning: 1, error: 2 };
+  const severity = dropped.reduce<Severity>(
+    (highest, resource) => severityRank[resource.severity ?? "warning"] > severityRank[highest] ? resource.severity ?? "warning" : highest,
+    "suggestion",
+  );
+  const highlights = dropped.map((resource) => callNameNode(resource.call));
+
+  return {
+    node: highlights[0]!,
+    highlights,
+    severity,
+    message: `Effect drops a ${labels.join(", ")} created in a nested function, so its cleanup cannot release it`,
+    help: tasksOnly
+      ? "Keep the thread where the cleanup can cancel it, or have the task check a flag the cleanup sets. Cancelling the outer task does not stop work it already scheduled"
+      : "Keep the connection where the cleanup can disconnect it, such as in a Maid the cleanup destroys. Cancelling the task that made it does not disconnect it",
+  };
+}
+
 interface EffectCallback {
   call: SyntaxNode;
   callback: FunctionInfo;
@@ -752,11 +828,14 @@ export const effectNeedsCleanup: RuleDefinition = {
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
     const effects = effectCallbacks(context);
-    const cleanupByEffect = new Map(effects.map((effect) => [effect.callback, cleanupTexts(effect.callback, context)]));
+    const cleanupNodesByEffect = new Map(effects.map((effect) => [effect.callback, cleanupFunctions(effect.callback, context)]));
+    const cleanupByEffect = new Map([...cleanupNodesByEffect].map(([callback, nodes]) => [callback, nodes.map((node) => node.text)]));
 
     for (const { call, callback } of effects) {
       const callbackNode = callback.node;
       const cleanup = cleanupByEffect.get(callback)!;
+      const dropped = droppedResources(callback, cleanupNodesByEffect.get(callback)!, cleanup, context);
+      if (dropped.length > 0) diagnostics.push(droppedFinding(dropped));
       const owner = context.nearestFunction(call);
       const missing: Resource[] = [];
 

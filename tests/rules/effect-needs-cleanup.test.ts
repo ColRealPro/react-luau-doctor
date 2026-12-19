@@ -501,8 +501,71 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
     },
+    {
+      name: "nested functions may connect to Instances they create and schedule short work from handlers",
+      code: dedent`
+        local function Burst(props)
+          React.useEffect(function()
+            local connection = props.signal:Connect(function()
+              local light = Instance.new("PointLight")
+              light.Changed:Connect(print)
+              task.defer(print, "next frame")
+              task.delay(1, light.Destroy, light)
+            end)
+            return function() connection:Disconnect() end
+          end, { props.signal })
+        end
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "connections a nested function drops cannot be released by the cleanup",
+      code: dedent`
+        local function useHealth(player, signal)
+          local health, setHealth = React.useState(0)
+          React.useEffect(function()
+            local function onCharacter(character)
+              local humanoid = character:WaitForChild("Humanoid")
+              humanoid:GetPropertyChangedSignal("Health"):Connect(function() setHealth(humanoid.Health) end)
+            end
+            local connection = player.CharacterAdded:Connect(onCharacter)
+            local thread = task.spawn(function()
+              signal:Wait()
+              signal:Connect(setHealth)
+            end)
+            return function()
+              connection:Disconnect()
+              task.cancel(thread)
+            end
+          end, { player, signal })
+          return health
+        end
+      `,
+      errors: [
+        {
+          line: 6,
+          column: 7,
+          severity: "warning",
+          message: "Effect drops a connection/subscription created in a nested function, so its cleanup cannot release it",
+          highlights: [{ line: 6, column: 7, endLine: 6, endColumn: 58 }, { line: 11, column: 7, endLine: 11, endColumn: 21 }],
+        },
+      ],
+    },
+    {
+      name: "work scheduled from a task the cleanup cancels keeps running once the outer task has run",
+      code: dedent`
+        local function Marker(props)
+          React.useEffect(function()
+            local thread = task.delay(1, function()
+              task.delay(2, function() props.onExpired() end)
+            end)
+            return function() task.cancel(thread) end
+          end, { props.amount })
+        end
+      `,
+      errors: [{ line: 4, column: 7, severity: "warning", message: /Effect drops a delayed task created in a nested function/ }],
+    },
     {
       name: "a connection handed to an object the cleanup never cleans",
       code: dedent`
