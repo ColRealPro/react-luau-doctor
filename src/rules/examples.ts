@@ -712,6 +712,26 @@ end)`,
     note: "Inside another map, join the binding with React.joinBindings instead of reading it directly",
   },
 
+  "react-luau/memo-comparator-missing-prop": {
+    before: `local Marker = React.memo(function(props)
+\treturn React.createElement("TextLabel", {
+\t\tText = tostring(props.amount),
+\t\tTextColor3 = props.color,
+\t})
+end, function(prev, next)
+\treturn prev.amount == next.amount
+end)`,
+    after: `local Marker = React.memo(function(props)
+\treturn React.createElement("TextLabel", {
+\t\tText = tostring(props.amount),
+\t\tTextColor3 = props.color,
+\t})
+end, function(prev, next)
+\treturn prev.amount == next.amount and prev.color == next.color
+end)`,
+    note: "Comparing a prop that never changes costs nothing, so compare every prop the component renders from",
+  },
+
   "react-luau/no-element-mutation": {
     before: `for key, child in props.children do
 \tchild.props.index = key

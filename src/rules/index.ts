@@ -8,6 +8,7 @@ import {
 import { noCallComponentAsFunction } from "./no-call-component-as-function";
 import { noMutatingStateUpdater } from "./no-mutating-state-updater";
 import { noElementMutation } from "./no-element-mutation";
+import { memoComparatorMissingProp } from "./memo-comparator-missing-prop";
 import { noDerivedStateInUpdater } from "./no-derived-state-in-updater";
 import { useMemoMustReturn } from "./usememo-must-return";
 import { fixExampleForRule } from "./examples";
@@ -123,6 +124,7 @@ const definitions: RuleDefinition[] = [
   noBindingGetValueInRender,
   noGetValueInBindingMap,
   noBindingAsValue,
+  memoComparatorMissingProp,
   useMemoMustReturn,
   noDirectStateMutation,
   noRefCurrentInRender,
