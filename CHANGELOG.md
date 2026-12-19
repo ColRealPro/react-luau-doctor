@@ -18,6 +18,7 @@
 - `react-luau/no-element-mutation` catches code that changes an element's props in place, like `child.props.index = key` on `props.children` or on elements kept in state. React doesn't see the change, so use `React.cloneElement` instead
 - `react-luau/no-parent-sync-effect` catches effects that only hand a prop back to the parent through a prop callback, like `props.setActive(props.index)` when `props.open` changes. Every child that gets the same prop makes the call, so they overwrite each other and the last one wins. Make the call in the click or other handler that changes the prop instead
 - `react-luau/no-state-relay-effect` catches state that only exists so an effect can pass it to another setter or callback. Each update costs an extra render, and setting the same value twice never runs the effect, so that update is lost. Call the target directly where you set the state
+- `react-luau/no-layout-measurement-restarting-effect` suggests a ref when a loop, tween or timer restarts whenever a measured `AbsoluteSize`, `AbsolutePosition` or `TextBounds` changes. Those change every frame while a parent's UIScale or size animates, so the animation keeps starting over
 
 ### Added
 

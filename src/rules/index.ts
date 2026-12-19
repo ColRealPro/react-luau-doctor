@@ -28,6 +28,7 @@ import { exhaustiveDeps } from "./exhaustive-deps";
 import { noParentSyncEffect, noStateRelayEffect } from "./forwarding-effects";
 import { noArrayIndexAsKey } from "./no-array-index-as-key";
 import { noCreateContextInRender } from "./no-create-context-in-render";
+import { noLayoutMeasurementRestartingEffect } from "./no-layout-measurement-restarting-effect";
 import { noMemoWithoutDeps } from "./no-memo-without-deps";
 import { noNestedComponentDefinition } from "./no-nested-component-definition";
 import { noPropMutation } from "./no-prop-mutation";
@@ -98,6 +99,7 @@ const definitions: RuleDefinition[] = [
   noSnapshotOverwritingEdits,
   noParentSyncEffect,
   noStateRelayEffect,
+  noLayoutMeasurementRestartingEffect,
   noEffectWithFreshDeps,
   noMutableInDeps,
   noRefObjectInDeps,

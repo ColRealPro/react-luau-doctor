@@ -38,6 +38,15 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | `no-unguarded-async-set-state`  | warning | A task or handler sets state after waiting without checking the effect is current |
 | `no-parent-sync-effect`         | warning | An effect passes a prop straight back to the parent through a prop callback       |
 | `no-state-relay-effect`         | warning | State only exists so an effect can pass it to another setter or callback          |
+| Rule                                      | Default    | What it catches                                                                   |
+| ----------------------------------------- | ---------- | --------------------------------------------------------------------------------- |
+| `effect-needs-cleanup`                    | warning    | An effect creates a resource or task without cleanup                              |
+| `no-derived-state-effect`                 | warning    | An effect copies a value into state that can be computed during render            |
+| `no-self-updating-effect`                 | warning    | An effect updates state in a way that makes the effect run again                  |
+| `no-snapshot-overwriting-edits`           | warning    | An effect resets state that handlers edit whenever a whole-store snapshot changes |
+| `no-parent-sync-effect`                   | warning    | An effect passes a prop straight back to the parent through a prop callback       |
+| `no-state-relay-effect`                   | warning    | State only exists so an effect can pass it to another setter or callback          |
+| `no-layout-measurement-restarting-effect` | suggestion | A loop or tween restarts whenever a size or text measurement changes              |
 
 ## Correctness
 

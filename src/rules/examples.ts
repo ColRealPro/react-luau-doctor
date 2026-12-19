@@ -282,6 +282,38 @@ end)`,
     note: "Every call now reaches the tween, even when the value is the same as last time",
   },
 
+  "react-luau/no-layout-measurement-restarting-effect": {
+    before: `local bounds = useMeasure(textRef, "TextBounds")
+
+React.useEffect(function()
+\tlocal thread = task.spawn(function()
+\t\twhile true do
+\t\t\tscroll(bounds.X)
+\t\t\ttask.wait()
+\t\tend
+\tend)
+\treturn function()
+\t\ttask.cancel(thread)
+\tend
+end, { bounds })`,
+    after: `local bounds = useMeasure(textRef, "TextBounds")
+local latestBounds = React.useRef(bounds)
+latestBounds.current = bounds
+
+React.useEffect(function()
+\tlocal thread = task.spawn(function()
+\t\twhile true do
+\t\t\tscroll(latestBounds.current.X)
+\t\t\ttask.wait()
+\t\tend
+\tend)
+\treturn function()
+\t\ttask.cancel(thread)
+\tend
+end, {})`,
+    note: "The loop keeps running while the text resizes and reads the newest size each frame",
+  },
+
   "react-luau/no-self-updating-effect": {
     before: `React.useEffect(function()
 \tsetCount(count + 1)
