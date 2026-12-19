@@ -46,6 +46,7 @@ import { noSetterAsEventHandler } from "./no-setter-as-event-handler";
 import { noTruncatedMultivalue } from "./no-truncated-multivalue";
 import { noFalseHostProp } from "./no-false-host-prop";
 import { casHandlerCancel, casHandlerReturn } from "./context-action-rules";
+import { noImperativeWriteToManagedProp } from "./no-imperative-write-to-managed-prop";
 import { orDefaultAfterArithmetic } from "./or-default-after-arithmetic";
 import { parseErrors } from "./parse-errors";
 
@@ -158,6 +159,7 @@ const definitions: RuleDefinition[] = [
   noFalseHostProp,
   casHandlerReturn,
   casHandlerCancel,
+  noImperativeWriteToManagedProp,
 ];
 
 export const rules: RuleDefinition[] = definitions.map((rule) => ({

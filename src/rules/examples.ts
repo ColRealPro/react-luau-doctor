@@ -884,6 +884,22 @@ end`,
     note: "Cancel arrives when the action is unbound or another binding takes over the held input",
   },
 
+  "react-luau/no-imperative-write-to-managed-prop": {
+    before: `React.useEffect(function()
+\tref.current.Position = UDim2.fromOffset(props.offset, 0)
+end, { props.offset })
+
+return React.createElement("TextLabel", {
+\tref = ref,
+\tPosition = props.position,
+})`,
+    after: `return React.createElement("TextLabel", {
+\tref = ref,
+\tPosition = props.position + UDim2.fromOffset(props.offset, 0),
+})`,
+    note: "Give the property one owner, either render or the imperative code",
+  },
+
   "react-luau/unstable-context-value": {
     before: `return React.createElement(Context.Provider, {
 \tvalue = { user = user, theme = theme },

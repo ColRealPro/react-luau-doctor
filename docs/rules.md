@@ -80,6 +80,7 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | `no-array-index-as-key`         | suggestion | A child uses its position in a changing list as its identity                             |
 | `no-truncated-multivalue`       | warning    | `unpack(...)` or `...` before the end of a table or argument list keeps one value        |
 | `or-default-after-arithmetic`   | warning    | An `or` default follows arithmetic or `..`, so it never applies                          |
+| `no-imperative-write-to-managed-prop` | warning | Code writes a property through a ref that the element also sets as a changing prop |
 
 ## Performance
 

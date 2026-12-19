@@ -25,6 +25,7 @@
 - `react-luau/no-false-host-prop` catches host props like `BackgroundTransparency = hovered and 0.5` with no `or`. When the condition is false the prop becomes `false`, and Roblox throws because it can't assign `false` to a number, string or UDim2 property
 - `react-luau/cas-handler-return` points out `ContextActionService` handlers in components and hooks that return nothing. Roblox treats that as sinking the input, so other bindings and the default controls never see it
 - `react-luau/cas-handler-cancel` catches action handlers that treat every state other than `Begin` as a release when an effect cleanup unbinds them. Unbinding a held input calls the handler with `Cancel`, so unmounting runs the release action without a real release
+- `react-luau/no-imperative-write-to-managed-prop` catches effects and handlers that set a property through `ref.current` when the element also sets that property from props or state. The next render that changes the prop overwrites what the code wrote
 
 ### Added
 
