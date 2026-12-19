@@ -4,13 +4,13 @@
 
 ### New rules
 
+- `react-luau/no-derived-state-in-updater` catches state updaters that read a value computed from the same state with `useMemo` or an effect. That value only refreshes after a render, so fast repeated updates all check the same old value and can pass limits like a max item count
 - `react-luau/no-ref-object-in-deps` catches effects and memos that list a `useRef` object and read `ref.current` right away. The ref is the same object every render, so the hook never runs again when the ref points to a different instance and keeps using the old one
 - `react-luau/no-discarded-cleanup` catches cleanup returned to something that throws it away, like a connection returned from a `task.spawn` function, or a cleanup function returned to a custom hook that never calls it. Doctor reads your hook to check that it really ignores what the callback returns
 - `react-luau/no-unparented-instance` catches effects that create and set up an Instance like a `ColorCorrectionEffect`, a light or a GUI object but never set its `Parent`, so it never shows. Doctor follows the Instance into refs and the other effects that use them
 - `react-luau/no-yield-in-effect` catches effects that wait before they return, like `WaitForChild` or `CharacterAdded:Wait()` in the effect body or in a function it calls. React runs effects on one thread, so nothing else in your UI updates until the wait ends
 - `react-luau/no-unguarded-async-set-state` catches threads and event handlers started by an effect that wait and then set state without checking the effect is still current. If the dependencies change or another event finishes first, the outdated result lands last
 - `react-luau/no-impure-read-in-render` catches render code and `useMemo` callbacks that read the clock or live input, like `os.clock()`, `workspace:GetServerTimeNow()` or `UserInputService:GetMouseLocation()`. The value only changes when something unrelated rerenders, so a countdown freezes or a menu jumps to the mouse
-- `react-luau/no-derived-state-in-updater` catches state updaters that read a value computed from the same state with `useMemo` or an effect. That value only refreshes after a render, so fast repeated updates all check the same old value and can pass limits like a max item count
 - `react-luau/memo-comparator-missing-prop` catches `React.memo` comparators that never compare a prop the component uses, so changing that prop doesn't update it. Callback props like `onClick` that are only called from handlers are left out, since skipping those is usually on purpose
 - `react-luau/no-getvalue-in-binding-map` catches `other:getValue()` inside a `binding:map` callback. The mapped value doesn't update when `other` changes, so join it with `React.joinBindings` instead
 - `react-luau/no-binding-as-value` catches a binding used as if it were its value, like `UDim2.fromScale(progress, 1)`, `scale * 2` inside another map, or `"x" .. label`. It also knows about bindings returned by your own hooks
@@ -41,10 +41,8 @@
 - `no-yield-in-render` now knows more APIs that wait, like `TextService:GetTextBoundsAsync`, `RemoteFunction:InvokeServer`, `MarketplaceService:UserOwnsGamePassAsync` and the newer `*Async` versions of `Players` and `Humanoid` methods. `WaitForChild` and `Event:Wait()` now count on any object, and so does the old global `wait`
 - `effect-needs-cleanup` no longer assumes a connection is cleaned up just because it's given to something named `maid` or `trove`. Doctor now reads the actual class, even from your installed packages, and checks that your cleanup really disconnects it. Giving a connection to a Maid your cleanup never cleans, like one passed in through props, is now reported
 - `rules-of-hooks` now says when a hook is called inside a callback, like one passed to `useMemo` or `task.spawn`, instead of saying it is outside a component
-
 - `exhaustive-deps` and `no-effect-with-fresh-deps` now check custom hooks that take a dependency list and pass it on to React, like `useSignal(signal, callback, deps)`. A callback that reads a value its list leaves out is reported where you call the hook, including when the list is left out and the hook falls back to `{}`. The hook itself no longer gets a "dynamic unpack" suggestion for unpacking the list it was given
 - `no-effect-with-fresh-deps` now reports bindings made during render, like `binding:map(...)` or `React.joinBindings(...)`, in a dependency list. They're a new binding every render, so the hook runs again every time
-
 - `no-derived-state-effect` now also reports values computed by a helper in the same file that only calculates, or by functions like `math.max`, when the effect lists everything the helper reads
 - `no-derived-state-effect` now suggests a fix for effects that only copy a value into state while a condition holds, like `if props.active then setShown(true) end`. Nothing sets the state back, so it stops following its source. This is a suggestion, since keeping the last value on purpose, for example for an exit animation, is fine
 - `effect-needs-cleanup` now reports connections made inside a spawned task or an event handler in an effect and then thrown away, like a `Humanoid` signal connected from a `CharacterAdded` handler. Nothing can disconnect them, and cancelling the task doesn't either. It also reports a `task.delay` scheduled from inside a task the cleanup cancels, since cancelling the outer task doesn't stop work it already scheduled
@@ -52,7 +50,6 @@
 - `effect-needs-cleanup` now reports subscriptions whose unsubscribe function is thrown away or never called in cleanup, like `store.subscribe(listener)` or `React.__subscribeToBinding`. Doctor reads the module to check that the function really returns an unsubscribe, so other functions that return a function are left alone
 - `effect-needs-cleanup` now suggests cancelling tweens an effect plays on things the component doesn't own, like `workspace.CurrentCamera` or `Lighting`. They keep running after the effect runs again or unmounts and fight other code that sets the same properties. A tween kept in a ref and cancelled before the next one starts counts as handled
 - `effect-needs-cleanup` now suggests restoring client-wide settings an effect changes, like `GamepadService:EnableGamepadCursor`, `StarterGui:SetCoreGuiEnabled`, and `UserInputService.MouseBehavior` or `MouseIconEnabled`, when the cleanup never sets them back
-
 - `rerender-high-frequency-state` now also reports state set in a `while` or `repeat` loop in a spawned thread that waits about a frame each pass, like `task.wait()` or `RunService.Heartbeat:Wait()`
 
 ### Fixed
@@ -65,7 +62,6 @@
 - `exhaustive-deps` no longer asks you to list setters from animation hooks like `useTween` or `useSpring` that hand back a function from a `useMemo` that never reruns. This also works when the hook comes from a module that returns a table of hooks, like `Flow.useTween` or `local useTween = Flow.useTween`
 - `exhaustive-deps` no longer asks you to list hook results kept in a table, like `sounds.click.play` from `local sounds = { click = useSound() }`, state read without its setter, or a local built from `...` when the list already has `{ ... }`
 - `exhaustive-deps` now says `plugin` is the missing dependency instead of `plugin:GetMouse().Icon`
-- `no-array-index-as-key` no longer reports keys that are typed or cast as strings, loops over props, lists that never change order, or elements that are stored in data instead of rendered
 - `no-side-effects-in-render` no longer reports `Instance.new` for a throwaway object that never joins the game or leaves the function, like `GetTextBoundsParams` passed to `TextService`
 - `no-side-effects-in-render` no longer reports lookups that fill a cache on their first call and also count or record the new entry
 - `rules-of-hooks` no longer reports hooks in a function passed to something outside a component, like `renderHook(function() ... end)` in tests. This matches React's own rule, and the same code inside a component is still reported

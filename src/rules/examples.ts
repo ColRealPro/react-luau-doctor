@@ -141,47 +141,49 @@ end, { signal, onChanged })`,
 
   "react-luau/no-discarded-cleanup": {
     before: `React.useEffect(function()
-	local thread = task.spawn(function()
-		local store = waitForStore()
-		return store.Changed:Connect(onChanged)
-	end)
-	return function()
-		task.cancel(thread)
-	end
+\tlocal thread = task.spawn(function()
+\t\tlocal store = waitForStore()
+\t\treturn store.Changed:Connect(onChanged)
+\tend)
+\treturn function()
+\t\ttask.cancel(thread)
+\tend
 end, {})`,
     after: `React.useEffect(function()
-	local connection
-	local thread = task.spawn(function()
-		local store = waitForStore()
-		connection = store.Changed:Connect(onChanged)
-	end)
-	return function()
-		task.cancel(thread)
-		if connection then
-			connection:Disconnect()
-		end
-	end
+\tlocal connection
+\tlocal thread = task.spawn(function()
+\t\tlocal store = waitForStore()
+\t\tconnection = store.Changed:Connect(onChanged)
+\tend)
+\treturn function()
+\t\ttask.cancel(thread)
+\t\tif connection then
+\t\t\tconnection:Disconnect()
+\t\tend
+\tend
 end, {})`,
     note: "task.spawn drops what its function returns, so keep the connection where the effect cleanup can reach it",
   },
 
   "react-luau/no-unparented-instance": {
     before: `React.useEffect(function()
-	local effect = Instance.new("ColorCorrectionEffect")
-	effect.Saturation = -1
-	return function()
-		effect:Destroy()
-	end
+\tlocal effect = Instance.new("ColorCorrectionEffect")
+\teffect.Saturation = -1
+\treturn function()
+\t\teffect:Destroy()
+\tend
 end, {})`,
     after: `React.useEffect(function()
-	local effect = Instance.new("ColorCorrectionEffect")
-	effect.Saturation = -1
-	effect.Parent = Lighting
-	return function()
-		effect:Destroy()
-	end
+\tlocal effect = Instance.new("ColorCorrectionEffect")
+\teffect.Saturation = -1
+\teffect.Parent = Lighting
+\treturn function()
+\t\teffect:Destroy()
+\tend
 end, {})`,
     note: "Post effects, lights and GUI objects only apply once they are parented",
+  },
+
   "react-luau/no-yield-in-effect": {
     before: `React.useEffect(function()
 \tlocal character = player.Character or player.CharacterAdded:Wait()
@@ -241,13 +243,13 @@ end, { input, scale })`,
 local draft, setDraft = React.useState({})
 
 React.useEffect(function()
-	setDraft(data.Loadout or {})
+\tsetDraft(data.Loadout or {})
 end, { data })`,
     after: `local data = usePlayerData()
 local draft, setDraft = React.useState({})
 
 React.useEffect(function()
-	setDraft(data.Loadout or {})
+\tsetDraft(data.Loadout or {})
 end, { data.Loadout })`,
     note: "The draft now only resets when the saved loadout changes",
   },
