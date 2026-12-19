@@ -195,6 +195,8 @@ export interface CleanupClassSummary {
   constructors: string[];
   /** Instance methods that disconnect, destroy or cancel what the instance holds */
   releasing: string[];
+  /** Parameters of the function the module exports that it calls without using what they return */
+  ignoredCallbackReturns?: number[];
 }
 
 export interface SourceEffectModuleSummary {

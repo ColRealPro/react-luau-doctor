@@ -16,7 +16,7 @@ interface Resource {
   cleanupMatches(cleanupText: string, variable: string | null, call: SyntaxNode): boolean;
 }
 
-const CONNECTION_RETURNING_METHODS = new Set(["BindToSimulation", "SubscribeAsync", "OnUpdate"]);
+export const CONNECTION_RETURNING_METHODS = new Set(["BindToSimulation", "SubscribeAsync", "OnUpdate"]);
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -217,7 +217,7 @@ function handedTo(resource: Resource, callback: FunctionInfo, context: RuleConte
   return null;
 }
 
-function requiredClass(requireCall: SyntaxNode, context: RuleContext): CleanupClassSummary | null {
+export function requiredClass(requireCall: SyntaxNode, context: RuleContext): CleanupClassSummary | null {
   const target = context.callArguments(requireCall)[0];
   if (!target) return null;
 

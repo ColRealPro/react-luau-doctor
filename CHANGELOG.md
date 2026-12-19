@@ -5,6 +5,7 @@
 ### New rules
 
 - `react-luau/no-ref-object-in-deps` catches effects and memos that list a `useRef` object and read `ref.current` right away. The ref is the same object every render, so the hook never runs again when the ref points to a different instance and keeps using the old one
+- `react-luau/no-discarded-cleanup` catches cleanup returned to something that throws it away, like a connection returned from a `task.spawn` function, or a cleanup function returned to a custom hook that never calls it. Doctor reads your hook to check that it really ignores what the callback returns
 - `react-luau/no-derived-state-in-updater` catches state updaters that read a value computed from the same state with `useMemo` or an effect. That value only refreshes after a render, so fast repeated updates all check the same old value and can pass limits like a max item count
 
 ### Added

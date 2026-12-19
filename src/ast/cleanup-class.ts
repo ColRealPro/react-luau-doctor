@@ -1,7 +1,8 @@
 import type { SyntaxNode } from "../syntax";
 import type { CleanupClassSummary } from "../types";
 import { unwrapExpression } from "./local-values";
-import { parameterBindingNames, variableListTargets } from "./walk";
+import { isPropertyName, loopBindingNames } from "./captures";
+import { parameterBindingNames, sameNode, variableListTargets } from "./walk";
 
 export interface ModuleCleanupClass {
   summary: CleanupClassSummary | null;
@@ -192,11 +193,94 @@ function returnedExpression(root: SyntaxNode): SyntaxNode | undefined {
   return value && unwrapExpression(value);
 }
 
+// The function a module returns, directly or through the top-level local that holds it
+function exportedFunction(root: SyntaxNode, returned: SyntaxNode | undefined): SyntaxNode | null {
+  if (returned?.type === "function_definition") return returned;
+  if (returned?.type !== "identifier") return null;
+
+  let found: SyntaxNode | null = null;
+  for (const statement of root.namedChildren) {
+    if (statement.type === "function_declaration" && statement.namedChildren[0]?.type === "identifier" && statement.namedChildren[0].text === returned.text) {
+      found = statement;
+    } else if (statement.type === "variable_declaration") {
+      const assignment = singleAssignment(statement);
+      if (assignment?.target.text === returned.text) found = assignment.value.type === "function_definition" ? assignment.value : null;
+    }
+  }
+  return found;
+}
+
+function declaresLocal(fn: SyntaxNode, name: string): boolean {
+  for (const node of ownNodes(bodyOf(fn) ?? fn)) {
+    if (node.type === "variable_declaration" && assignmentParts(node).targets.some((target) => target.text === name)) return true;
+    if (node.type === "for_statement" && loopBindingNames(node).has(name)) return true;
+  }
+  return false;
+}
+
+// Reading a callback to test whether it was passed does not use what it returns
+function onlyTested(node: SyntaxNode): boolean {
+  const parent = node.parent;
+  if (!parent) return false;
+  if (["if_statement", "elseif_statement", "while_statement"].includes(parent.type)) return sameNode(parent.namedChildren[0], node);
+  if (parent.type === "unary_expression") return true;
+  if (parent.type !== "binary_expression") return false;
+  const operator = parent.children.find((child) => child.type === "==" || child.type === "~=");
+  return Boolean(operator) && parent.namedChildren.some((side) => side.type === "nil");
+}
+
+/** Parameters of the exported function that it only ever calls as statements, so whatever they return is dropped */
+function ignoredCallbackReturns(fn: SyntaxNode): number[] {
+  const parameters = parametersOf(fn).filter((name) => name !== "self" && name !== "...");
+  const body = bodyOf(fn);
+  if (!body) return [];
+
+  const nested = descendants(body).filter(isFunction);
+  return parameters.flatMap((name, index) => {
+    // A name bound again anywhere inside could be a different value, so the parameter is left unproven
+    if (declaresLocal(fn, name) || nested.some((inner) => parametersOf(inner).includes(name) || declaresLocal(inner, name))) return [];
+
+    let called = false;
+    for (const node of descendants(body)) {
+      if (node.type !== "identifier" || node.text !== name || isPropertyName(node)) continue;
+      const call = node.parent;
+      if (call?.type === "function_call" && sameNode(call.namedChildren[0], node) && (call.parent?.type === "block" || call.parent?.type === "chunk")) {
+        called = true;
+        continue;
+      }
+      if (!onlyTested(node)) return [];
+    }
+    return called ? [index] : [];
+  });
+}
+
+function descendants(node: SyntaxNode): SyntaxNode[] {
+  const result: SyntaxNode[] = [];
+  const visit = (current: SyntaxNode) => {
+    for (const child of current.namedChildren) {
+      result.push(child);
+      visit(child);
+    }
+  };
+  visit(node);
+  return result;
+}
+
 /** Reads the class a module returns: how to build it, and which of its methods release what it holds */
 export function moduleCleanupClass(root: SyntaxNode): ModuleCleanupClass {
-  const none = { summary: null, forward: null };
   const returned = returnedExpression(root);
   if (returned && isRequireCall(returned)) return { summary: null, forward: argumentsOf(returned)[0]?.text ?? null };
+
+  const module = moduleClass(root, returned);
+  const fn = module.forward ? null : exportedFunction(root, returned);
+  const ignored = fn ? ignoredCallbackReturns(fn) : [];
+  if (ignored.length === 0) return module;
+
+  return { summary: { constructors: [], releasing: [], ...module.summary, ignoredCallbackReturns: ignored }, forward: null };
+}
+
+function moduleClass(root: SyntaxNode, returned: SyntaxNode | undefined): ModuleCleanupClass {
+  const none = { summary: null, forward: null };
 
   // Constructors are recognized by their setmetatable call, so most modules are ruled out by their text alone
   const constructs = root.text.includes("setmetatable");

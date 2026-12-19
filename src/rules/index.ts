@@ -9,6 +9,7 @@ import { noDerivedStateInUpdater } from "./no-derived-state-in-updater";
 import { useMemoMustReturn } from "./usememo-must-return";
 import { fixExampleForRule } from "./examples";
 import { effectNeedsCleanup } from "./effect-needs-cleanup";
+import { noDiscardedCleanup } from "./no-discarded-cleanup";
 
 import {
   noDerivedStateEffect,
@@ -79,6 +80,7 @@ const definitions: RuleDefinition[] = [
   noMemoWithoutDeps,
   noBindingInDeps,
   effectNeedsCleanup,
+  noDiscardedCleanup,
   noDerivedStateEffect,
   noSelfUpdatingEffect,
   noSnapshotOverwritingEdits,

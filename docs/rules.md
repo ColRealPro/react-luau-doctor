@@ -29,6 +29,7 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | Rule                            | Default | What it catches                                                                   |
 | ------------------------------- | ------- | --------------------------------------------------------------------------------- |
 | `effect-needs-cleanup`          | warning | An effect creates a resource or task without cleanup                              |
+| `no-discarded-cleanup`          | warning | A callback returns cleanup to something that ignores what its callback returns    |
 | `no-derived-state-effect`       | warning | An effect copies a value into state that can be computed during render            |
 | `no-self-updating-effect`       | warning | An effect updates state in a way that makes the effect run again                  |
 | `no-snapshot-overwriting-edits` | warning | An effect resets state that handlers edit whenever a whole-store snapshot changes |

@@ -139,6 +139,32 @@ end, { signal, onChanged })`,
     note: "Return cleanup from the same effect that creates the owned resource.",
   },
 
+  "react-luau/no-discarded-cleanup": {
+    before: `React.useEffect(function()
+	local thread = task.spawn(function()
+		local store = waitForStore()
+		return store.Changed:Connect(onChanged)
+	end)
+	return function()
+		task.cancel(thread)
+	end
+end, {})`,
+    after: `React.useEffect(function()
+	local connection
+	local thread = task.spawn(function()
+		local store = waitForStore()
+		connection = store.Changed:Connect(onChanged)
+	end)
+	return function()
+		task.cancel(thread)
+		if connection then
+			connection:Disconnect()
+		end
+	end
+end, {})`,
+    note: "task.spawn drops what its function returns, so keep the connection where the effect cleanup can reach it",
+  },
+
   "react-luau/no-derived-state-effect": {
     before: `local value, setValue = React.useState(0)
 
