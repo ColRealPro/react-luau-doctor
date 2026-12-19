@@ -99,6 +99,12 @@ ruleTester("react-luau/rerender-high-frequency-state", {
                 task.wait()
               end
             end)
+            local refill = task.spawn(function()
+              while props.isRefilling() do
+                setProgress(props.readProgress())
+                task.wait(1 / 60)
+              end
+            end)
             local second = task.spawn(function()
               repeat
                 setAngle(os.clock() * 90)
@@ -107,6 +113,7 @@ ruleTester("react-luau/rerender-high-frequency-state", {
             end)
             return function()
               task.cancel(first)
+              task.cancel(refill)
               task.cancel(second)
             end
           end, {})

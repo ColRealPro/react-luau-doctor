@@ -343,6 +343,22 @@ return React.createElement("Frame", {
     note: "A Binding updates this host property without scheduling component renders. Keep state for values that control child structure, and keep the subscription cleanup.",
   },
 
+  "react-luau/no-expensive-binding-map": {
+    before: `Color = time:map(function(now)
+\tlocal keypoints = {}
+\tfor index = 0, 19 do
+\t\ttable.insert(keypoints, ColorSequenceKeypoint.new(index / 19, sample(index / 19 - now % 1)))
+\tend
+\treturn ColorSequence.new(keypoints)
+end)`,
+    after: `Color = colors,
+Offset = time:map(function(now)
+\treturn Vector2.new(now % 1, 0)
+end)`,
+    note: "Build the ColorSequence once and move the gradient with Offset, which only needs a Vector2 each frame",
+    kind: "pattern",
+  },
+
   "react-luau/rerender-unnecessary-usememo": {
     before: `local doubled = React.useMemo(function()
 \treturn value * 2

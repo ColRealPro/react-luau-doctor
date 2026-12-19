@@ -18,6 +18,8 @@ import { reactApiPath, resolveLocalValue, unwrapExpression } from "../ast/local-
 import { freshValueKind } from "../ast/value-identity";
 import { isHighFrequencyRunServiceCall } from "../roblox-semantics";
 import { perFrameLoop } from "../ast/binding-returns";
+import { knownBinding } from "./binding-rules";
+import { resolveLocalFunction } from "../ast/local-values";
 
 import {
   callNameNode,
@@ -405,7 +407,7 @@ export const rerenderHighFrequencyState: RuleDefinition = {
       )
         continue;
 
-      const key = `${callback.startIndex}:${setter}`;
+      const key = frameCallback ? `${callback.startIndex}:${setter}` : `loop:${binding.call.startIndex}`;
 
       if (seen.has(key)) continue;
 
@@ -957,6 +959,92 @@ export const preferUseRefForMutableCell: RuleDefinition = {
         node: callNameNode(call),
         message: `${name} uses useMemo to create a { current = ... } mutable cell.`,
         help: "Use React.useRef(initialValue) to express the same lifetime and mutable-cell intent directly.",
+      });
+    }
+
+    return diagnostics;
+  },
+};
+
+const SEQUENCES = new Set(["ColorSequence.new", "NumberSequence.new"]);
+const TABLE_BUILDERS = new Set(["table.clone", "table.create", "table.move"]);
+
+function frameDrivenMapSources(context: RuleContext, receiver: SyntaxNode): boolean {
+  if (knownBinding(context, receiver) === "frame") return true;
+
+  const resolved = resolveLocalValue(context, receiver);
+  const call = resolved?.returnIndex === 0 ? unwrapExpression(resolved.value) : null;
+
+  if (call?.type !== "function_call" || reactApiPath(context, call) !== "React.joinBindings") return false;
+
+  const table = context.callArguments(call)[0];
+
+  return Boolean(
+    table?.type === "table_constructor" &&
+    table.namedChildren.some((field) => {
+      const value = field.type === "field" ? field.childForFieldName("value") : null;
+      return value && knownBinding(context, value) === "frame";
+    }),
+  );
+}
+
+function expensiveWork(context: RuleContext, callback: FunctionInfo): { node: SyntaxNode; label: string } | null {
+  if (!callback.body) return null;
+
+  for (const node of context.walk(callback.body)) {
+    if (context.nearestFunction(node) !== callback) continue;
+
+    if (node.type === "for_statement" || node.type === "while_statement" || node.type === "repeat_statement")
+      return { node: node.children[0] ?? node, label: "runs a loop" };
+
+    if (node.type !== "function_call") continue;
+
+    const path = context.resolveCallPath(context.getCallPath(node) ?? "");
+
+    if (TABLE_BUILDERS.has(path)) return { node: callNameNode(node), label: `calls ${path}` };
+
+    const argument = context.callArguments(node)[0];
+
+    // A few literal keypoints are cheap, a keypoint list built up in the callback is not
+    if (SEQUENCES.has(path) && argument && unwrapExpression(argument).type === "identifier")
+      return { node: callNameNode(node), label: `builds a ${path.split(".")[0]} from keypoints` };
+  }
+
+  return null;
+}
+
+export const noExpensiveBindingMap: RuleDefinition = {
+  id: "react-luau/no-expensive-binding-map",
+  category: "Performance",
+  severity: "suggestion",
+  description: "Keep maps of bindings that update every frame cheap",
+
+  guidance: {
+    explanation:
+      "A map callback runs every time its binding changes — when the binding updates every frame, loops, table building and keypoint sequences in the callback rebuild every frame",
+
+    help: "Build expensive values once and animate a cheaper property, such as UIGradient.Offset instead of a rebuilt ColorSequence",
+  },
+
+  run(context) {
+    const diagnostics: DiagnosticInput[] = [];
+
+    for (const call of context.findCalls()) {
+      const name = call.childForFieldName("name");
+      const receiver = name?.type === "method_index_expression" && name.namedChildren.at(-1)?.text === "map" ? name.namedChildren[0] : null;
+      const argument = context.callArguments(call)[0];
+      const callback = argument && resolveLocalFunction(context, argument);
+
+      if (!receiver || !callback || !frameDrivenMapSources(context, receiver)) continue;
+
+      const work = expensiveWork(context, callback);
+      if (!work) continue;
+
+      diagnostics.push({
+        node: name!.namedChildren.at(-1) ?? name!,
+        highlights: [work.node],
+        message: `This map of a binding that updates every frame ${work.label} each time it runs`,
+        help: "Compute the expensive part once outside the map, and keep the per-frame map to cheap math or animate a property that does not need rebuilding",
       });
     }
 

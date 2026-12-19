@@ -14,6 +14,7 @@
 
 - `react-luau/no-getvalue-in-binding-map` catches `other:getValue()` inside a `binding:map` callback. The mapped value doesn't update when `other` changes, so join it with `React.joinBindings` instead
 - `react-luau/no-binding-as-value` catches a binding used as if it were its value, like `UDim2.fromScale(progress, 1)`, `scale * 2` inside another map, or `"x" .. label`. It also knows about bindings returned by your own hooks
+- `react-luau/no-expensive-binding-map` points out `binding:map` callbacks that loop or rebuild a `ColorSequence` or `NumberSequence` from keypoints when the binding updates every frame, like one set from `Heartbeat`. It's a suggestion, since the fix is usually animating a cheaper property instead
 - `react-luau/no-element-mutation` catches code that changes an element's props in place, like `child.props.index = key` on `props.children` or on elements kept in state. React doesn't see the change, so use `React.cloneElement` instead
 
 ### Added

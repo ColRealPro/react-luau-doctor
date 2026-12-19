@@ -43,6 +43,7 @@ import { noSetterAsEventHandler } from "./no-setter-as-event-handler";
 import { parseErrors } from "./parse-errors";
 
 import {
+  noExpensiveBindingMap,
   preferUseRefForMutableCell,
   rerenderHighFrequencyState,
   rerenderRepeatedCollectionScan,
@@ -100,6 +101,7 @@ const definitions: RuleDefinition[] = [
   preferBindingOverStateCandidate,
   rerenderUnstableMemoProps,
   rerenderHighFrequencyState,
+  noExpensiveBindingMap,
   rerenderUnnecessaryUseMemo,
   rerenderUnnecessaryUseCallback,
   rerenderStaticDiscoveryInRender,

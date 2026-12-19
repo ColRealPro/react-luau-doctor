@@ -74,6 +74,7 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | `prefer-binding-over-state-candidate` | off        | A state value might suit a binding, but its consumers need a closer look       |
 | `rerender-unstable-memo-props`        | warning    | Fresh reference props can prevent a memoized child from skipping renders       |
 | `rerender-high-frequency-state`       | warning    | Frame callbacks update state that rerenders an expensive component tree        |
+| `no-expensive-binding-map`            | suggestion | A map of a binding that updates every frame loops or rebuilds sequences        |
 | `rerender-unnecessary-usememo`        | warning    | `useMemo` caches a simple calculation                                          |
 | `rerender-unnecessary-usecallback`    | warning    | Nothing uses the stable identity of a `useCallback` result                     |
 | `rerender-static-discovery-in-render` | warning    | Render repeatedly looks up the same instance or module                         |
