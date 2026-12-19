@@ -20,6 +20,24 @@ ruleTester("react-luau/no-yield-in-render", {
         end
       `,
     },
+    {
+      name: "yields inside tasks or handlers started from helpers do not run during render",
+      code: dedent`
+        local function load(player)
+          task.spawn(function()
+            player.CharacterAdded:Wait()
+          end)
+        end
+        local function Component(props)
+          load(props.player)
+          return React.createElement("TextButton", {
+            [React.Event.Activated] = function()
+              props.player.CharacterAdded:Wait()
+            end,
+          })
+        end
+      `,
+    },
   ],
   invalid: [
     {
@@ -59,6 +77,44 @@ ruleTester("react-luau/no-yield-in-render", {
       `,
       errors: [
         { line: 3, column: 3, message: "ContentProvider:PreloadAsync can yield during component render." },
+      ],
+    },
+    {
+      name: "useMemo yields through a module-level helper",
+      code: dedent`
+        local TextService = game:GetService("TextService")
+        local function measure(text)
+          local params = Instance.new("GetTextBoundsParams")
+          params.Text = text
+          return TextService:GetTextBoundsAsync(params)
+        end
+        local function Component(props)
+          local size = React.useMemo(function()
+            return measure(props.text)
+          end, { props.text })
+          local direct = TextService:GetTextBoundsAsync(props.params)
+          return React.createElement("Frame")
+        end
+      `,
+      errors: [
+        { line: 9, column: 12, message: "measure runs inside a useMemo callback, which runs during render, and calls TextService:GetTextBoundsAsync, which can yield", explanation: "Doctor followed the code behind this call. measure calls TextService:GetTextBoundsAsync at line 5" },
+        { line: 11, column: 18, message: "TextService:GetTextBoundsAsync can yield during component render." },
+      ],
+    },
+    {
+      name: "render yields on Instance children and signals from any receiver",
+      code: dedent`
+        local function Component(props)
+          local humanoid = props.character:WaitForChild("Humanoid")
+          props.player.CharacterAdded:Wait()
+          wait(1)
+          return React.createElement("Frame")
+        end
+      `,
+      errors: [
+        { line: 2, column: 20, message: "props.character:WaitForChild can yield during component render." },
+        { line: 3, column: 3, message: "props.player.CharacterAdded:Wait can yield during component render." },
+        { line: 4, column: 3, message: "wait can yield during component render." },
       ],
     },
   ],

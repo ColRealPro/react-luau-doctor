@@ -1,0 +1,113 @@
+import type { SyntaxNode } from "../syntax";
+import type { FunctionInfo, RuleContext } from "../types";
+import { resolveLocalFunction, unwrapExpression } from "../ast/local-values";
+
+export interface ReachedCall {
+  call: SyntaxNode;
+  /** Calls into same-file functions that lead to `call`, outermost first */
+  via: SyntaxNode[];
+}
+
+const PROTECTED_CALLS = new Set(["pcall", "xpcall"]);
+
+function functionInfo(context: RuleContext, node: SyntaxNode | undefined): FunctionInfo | null {
+  if (node?.type !== "function_definition") return null;
+
+  return context.model.functionByNode.get(node.id) ?? null;
+}
+
+/** Function literals that run as soon as `call` runs, like `pcall(function() end)` or an IIFE */
+export function inlineInvokedFunction(context: RuleContext, call: SyntaxNode): FunctionInfo | null {
+  const name = call.childForFieldName("name");
+
+  if (!name) return null;
+
+  const callee = unwrapExpression(name);
+
+  if (callee.type === "function_definition") return functionInfo(context, callee);
+
+  if (!PROTECTED_CALLS.has(context.getCallPath(call) ?? "")) return null;
+
+  const first = context.callArguments(call)[0];
+
+  return first ? functionInfo(context, unwrapExpression(first)) : null;
+}
+
+/** Same-file named functions that `call` runs synchronously, by name or through pcall */
+export function calledLocalFunction(context: RuleContext, call: SyntaxNode): FunctionInfo | null {
+  const name = call.childForFieldName("name");
+
+  if (!name) return null;
+
+  let target: SyntaxNode | undefined = name;
+
+  if (PROTECTED_CALLS.has(context.getCallPath(call) ?? "")) target = context.callArguments(call)[0];
+
+  if (target?.type !== "identifier") return null;
+
+  const fn = resolveLocalFunction(context, target);
+
+  return fn && !fn.isComponent && !fn.isHook ? fn : null;
+}
+
+/** The function that runs `node`, looking through function literals that run in place */
+export function executingFunction(context: RuleContext, node: SyntaxNode): FunctionInfo | null {
+  let fn = context.nearestFunction(node);
+
+  while (fn && fn.node.type === "function_definition") {
+    const invoker = fn.node.parent?.type === "parenthesized_expression"
+      ? fn.node.parent.parent
+      : fn.node.parent?.parent;
+
+    if (invoker?.type !== "function_call" || inlineInvokedFunction(context, invoker)?.node.id !== fn.node.id) break;
+
+    fn = context.nearestFunction(invoker);
+  }
+
+  return fn;
+}
+
+/**
+ * Calls that run synchronously when `fn` runs: its own calls, calls in function
+ * literals it runs in place, and calls in same-file functions it calls, up to
+ * `depth` functions deep
+ */
+export function synchronousCalls(context: RuleContext, fn: FunctionInfo, depth: number): ReachedCall[] {
+  const result: ReachedCall[] = [];
+  const seen = new Set<number>([fn.node.id]);
+
+  const visit = (current: FunctionInfo, via: SyntaxNode[], remaining: number): void => {
+    if (!current.body) return;
+
+    for (const call of context.walk(current.body)) {
+      if (call.type !== "function_call" || executingFunction(context, call) !== current) continue;
+
+      result.push({ call, via });
+
+      if (remaining <= 0) continue;
+
+      const target = calledLocalFunction(context, call);
+
+      if (!target || seen.has(target.node.id)) continue;
+
+      seen.add(target.node.id);
+      visit(target, [...via, call], remaining - 1);
+    }
+  };
+
+  visit(fn, [], depth);
+
+  return result;
+}
+
+/** Calls inside same-file functions that `call` runs synchronously, up to `depth` functions deep */
+export function callsReachedThrough(context: RuleContext, call: SyntaxNode, depth: number): ReachedCall[] {
+  const target = calledLocalFunction(context, call);
+
+  if (!target) return [];
+
+  return synchronousCalls(context, target, depth - 1).map((reached) => ({
+    call: reached.call,
+    via: [call, ...reached.via],
+  }));
+}

@@ -29,5 +29,23 @@ ruleTester("react-luau/no-task-spawn-in-render", {
         { line: 2, column: 3, message: "task.spawn schedules work during component render." },
       ],
     },
+    {
+      name: "render reaches a task through same-file helpers two calls deep",
+      code: dedent`
+        local function later(callback)
+          task.delay(1, callback)
+        end
+        local function Component(props)
+          local function start()
+            later(props.onDone)
+          end
+          start()
+          return React.createElement("Frame")
+        end
+      `,
+      errors: [
+        { line: 8, column: 3, message: "start runs during render and calls task.delay, which schedules work", explanation: "Doctor followed the code behind this call. start calls later at line 6, then later calls task.delay at line 2" },
+      ],
+    },
   ],
 });

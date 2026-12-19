@@ -65,6 +65,48 @@ const YIELDING_ENGINE_MEMBERS = new Set([
   "PromptCreateAssetAsync",
   "PromptImportAnimationClipFromVideoAsync",
   "GetAnimationClipAsync",
+  "GetTextBoundsAsync",
+  "GetFamilyInfoAsync",
+  "GetCharacterAppearanceInfoAsync",
+  "CreateHumanoidModelFromDescription",
+  "CreateHumanoidModelFromDescriptionAsync",
+  "CreateHumanoidModelFromUserId",
+  "CreateHumanoidModelFromUserIdAsync",
+  "GetHumanoidDescriptionFromUserIdAsync",
+  "BanAsync",
+  "UnbanAsync",
+  "GetBanHistoryAsync",
+  "IsFriendsWith",
+  "IsFriendsWithAsync",
+  "IsInGroupAsync",
+  "GetFriendsOnline",
+  "GetFriendsOnlineAsync",
+  "UserOwnsGamePassAsync",
+  "PlayerOwnsAsset",
+  "PlayerOwnsAssetAsync",
+  "PlayerOwnsBundle",
+  "PlayerOwnsBundleAsync",
+  "GetProductInfoAsync",
+  "GetUserSubscriptionStatusAsync",
+  "GetSubscriptionProductInfoAsync",
+  "ApplyDescription",
+  "ApplyDescriptionAsync",
+  "ApplyDescriptionReset",
+  "ApplyDescriptionResetAsync",
+  "InvokeServer",
+  "InvokeClient",
+  "GetLatestAssetVersionAsync",
+  "CreateMeshPartAsync",
+  "GetKeyframeSequenceAsync",
+  "GetCountryRegionForPlayerAsync",
+  "GetTranslatorForLocaleAsync",
+  "CanSendGameInviteAsync",
+  "GetRangeAsync",
+  "ReadAsync",
+  "IsVoiceEnabledForUserIdAsync",
+  "CanUserChatAsync",
+  "CanUsersChatAsync",
+  "GetPlayerPlaceInstanceAsync",
 ]);
 
 const ROBLOX_MUTABLE_LEAFS = new Set([
@@ -188,7 +230,7 @@ function expressionHasRobloxOrigin(
   return expressionHasRobloxOrigin(visibleInitializer(root, from, context), from, context, seen);
 }
 
-function hasRobloxReceiver(path: string, call: SyntaxNode, context: RuleContext): boolean {
+export function hasRobloxReceiver(path: string, call: SyntaxNode, context: RuleContext): boolean {
   const normalized = path.replace(/\s+/g, "");
   if (/^(?:game|workspace|script)(?:[.:]|$)/.test(normalized)) return true;
   const root = normalized.match(/^([A-Za-z_][A-Za-z0-9_]*)/)?.[1];
@@ -362,10 +404,16 @@ export function knownYieldReason(path: string, call?: SyntaxNode, context?: Rule
   const normalized = path.replace(/\s+/g, "");
   if (normalized === "task.wait") return "task.wait";
   if (normalized === "coroutine.yield") return "coroutine.yield";
+  if (!call || !context) return null;
+  // The deprecated global wait, unless a local function of that name replaces it
+  if (normalized === "wait" && visibleInitializer("wait", call, context) === undefined) return "wait";
 
   const member = finalCallMember(normalized);
+  // Only Instances have WaitForChild, and `object.Event:Wait()` waits on a signal,
+  // which yields for engine and library signals alike
+  if (/:WaitForChild$/.test(normalized)) return member;
+  if (/[.:][A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*:Wait$/.test(normalized) || /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*:Wait$/.test(normalized)) return member;
   if (!YIELDING_ENGINE_MEMBERS.has(member)) return null;
-  if (!call || !context) return null;
   return hasRobloxReceiver(normalized, call, context) ? member : null;
 }
 

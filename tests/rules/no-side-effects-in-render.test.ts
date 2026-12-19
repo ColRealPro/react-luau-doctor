@@ -218,6 +218,27 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
     },
+    {
+      name: "scratch Instances that only feed engine queries are not render side effects",
+      code: dedent`
+        local TextService = game:GetService("TextService")
+        local function measure(text)
+          local params = Instance.new("GetTextBoundsParams")
+          params.Text = text
+          pcall(function()
+            params.RichText = true
+          end)
+          return TextService:GetTextBoundsAsync(params)
+        end
+        local function Component(props)
+          local params = Instance.new("GetTextBoundsParams")
+          params.Width = props.width
+          local ok, size = pcall(TextService.GetTextBoundsAsync, TextService, params)
+          task.spawn(measure, props.text)
+          return React.createElement("Frame")
+        end
+      `,
+    },
   ],
   invalid: [
     {
@@ -231,6 +252,45 @@ ruleTester("react-luau/no-side-effects-in-render", {
       `,
       errors: [
         { line: 3, column: 3, message: "RunService.RenderStepped:Connect performs a side effect directly during component render." },
+      ],
+    },
+    {
+      name: "render follows same-file functions it calls and reports at the call",
+      code: dedent`
+        local TweenService = game:GetService("TweenService")
+        local function attach(frame, parent)
+          frame.Parent = parent
+          local marker = Instance.new("Folder")
+          marker.Parent = frame
+          return marker
+        end
+        local function Component(props)
+          local ref = React.useRef(nil)
+          local function animate()
+            local copy = ref.current:Clone()
+            TweenService:Create(copy, TweenInfo.new(1), {}):Play()
+            attach(copy, props.parent)
+          end
+          local function label()
+            local params = Instance.new("GetTextBoundsParams")
+            params.Text = props.text
+            return params.Text
+          end
+          if props.selected then
+            animate()
+          end
+          pcall(animate)
+          local ok = pcall(function()
+            animate()
+          end)
+          local text = label()
+          return React.createElement("Frame", { ref = ref, [React.Event.Activated] = animate })
+        end
+      `,
+      errors: [
+        { line: 21, column: 5, message: "animate runs during render and calls TweenService:Create, which performs a side effect", explanation: "Doctor followed the code behind this call. animate calls TweenService:Create at line 12", highlights: [{ line: 12, column: 5, endLine: 12, endColumn: 24 }, { line: 4, column: 18, endLine: 4, endColumn: 30 }] },
+        { line: 23, column: 9, message: "animate runs during render and calls TweenService:Create, which performs a side effect" },
+        { line: 25, column: 5, message: "animate runs during render and calls TweenService:Create, which performs a side effect" },
       ],
     },
     {

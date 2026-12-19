@@ -14,8 +14,15 @@ import {
   resolveModuleReference,
 } from "../module-resolution";
 
-import { knownYieldReason } from "../roblox-semantics";
+import { hasRobloxReceiver, knownYieldReason } from "../roblox-semantics";
 import { callNameNode } from "./helpers";
+
+import {
+  type ReachedCall,
+  calledLocalFunction,
+  callsReachedThrough,
+  executingFunction,
+} from "./local-calls";
 
 interface SourceBinding<T> {
   declaration: SyntaxNode;
@@ -473,14 +480,16 @@ const RENDER_EFFECT_PATTERNS = [
 
 // useMemo callbacks run during render, and React may discard the memoized value
 // and run them again, so they are held to the same rules as the render body
-function runsDuringRender(
+export function runsDuringRender(
   node: SyntaxNode,
   component: FunctionInfo,
   context: RuleContext,
 ): "render" | "useMemo" | null {
-  if (context.isDirectlyExecutedInFunction(node, component)) return "render";
+  const executing = executingFunction(context, node);
 
-  const callback = context.nearestFunction(node)?.node;
+  if (executing === component) return "render";
+
+  const callback = executing?.node;
   const memo = callback?.parent?.parent;
 
   if (
@@ -488,11 +497,157 @@ function runsDuringRender(
     memo?.type !== "function_call" ||
     context.callArguments(memo)[0]?.id !== callback.id ||
     context.resolveCallPath(context.getCallPath(memo) ?? "") !== "React.useMemo" ||
-    !context.isDirectlyExecutedInFunction(memo, component)
+    executingFunction(context, memo) !== component
   )
     return null;
 
   return "useMemo";
+}
+
+/** Render-time calls with the calls they reach in same-file functions */
+function renderCalls(context: RuleContext): Array<{
+  call: SyntaxNode;
+  phase: "render" | "useMemo";
+  reached: ReachedCall[];
+}> {
+  const result = [];
+
+  for (const call of context.findCalls()) {
+    const component = context.containingComponent(call);
+    const phase = component && runsDuringRender(call, component, context);
+
+    if (!phase) continue;
+
+    result.push({ call, phase, reached: callsReachedThrough(context, call, 2) });
+  }
+
+  return result;
+}
+
+function locationText(context: RuleContext, call: SyntaxNode): string {
+  return `${context.getCallPath(call) ?? "call"} at line ${call.startPosition.row + 1}`;
+}
+
+function describeReach(context: RuleContext, reached: ReachedCall): string {
+  const steps = [...reached.via.slice(1), reached.call];
+
+  return reached.via
+    .map((site, index) => `${calledLocalName(context, site)} calls ${locationText(context, steps[index])}`)
+    .join(", then ");
+}
+
+function calledLocalName(context: RuleContext, call: SyntaxNode): string {
+  return calledLocalFunction(context, call)?.name ?? reportedCallNode(context, call).text;
+}
+
+// `pcall(helper)` is reported on the helper rather than on pcall
+function reportedCallNode(context: RuleContext, call: SyntaxNode): SyntaxNode {
+  const path = context.getCallPath(call);
+  const first = context.callArguments(call)[0];
+
+  if ((path === "pcall" || path === "xpcall") && first?.type === "identifier") return first;
+
+  return callNameNode(call);
+}
+
+function reachedDiagnostic(
+  context: RuleContext,
+  site: SyntaxNode,
+  phase: "render" | "useMemo",
+  found: ReachedCall[],
+  what: string,
+) {
+  // A chained call such as `TweenService:Create(...):Play()` is shown by its inner call
+  const evidence = found.filter((entry) =>
+    !found.some((other) => other !== entry && other.call.startIndex >= entry.call.startIndex && other.call.endIndex < entry.call.endIndex),
+  );
+  const first = evidence[0];
+  const path = context.resolveCallPath(context.getCallPath(first.call) ?? "");
+  const name = calledLocalName(context, site);
+  const where = phase === "useMemo" ? "inside a useMemo callback, which runs during render," : "during render";
+
+  return {
+    node: reportedCallNode(context, site),
+    highlights: evidence.map((reached) => callNameNode(reached.call)),
+    message: `${name} runs ${where} and calls ${path}, which ${what}`,
+    explanation: `Doctor followed the code behind this call. ${describeReach(context, first)}`,
+  };
+}
+
+/** `local x = Instance.new(...)` whose Instance never joins the game, connects, or leaves the function */
+function isScratchInstance(context: RuleContext, call: SyntaxNode): boolean {
+  if (context.callArguments(call).length !== 1) return false;
+
+  const declaration = call.parent?.parent?.parent;
+
+  if (
+    call.parent?.type !== "expression_list" ||
+    call.parent.namedChildren.length !== 1 ||
+    declaration?.type !== "variable_declaration"
+  )
+    return false;
+
+  const names = variableListTargets(
+    call.parent.parent?.namedChildren.find((child) => child.type === "variable_list"),
+  );
+
+  if (names.length !== 1 || names[0].type !== "identifier") return false;
+
+  const name = names[0].text;
+  const owner = executingFunction(context, call);
+  const scope = owner?.body ?? context.root;
+
+  for (const node of context.walk(scope)) {
+    if (node.type !== "identifier" || node.text !== name || node.startIndex <= names[0].startIndex) continue;
+    if (executingFunction(context, node) !== owner || !isScratchUse(context, node)) return false;
+  }
+
+  return true;
+}
+
+function isScratchUse(context: RuleContext, identifier: SyntaxNode): boolean {
+  const parent = identifier.parent;
+
+  if (!parent) return false;
+
+  if (parent.type === "dot_index_expression") {
+    if (parent.namedChildren[0]?.id !== identifier.id) return true;
+
+    const field = parent.namedChildren[1]?.text;
+    const container = parent.parent;
+
+    if (container?.type === "variable_list") return field !== "Parent";
+
+    return container?.type !== "dot_index_expression" &&
+      container?.type !== "method_index_expression" &&
+      container?.type !== "bracket_index_expression" &&
+      !(container?.type === "function_call" && container.childForFieldName("name")?.id === parent.id);
+  }
+
+  if (parent.type === "method_index_expression")
+    return parent.namedChildren[0]?.id === identifier.id && parent.namedChildren[1]?.text === "Destroy";
+
+  const call = parent.parent;
+
+  if (parent.type !== "arguments" || call?.type !== "function_call") return false;
+
+  const path = context.getCallPath(call) ?? "";
+  const callee = path === "pcall" || path === "xpcall"
+    ? context.callArguments(call)[0]?.text ?? ""
+    : path;
+
+  // Engine methods such as measuring text read the object without keeping it
+  return /[.:]/.test(callee) && hasRobloxReceiver(callee, call, context);
+}
+
+function isRenderSideEffect(context: RuleContext, call: SyntaxNode, path: string): boolean {
+  if (!RENDER_EFFECT_PATTERNS.some((pattern) => pattern.test(path))) return false;
+
+  return path !== "Instance.new" || !isScratchInstance(context, call);
+}
+
+function isScheduledTask(path: string): boolean {
+  return path === "task.spawn" || path === "task.defer" || path === "task.delay";
 }
 
 const MEMO_HELP =
@@ -532,17 +687,23 @@ export const noYieldInRender: RuleDefinition = {
   run(context) {
     const diagnostics = [];
 
-    for (const call of context.findCalls()) {
-      const component = context.containingComponent(call);
-
-      const phase = component && runsDuringRender(call, component, context);
-
-      if (!phase) continue;
-
+    for (const { call, phase, reached } of renderCalls(context)) {
       const path = context.resolveCallPath(context.getCallPath(call) ?? "");
       const reason = knownYieldReason(path, call, context);
 
-      if (!reason) continue;
+      if (!reason) {
+        const evidence = reached.filter((entry) =>
+          knownYieldReason(context.resolveCallPath(context.getCallPath(entry.call) ?? ""), entry.call, context),
+        );
+
+        if (evidence.length > 0)
+          diagnostics.push({
+            ...reachedDiagnostic(context, call, phase, evidence, "can yield"),
+            help: "Move yielding work outside render, usually into an effect or an external data-loading boundary",
+          });
+
+        continue;
+      }
 
       diagnostics.push({
         node: callNameNode(call),
@@ -574,21 +735,20 @@ export const noTaskSpawnInRender: RuleDefinition = {
   run(context) {
     const diagnostics = [];
 
-    for (const call of context.findCalls()) {
-      const component = context.containingComponent(call);
+    for (const { call, phase, reached } of renderCalls(context)) {
+      const path = context.getCallPath(call) ?? "";
 
-      const phase = component && runsDuringRender(call, component, context);
+      if (!isScheduledTask(path)) {
+        const evidence = reached.filter((entry) => isScheduledTask(context.getCallPath(entry.call) ?? ""));
 
-      if (!phase) continue;
+        if (evidence.length > 0)
+          diagnostics.push({
+            ...reachedDiagnostic(context, call, phase, evidence, "schedules work"),
+            help: "Move the scheduled work into an effect or the event that actually owns the side effect",
+          });
 
-      const path = context.getCallPath(call);
-
-      if (
-        path !== "task.spawn" &&
-        path !== "task.defer" &&
-        path !== "task.delay"
-      )
         continue;
+      }
 
       diagnostics.push({
         node: callNameNode(call),
@@ -622,18 +782,9 @@ export const noSideEffectsInRender: RuleDefinition = {
     const effectImports = sourceEffectImports(context);
     const effectInstances = sourceEffectInstances(context, effectImports);
 
-    for (const call of context.findCalls()) {
-      const component = context.containingComponent(call);
-
-      const phase = component && runsDuringRender(call, component, context);
-
-      if (!phase) continue;
-
+    for (const { call, phase, reached } of renderCalls(context)) {
       const path = context.resolveCallPath(context.getCallPath(call) ?? "");
-
-      const knownPattern = RENDER_EFFECT_PATTERNS.some((pattern) =>
-        pattern.test(path),
-      );
+      const knownPattern = isRenderSideEffect(context, call, path);
 
       let inferred = sourceInferredEffectCall(
         call,
@@ -648,7 +799,21 @@ export const noSideEffectsInRender: RuleDefinition = {
 
       const inferredFromSource = inferred !== null;
 
-      if (!knownPattern && !inferredFromSource) continue;
+      if (!knownPattern && !inferredFromSource) {
+        const evidence = reached.filter((entry) =>
+          isRenderSideEffect(context, entry.call, context.resolveCallPath(context.getCallPath(entry.call) ?? "")),
+        );
+
+        if (evidence.length > 0)
+          diagnostics.push({
+            ...reachedDiagnostic(context, call, phase, evidence, "performs a side effect"),
+            help: phase === "useMemo"
+              ? MEMO_HELP
+              : "Call this function from an effect or event handler instead, and clean up what it starts when its owner is cleaned up",
+          });
+
+        continue;
+      }
 
       const lastStep = !knownPattern ? inferred?.trace?.at(-1) : undefined;
 
