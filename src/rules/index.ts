@@ -25,6 +25,7 @@ import {
 } from "./effect-state-rules";
 
 import { exhaustiveDeps } from "./exhaustive-deps";
+import { noParentSyncEffect, noStateRelayEffect } from "./forwarding-effects";
 import { noArrayIndexAsKey } from "./no-array-index-as-key";
 import { noCreateContextInRender } from "./no-create-context-in-render";
 import { noMemoWithoutDeps } from "./no-memo-without-deps";
@@ -95,6 +96,8 @@ const definitions: RuleDefinition[] = [
   noDerivedStateEffect,
   noSelfUpdatingEffect,
   noSnapshotOverwritingEdits,
+  noParentSyncEffect,
+  noStateRelayEffect,
   noEffectWithFreshDeps,
   noMutableInDeps,
   noRefObjectInDeps,

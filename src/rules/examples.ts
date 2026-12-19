@@ -252,6 +252,36 @@ end, { data.Loadout })`,
     note: "The draft now only resets when the saved loadout changes",
   },
 
+  "react-luau/no-parent-sync-effect": {
+    before: `React.useEffect(function()
+\tif props.open then
+\t\tprops.setActive(props.index)
+\telse
+\t\tprops.setActive(nil)
+\tend
+end, { props.open })`,
+    after: `[React.Event.Activated] = function()
+\tprops.setActive(if props.open then nil else props.index)
+end`,
+    note: "Only the row that was clicked makes the call, so other rows no longer overwrite it",
+  },
+
+  "react-luau/no-state-relay-effect": {
+    before: `local goal, setGoal = React.useState(0)
+
+React.useEffect(function()
+\tsetProgress({ target = goal })
+end, { goal })
+
+task.delay(1, function()
+\tsetGoal(props.value)
+end)`,
+    after: `task.delay(1, function()
+\tsetProgress({ target = props.value })
+end)`,
+    note: "Every call now reaches the tween, even when the value is the same as last time",
+  },
+
   "react-luau/no-self-updating-effect": {
     before: `React.useEffect(function()
 \tsetCount(count + 1)

@@ -36,6 +36,8 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | `no-snapshot-overwriting-edits` | warning | An effect resets state that handlers edit whenever a whole-store snapshot changes |
 | `no-yield-in-effect`            | error   | An effect waits before it returns, which stops all of React until it resumes      |
 | `no-unguarded-async-set-state`  | warning | A task or handler sets state after waiting without checking the effect is current |
+| `no-parent-sync-effect`         | warning | An effect passes a prop straight back to the parent through a prop callback       |
+| `no-state-relay-effect`         | warning | State only exists so an effect can pass it to another setter or callback          |
 
 ## Correctness
 
