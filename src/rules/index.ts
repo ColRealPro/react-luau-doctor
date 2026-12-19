@@ -28,6 +28,7 @@ import { noFunctionHostProp } from "./no-function-host-prop";
 import { noInstanceAsEventValue } from "./no-instance-as-event-value";
 import { noRefOnFunctionComponent } from "./no-ref-on-function-component";
 import { noBindingInDeps } from "./no-binding-in-deps";
+import { noRefObjectInDeps } from "./no-ref-object-in-deps";
 import { noSnapshotOverwritingEdits } from "./no-snapshot-overwriting-edits";
 import { noRandomKey } from "./no-random-key";
 import { noSetStateInRender } from "./no-set-state-in-render";
@@ -83,6 +84,7 @@ const definitions: RuleDefinition[] = [
   noSnapshotOverwritingEdits,
   noEffectWithFreshDeps,
   noMutableInDeps,
+  noRefObjectInDeps,
   preferBindingOverState,
   preferBindingOverStateCandidate,
   rerenderUnstableMemoProps,

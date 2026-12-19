@@ -21,6 +21,7 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | `no-mutable-in-deps`              | error      | A dependency reads a mutable `ref.current` value           |
 | `no-memo-without-deps`            | warning    | `useMemo` or `useCallback` has no dependency table         |
 | `no-binding-in-deps`              | warning    | A hook lists a binding it reads, so it never runs again    |
+| `no-ref-object-in-deps`           | suggestion | A hook lists a ref object, so it never runs again          |
 | `prefer-use-ref-for-mutable-cell` | suggestion | `useMemo` creates a table used like a ref                  |
 
 ## Effects

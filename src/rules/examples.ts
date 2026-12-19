@@ -540,6 +540,22 @@ end)`,
     note: "Keep the value in state instead if the hook must run again when it changes",
   },
 
+  "react-luau/no-ref-object-in-deps": {
+    before: `local frameRef = React.useRef(nil)
+React.useEffect(function()
+\tlocal frame = frameRef.current
+\tlocal connection = frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)
+\treturn function() connection:Disconnect() end
+end, { frameRef })`,
+    after: `local frame, setFrame = React.useState(nil)
+React.useEffect(function()
+\tif not frame then return end
+\tlocal connection = frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)
+\treturn function() connection:Disconnect() end
+end, { frame })`,
+    note: "Pass setFrame as the ref so the effect runs again when the frame changes",
+  },
+
   "react-luau/no-static-name-prop": {
     before: `return React.createElement("Frame", {}, {
 \tChild = React.createElement("TextLabel", {
