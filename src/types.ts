@@ -167,13 +167,15 @@ export interface SourceEffectStep {
 export type HookValueIdentity = "stable" | "fresh";
 
 /** Stable values are the same or behave the same on every render. Fresh ones can go stale */
-export type HookValue = HookValueIdentity | { module: string; position: number } | null;
+export type HookValue = HookValueIdentity | { module: string; position: number; member?: string } | null;
 
 export interface HookReturnSummary {
   /** One entry per returned value */
   positions: HookValue[];
   /** Named fields of a returned table */
   fields: Record<string, HookValue>;
+  /** Hooks a module returns as fields of its table, or the id of the module each one is required from */
+  members?: Record<string, HookReturnSummary | string>;
 }
 
 /** A class whose instances hold resources, read from the module that defines it */

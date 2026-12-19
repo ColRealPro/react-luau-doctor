@@ -26,6 +26,8 @@
 - Dependency lists and props wrapped in a type cast (`::`) are now checked instead of skipped
 - `exhaustive-deps` no longer assumes a custom hook's result never changes just because it's named something like `setValue` or `spring`. Doctor now reads the hook itself. Values that really never change can be left out, functions the hook recreates every render get a warning explaining why, and anything else is reported as missing
 - `exhaustive-deps` now warns about function calls inside the dependency list, like `{ drag.isActive() }`
+- `exhaustive-deps` no longer asks you to list setters from animation hooks like `useTween` or `useSpring` that hand back a function from a `useMemo` that never reruns. This also works when the hook comes from a module that returns a table of hooks, like `Flow.useTween` or `local useTween = Flow.useTween`
+- `exhaustive-deps` no longer asks you to list hook results kept in a table, like `sounds.click.play` from `local sounds = { click = useSound() }`, state read without its setter, or a local built from `...` when the list already has `{ ... }`
 - `exhaustive-deps` now says `plugin` is the missing dependency instead of `plugin:GetMouse().Icon`
 - `rules-of-hooks` no longer reports hooks in a function passed to something outside a component, like `renderHook(function() ... end)` in tests. This matches React's own rule, and the same code inside a component is still reported
 - `rules-of-hooks` now reports hooks after an early return like `if not enabled then return end` when `enabled` is typed as `boolean`, `any` or another type that can be `false` or `nil`. Before, any type without `?` was treated as never empty

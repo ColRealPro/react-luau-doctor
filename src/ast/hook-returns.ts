@@ -120,6 +120,8 @@ export function summarizeHookReturn(
   following.add(hook);
 
   const stable = model.stableVariablesByFunction.get(nodeKey(hook.node)) ?? new Set<string>();
+  const refs = model.refVariablesByFunction.get(nodeKey(hook.node)) ?? new Set<string>();
+  const external = model.externalMutableVariablesByFunction.get(nodeKey(hook.node)) ?? new Set<string>();
   const declared = declaredNames(hook, body);
   const declarations = topLevelDeclarations(body);
   const { reassigned, mutated } = writtenNames(body);
@@ -128,6 +130,12 @@ export function summarizeHookReturn(
     if (model.stableHookCalls.has(nodeKey(call))) return "stable";
 
     const callee = call.childForFieldName("name");
+    if (callee?.type === "dot_index_expression") {
+      const table = callee.namedChildren[0];
+      const member = callee.childForFieldName("field")?.text ?? "";
+      const outside = table?.type === "identifier" && !declared.has(table.text);
+      return outside && HOOK_NAME.test(member) ? requiredHookValue(callee, position) : null;
+    }
     if (callee?.type !== "identifier" || declared.has(callee.text) || !HOOK_NAME.test(callee.text)) return null;
 
     const local = model.functions.find((candidate) => candidate.name === callee.text);
@@ -150,7 +158,24 @@ export function summarizeHookReturn(
     const { value, position } = declaration;
 
     if (value.type === "function_call") return callValue(value, position);
-    return isFunctionNode(value) || value.type === "table_constructor" ? expressionValue(value, visiting) : null;
+    if (value.type === "identifier") return nameValue(value.text, visiting);
+    return isFunctionNode(value) || value.type === "table_constructor" || value.type === "dot_index_expression"
+      ? expressionValue(value, visiting)
+      : null;
+  };
+
+  // A memo built once keeps its members, while ref.current and engine object properties change under it
+  const memberValue = (node: SyntaxNode): HookValue => {
+    let root = node;
+    while (root.type === "dot_index_expression" && root.namedChildren[0]) root = unwrapExpression(root.namedChildren[0]);
+    if (root.type !== "identifier") return null;
+
+    const name = root.text;
+    if (!declared.has(name)) return "stable";
+    if (reassigned.has(name) || mutated.has(name) || refs.has(name) || external.has(name)) return null;
+
+    const value = declarations.get(name)?.value;
+    return value?.type === "function_call" && model.stableHookCalls.has(nodeKey(value)) ? "stable" : null;
   };
 
   // Like React's rule, a function that captures nothing reactive behaves the same from any
@@ -172,6 +197,7 @@ export function summarizeHookReturn(
     }
 
     if (node.type === "function_call") return callValue(node, 0);
+    if (node.type === "dot_index_expression") return memberValue(node);
     return node.type === "identifier" ? nameValue(node.text, visiting) : null;
   };
 
@@ -210,21 +236,88 @@ export function summarizeHookReturn(
   };
 }
 
+/** Resolves a require target written in a module to the id of a scanned module */
+export type RequireResolver = (target: string) => string | null;
+
+function requireTarget(node: SyntaxNode): SyntaxNode | null {
+  const value = unwrapExpression(node);
+  if (value.type !== "function_call" || value.childForFieldName("name")?.text !== "require") return null;
+  return value.childForFieldName("arguments")?.namedChildren[0] ?? null;
+}
+
+// `return { useFoo = require(...) }` or a local table filled the same way
+function returnedHookFields(root: SyntaxNode, declarations: Map<string, Declaration>): Map<string, SyntaxNode> {
+  const fields = new Map<string, SyntaxNode>();
+  const returned = [...root.namedChildren].reverse().find((node) => node.type === "return_statement");
+  const value = returned?.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0];
+  if (!value) return fields;
+
+  const node = unwrapExpression(value);
+  const name = node.type === "identifier" ? node.text : null;
+  const table = name ? declarations.get(name)?.value : node;
+  if (table?.type !== "table_constructor") return fields;
+
+  for (const entry of table.namedChildren) {
+    const key = entry.type === "field" ? entry.childForFieldName("name") : null;
+    const field = entry.type === "field" ? entry.childForFieldName("value") : null;
+    if (key?.type === "identifier" && field && HOOK_NAME.test(key.text)) fields.set(key.text, field);
+  }
+
+  if (!name) return fields;
+
+  for (const statement of root.namedChildren) {
+    if (statement.type !== "assignment_statement") continue;
+    const target = statement.namedChildren.find((child) => child.type === "variable_list")?.namedChildren[0];
+    const field = statement.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0];
+    const member = target?.type === "dot_index_expression" ? target.childForFieldName("field")?.text : null;
+    if (member && field && HOOK_NAME.test(member) && target?.namedChildren[0]?.text === name) fields.set(member, field);
+  }
+
+  return fields;
+}
+
 export function exportedHookReturn(
   root: SyntaxNode,
   exportName: string | null,
   imports: Map<string, string>,
+  resolveRequire: RequireResolver = () => null,
 ): HookReturnSummary | undefined {
-  if (!exportName || !HOOK_NAME.test(exportName)) return undefined;
-
   const model = buildReactModel(root);
-  const hook = model.functions.find((candidate) => candidate.name === exportName);
-  if (!hook) return undefined;
+  const declarations = topLevelDeclarations(root);
+  const requiredHookValue: RequiredHookValue = (callee, position) => {
+    const alias = callee.type === "identifier" ? declarations.get(callee.text)?.value : undefined;
+    const target = alias?.type === "dot_index_expression" ? alias : callee;
 
-  return summarizeHookReturn(hook, model, (callee, position) => {
+    if (target.type === "dot_index_expression") {
+      const module = imports.get(target.namedChildren[0]?.text ?? "");
+      const member = target.childForFieldName("field")?.text;
+      return module && member ? { module, position, member } : null;
+    }
+
     const module = imports.get(callee.text);
     return module ? { module, position } : null;
-  }) ?? undefined;
+  };
+
+  if (exportName && HOOK_NAME.test(exportName)) {
+    const hook = model.functions.find((candidate) => candidate.name === exportName);
+    return hook ? summarizeHookReturn(hook, model, requiredHookValue) ?? undefined : undefined;
+  }
+
+  const members: Record<string, HookReturnSummary | string> = {};
+
+  for (const [name, value] of returnedHookFields(root, declarations)) {
+    const target = requireTarget(value);
+    const node = unwrapExpression(value);
+    const local = node.type === "identifier" ? model.functions.find((candidate) => candidate.name === node.text) : undefined;
+    const member = target
+      ? resolveRequire(target.text)
+      : node.type === "identifier" && imports.get(node.text)
+        ? imports.get(node.text)
+        : local && summarizeHookReturn(local, model, requiredHookValue);
+    if (member) members[name] = member;
+  }
+
+  return Object.keys(members).length > 0 ? { positions: [], fields: {}, members } : undefined;
 }
 
 /** Replaces references to other hooks once every module has its summary */
@@ -232,23 +325,41 @@ export function settleHookReturns(summaries: Map<string, SourceEffectModuleSumma
   const settle = (value: HookValue | undefined, seen: Set<string>): HookValue => {
     if (!value || typeof value === "string") return value ?? null;
 
-    const key = `${value.module}:${value.position}`;
+    const key = `${value.module}:${value.member ?? ""}:${value.position}`;
     if (seen.has(key)) return null;
     seen.add(key);
 
-    return settle(summaries.get(value.module)?.hookReturn?.positions[value.position], seen);
+    const hook = summaries.get(value.module)?.hookReturn;
+    const member = value.member === undefined ? hook : hook?.members?.[value.member];
+    const target = typeof member === "string" ? summaries.get(member)?.hookReturn : member;
+    return settle(target?.positions[value.position], seen);
   };
+
+  const settleSummary = ({ positions, fields }: HookReturnSummary): HookReturnSummary => ({
+    positions: positions.map((value) => settle(value, new Set())),
+    fields: Object.fromEntries(Object.entries(fields).flatMap(([name, value]) => {
+      const settled = settle(value, new Set());
+      return settled ? [[name, settled]] : [];
+    })),
+  });
 
   for (const summary of summaries.values()) {
     if (!summary.hookReturn) continue;
 
-    const { positions, fields } = summary.hookReturn;
+    const { members } = summary.hookReturn;
+    summary.hookReturn = { ...settleSummary(summary.hookReturn), ...(members ? { members } : {}) };
+  }
+
+  // Members point at hooks settled above, and a member that is itself a table of hooks is not one
+  for (const summary of summaries.values()) {
+    const members = summary.hookReturn?.members;
+    if (!members) continue;
 
     summary.hookReturn = {
-      positions: positions.map((value) => settle(value, new Set())),
-      fields: Object.fromEntries(Object.entries(fields).flatMap(([name, value]) => {
-        const settled = settle(value, new Set());
-        return settled ? [[name, settled]] : [];
+      ...summary.hookReturn!,
+      members: Object.fromEntries(Object.entries(members).flatMap(([name, member]) => {
+        const hook = typeof member === "string" ? summaries.get(member)?.hookReturn : settleSummary(member);
+        return hook && hook.positions.length > 0 ? [[name, { positions: hook.positions, fields: hook.fields }]] : [];
       })),
     };
   }

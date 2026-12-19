@@ -1289,7 +1289,8 @@ export async function indexEffectModuleForWorker(
       importedModuleIds: [...new Set(imports.values())].sort(),
       instanceFactories: instanceFactories.sort(),
       exportedFunctionId,
-      hookReturn: exportedHookReturn(tree.rootNode, record.exportName, record.imports),
+      hookReturn: exportedHookReturn(tree.rootNode, record.exportName, record.imports, (target) =>
+        resolveModuleReference(normalizeRequireTarget(target, input), moduleAliases)),
       ...scannedModuleCleanupClass(tree.rootNode, input, moduleAliases),
     },
     state: { relativePath: input.relativePath, source: input.source, record, functions },
@@ -1563,7 +1564,8 @@ export async function buildProjectSourceEffects(
           mutatingMemberParameters: new Map<string, Set<number>>(),
           localMutatingParameters: new Map<string, Set<number>>(),
           instanceFactories: new Set<string>(),
-          hookReturn: exportedHookReturn(record.tree.rootNode, record.exportName, record.imports),
+          hookReturn: exportedHookReturn(record.tree.rootNode, record.exportName, record.imports, (target) =>
+            resolveModuleReference(normalizeRequireTarget(target, { absolutePath: identity.candidate.absolutePath, relativePath: identity.relativePath }), moduleAliases)),
           ...scannedModuleCleanupClass(record.tree.rootNode, { absolutePath: identity.candidate.absolutePath, relativePath: identity.relativePath }, moduleAliases),
         };
         for (const fn of functions) {

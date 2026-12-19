@@ -233,8 +233,111 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
     },
+    {
+      name: "members of a value a hook memoizes once are stable, also through a table of hooks a module returns",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local Flow = require(script.Parent.Flow)
+          local useTween = Flow.useTween
+          local function Component(props)
+            local scale, setScale = useTween(0)
+            local _, setOffset = Flow.useTween(0)
+            local _, play = Flow.usePlay()
+            React.useEffect(function()
+              setScale(props.target)
+              setOffset(props.target)
+              play()
+            end, { props.target })
+            return React.createElement("UIScale", { Scale = scale })
+          end
+          return Component
+        `,
+        "Flow/init.luau": dedent`
+          return {
+            useTween = require(script.useTween),
+            usePlay = require(script.usePlay),
+          }
+        `,
+        "Flow/useTween.luau": dedent`
+          local React = require(script.Parent.Parent.React)
+          local function useTween(initial)
+            local binding, setBinding = React.useBinding(initial)
+            local controller = React.useMemo(function()
+              return { start = function(value) setBinding(value) end }
+            end, {})
+            return binding, controller.start
+          end
+          return useTween
+        `,
+        "Flow/usePlay.luau": dedent`
+          local Flow = require(script.Parent)
+          local function usePlay()
+            local value, start = Flow.useTween(0)
+            local play = start
+            return value, play
+          end
+          return usePlay
+        `,
+      },
+    },
+    {
+      name: "hook results kept in a table, state without a setter, and locals built from listed varargs need no entry",
+      code: dedent`
+        local function useSound()
+          local play = React.useCallback(function() end, {})
+          return { play = play }
+        end
+        local function useMerged(...)
+          local refs = table.pack(...)
+          return React.useCallback(function(instance)
+            for index = 1, refs.n do
+              local ref = refs[index]
+              ref.current = instance
+            end
+          end, { ... })
+        end
+        local function Component(props)
+          local sounds = { click = useSound() }
+          local cache = React.useState({})
+          React.useEffect(function()
+            sounds.click.play()
+            print(cache[props.id])
+          end, { props.id })
+        end
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "members of a ref's current value or of a memo with changing dependencies are not stable",
+      code: dedent`
+        local function useTween(initial)
+          local controller = React.useMemo(function()
+            return { start = function() print(initial) end }
+          end, { initial })
+          local latest = React.useRef({ start = function() end })
+          return controller.start, latest.current.start
+        end
+        local function useMerged(...)
+          local refs = table.pack(...)
+          return React.useCallback(function()
+            print(refs.n)
+          end, {})
+        end
+        local function Component(props)
+          local start, startLatest = useTween(props.initial)
+          React.useEffect(function()
+            start()
+            startLatest()
+          end, {})
+        end
+      `,
+      errors: [
+        { line: 12, message: "React.useCallback dependency table is missing refs.n." },
+        { line: 19, message: "React.useEffect dependency table is missing start, startLatest." },
+      ],
+    },
     {
       name: "calling a function in the dependency table does not list the function",
       code: dedent`
@@ -447,7 +550,7 @@ ruleTester("react-luau/exhaustive-deps", {
       name: "effect omits captured state",
       code: dedent`
         local function Component(props)
-          local count = React.useState(0)
+          local count, setCount = React.useState(0)
           React.useEffect(function() print(count) end, {})
         end
       `,

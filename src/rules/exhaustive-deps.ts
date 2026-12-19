@@ -93,6 +93,12 @@ function capturedDependencyPaths(
   };
 
   for (const node of runtimeDescendants(callback)) {
+    // Only a local built from the owner's own varargs can carry them into a callback
+    if (node.type === "vararg_expression") {
+      if (context.nearestFunction(node) === owner) captured.add("...");
+      continue;
+    }
+
     if (node.type === "dot_index_expression" && outermostDotPath(node)) {
       const root = rootIdentifier(node.text);
       if (!root || !available.has(root) || GLOBALS.has(root) || stableVariables.has(root)) continue;
@@ -243,7 +249,7 @@ function dependencyPathsWithAliases(
   return dependencies;
 }
 
-const PURE_DERIVED_CALL = /^(?:math\.(?!random(?:seed)?$)[A-Za-z_][A-Za-z0-9_]*|string\.[A-Za-z_][A-Za-z0-9_]*|table\.(?:find|concat|clone|create|isfrozen)|(?:Color3|Vector2|Vector3|UDim|UDim2|CFrame|BrickColor|Rect|NumberRange|NumberSequence|ColorSequence|TweenInfo|Font|Ray|Region3|PhysicalProperties)\.[A-Za-z_][A-Za-z0-9_]*|[^:]+:(?:ToHSV|Lerp|Dot|Cross|FuzzyEq|Inverse|ToObjectSpace|ToWorldSpace))$/;
+const PURE_DERIVED_CALL = /^(?:math\.(?!random(?:seed)?$)[A-Za-z_][A-Za-z0-9_]*|string\.[A-Za-z_][A-Za-z0-9_]*|table\.(?:find|concat|clone|create|isfrozen|pack)|(?:Color3|Vector2|Vector3|UDim|UDim2|CFrame|BrickColor|Rect|NumberRange|NumberSequence|ColorSequence|TweenInfo|Font|Ray|Region3|PhysicalProperties)\.[A-Za-z_][A-Za-z0-9_]*|[^:]+:(?:ToHSV|Lerp|Dot|Cross|FuzzyEq|Inverse|ToObjectSpace|ToWorldSpace))$/;
 
 function isPureDerivedExpression(node: SyntaxNode, context: RuleContext): boolean {
   for (const candidate of context.walk(node)) {
@@ -323,8 +329,15 @@ function expandDerivedLocalCaptures(
     }
     if (visiting.has(root)) return;
 
+    // Varargs have no name to list, so the local built from them is what is missing
+    const sources = derived.get(root) ?? new Set<string>();
+    if (sources.has("...") && !dependencies.has("...")) {
+      result.add(capture);
+      return;
+    }
+
     visiting.add(root);
-    for (const dependency of derived.get(root) ?? []) addCapture(dependency);
+    for (const dependency of sources) addCapture(dependency);
     visiting.delete(root);
   };
 
@@ -432,15 +445,33 @@ function requiredHookReturn(callee: SyntaxNode, context: RuleContext): HookRetur
   return resolveModuleReference(normalizeRequireTarget(target.text, context), context.project.sourceEffects)?.hookReturn ?? null;
 }
 
-function hookReturnOfCall(call: SyntaxNode, context: RuleContext): HookReturnSummary | null {
-  const name = callNameNode(call);
+function memberHookReturn(name: SyntaxNode, context: RuleContext): HookReturnSummary | null {
+  const table = name.namedChildren[0];
+  const member = name.childForFieldName("field")?.text;
+  if (table?.type !== "identifier" || !member) return null;
+
+  const hook = requiredHookReturn(table, context)?.members?.[member];
+  return typeof hook === "object" ? hook : null;
+}
+
+// What a hook named by a call returns when its source is in another module
+function requiredCalleeReturn(name: SyntaxNode, context: RuleContext): HookReturnSummary | null {
+  if (name.type === "dot_index_expression") return memberHookReturn(name, context);
   if (name.type !== "identifier") return null;
 
-  const local = resolveLocalFunction(context, name);
-  if (!local) return requiredHookReturn(name, context);
+  // `local useFoo = Hooks.useFoo` names a hook a required table returns
+  const value = resolveLocalValue(context, name)?.value;
+  const alias = value && unwrapExpression(value);
+  return alias?.type === "dot_index_expression" ? memberHookReturn(alias, context) : requiredHookReturn(name, context);
+}
+
+function hookReturnOfCall(call: SyntaxNode, context: RuleContext): HookReturnSummary | null {
+  const name = callNameNode(call);
+  const local = name.type === "identifier" ? resolveLocalFunction(context, name) : null;
+  if (!local) return requiredCalleeReturn(name, context);
 
   return summarizeHookReturn(local, context.model, (callee, position) =>
-    requiredHookReturn(callee, context)?.positions[position] ?? null
+    requiredCalleeReturn(callee, context)?.positions[position] ?? null
   );
 }
 
@@ -453,16 +484,11 @@ function hookResultIdentities(owner: FunctionInfo, context: RuleContext): Map<st
   const identities = new Map<string, HookResultIdentity>();
   if (!owner.body) return identities;
 
-  for (const statement of owner.body.namedChildren) {
-    if (statement.type !== "variable_declaration") continue;
-
-    const names = declarationNames(statement);
-    const expressions = declarationExpressions(statement);
-    const call = expressions.length === 1 ? expressions[0] : null;
-    if (!call || call.type !== "function_call" || !isCustomHookCall(call, context)) continue;
+  const addResults = (call: SyntaxNode, names: string[]): void => {
+    if (call.type !== "function_call" || !isCustomHookCall(call, context)) return;
 
     const summary = hookReturnOfCall(call, context);
-    if (!summary) continue;
+    if (!summary) return;
 
     const hook = callNameNode(call).text;
 
@@ -471,15 +497,56 @@ function hookResultIdentities(owner: FunctionInfo, context: RuleContext): Map<st
       if (identity) identities.set(name, { identity, hook });
     });
 
-    if (names.length !== 1) continue;
+    if (names.length !== 1) return;
 
     for (const [field, value] of Object.entries(summary.fields)) {
       const identity = provenIdentity(value);
       if (identity) identities.set(`${names[0]}.${field}`, { identity, hook });
     }
+  };
+
+  const mutated = mutatedOwnerLocals(owner, context);
+
+  for (const statement of owner.body.namedChildren) {
+    if (statement.type !== "variable_declaration") continue;
+
+    const names = declarationNames(statement);
+    const expressions = declarationExpressions(statement);
+    const value = expressions.length === 1 ? unwrapExpression(expressions[0]) : null;
+    if (!value) continue;
+
+    if (value.type === "function_call") {
+      addResults(value, names);
+      continue;
+    }
+
+    // `local sounds = { click = useSound(...) }` keeps each hook result under its key
+    if (value.type !== "table_constructor" || names.length !== 1 || mutated.has(names[0])) continue;
+
+    for (const entry of value.namedChildren) {
+      const key = entry.type === "field" ? entry.childForFieldName("name") : null;
+      const field = entry.type === "field" ? entry.childForFieldName("value") : null;
+      if (key?.type === "identifier" && field) addResults(unwrapExpression(field), [`${names[0]}.${key.text}`]);
+    }
   }
 
   return identities;
+}
+
+// React keeps a state value until its setter runs, so state read without one never changes
+function setterlessStateNames(owner: FunctionInfo, context: RuleContext): Set<string> {
+  const names = new Set<string>();
+  if (!owner.body) return names;
+  const mutated = mutatedOwnerLocals(owner, context);
+
+  for (const statement of owner.body.namedChildren) {
+    const declared = declarationNames(statement);
+    const [value] = declarationExpressions(statement);
+    if (declared.length !== 1 || mutated.has(declared[0]) || value?.type !== "function_call") continue;
+    if (context.resolveCallPath(context.getCallPath(value) ?? "") === "React.useState") names.add(declared[0]);
+  }
+
+  return names;
 }
 
 export const exhaustiveDeps: RuleDefinition = {
@@ -493,6 +560,7 @@ export const exhaustiveDeps: RuleDefinition = {
     const hookResultsByOwner = new Map<number, Map<string, HookResultIdentity>>();
     const memoizedProducersByOwner = new Map<number, Map<string, Set<string>>>();
     const transparentAliasesByOwner = new Map<number, Map<string, string>>();
+    const stableVariablesByOwner = new Map<number, Set<string>>();
 
     for (const call of context.findCalls()) {
       const rawPath = context.getCallPath(call);
@@ -512,7 +580,14 @@ export const exhaustiveDeps: RuleDefinition = {
       if (!owner || (!owner.isComponent && !owner.isHook)) continue;
       const ownerKey = nodeKey(owner.node);
       const available = context.model.componentLocals.get(ownerKey) ?? new Set<string>();
-      const stableVariables = context.model.stableVariablesByFunction.get(ownerKey) ?? new Set<string>();
+      let stableVariables = stableVariablesByOwner.get(ownerKey);
+      if (!stableVariables) {
+        stableVariables = new Set([
+          ...context.model.stableVariablesByFunction.get(ownerKey) ?? [],
+          ...setterlessStateNames(owner, context),
+        ]);
+        stableVariablesByOwner.set(ownerKey, stableVariables);
+      }
       const externallyMutableRoots = context.model.externalMutableVariablesByFunction.get(ownerKey) ?? new Set<string>();
       const functionExpandedCaptures = expandLocalFunctionCaptures(
         capturedDependencyPaths(callback, available, stableVariables, externallyMutableRoots, context),
