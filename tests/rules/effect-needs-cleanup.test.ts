@@ -13,6 +13,14 @@ const store = dedent`
   function Store.select(selector)
   	return function() return selector(listeners) end
   end
+  function Store.flash(signal)
+  	local connection
+  	local function stop()
+  		connection:Disconnect()
+  	end
+  	connection = signal:Connect(function() stop() end)
+  	return stop
+  end
   return Store
 `;
 
@@ -627,7 +635,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
       `,
     },
     {
-      name: "the function a subscription returns is called in cleanup, and functions that only return a getter are not subscriptions",
+      name: "the function a subscription returns is called in cleanup, and functions that return a getter or release themselves are not subscriptions",
       files: {
         "Component.luau": dedent`
           local React = require(script.Parent.React)
@@ -636,8 +644,9 @@ ruleTester("react-luau/effect-needs-cleanup", {
           	React.useEffect(function()
           		local unsubscribe = Store.subscribe(props.onChange)
           		Store.select(props.selector)
+          		Store.flash(props.signal)
           		return function() unsubscribe() end
-          	end, { props.onChange, props.selector })
+          	end, { props.onChange, props.selector, props.signal })
           	return nil
           end
           return Component

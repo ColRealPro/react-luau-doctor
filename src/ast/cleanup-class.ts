@@ -300,9 +300,12 @@ function returnsReleaser(fn: SyntaxNode): boolean {
     .map(unwrapExpression);
   if (returned.length === 0) return false;
 
+  // A releaser the function also calls itself, say once an animation ends, cleans up even when callers drop it
+  const calledInside = (name: string) => descendants(body).some((node) => node.type === "function_call" && calleeOf(node)?.type === "identifier" && calleeOf(node)?.text === name);
+
   return returned.every((value) => {
     const released = value.type === "function_definition" ? value : value.type === "identifier" ? localFunctions.get(value.text) : undefined;
-    return released !== undefined && releasesSomething(released);
+    return released !== undefined && releasesSomething(released) && !(value.type === "identifier" && calledInside(value.text));
   });
 }
 

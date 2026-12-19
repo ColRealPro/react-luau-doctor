@@ -607,7 +607,7 @@ end`,
 
 const destroys = (body: string, item: string) => cleanupDestroysExpression(body, item);
 
-// Everything an Instance's local can do that keeps it owned by this effect: being configured, parented, tweened, or given children
+// Whether the local leaves the effect, so something else may own the Instance. Configuring, parenting or tweening it, or parenting other Instances to it, keeps it here
 function instanceEscapes(variable: string, call: SyntaxNode, callback: FunctionInfo, context: RuleContext): boolean {
   if (!callback.body) return true;
 
@@ -626,7 +626,8 @@ function instanceEscapes(variable: string, call: SyntaxNode, callback: FunctionI
       const target = parent.parent.namedChildren.find((child) => child.type === "variable_list")?.namedChildren[0];
       if (target?.type === "dot_index_expression" && target.namedChildren[1]?.text === "Parent") continue;
     }
-    if (["if_statement", "elseif_statement", "unary_expression", "binary_expression"].includes(parent.type)) continue;
+    if (parent.type === "if_statement" || parent.type === "elseif_statement" || parent.type === "unary_expression") continue;
+    if (parent.type === "binary_expression" && parent.children.some((child) => child.type === "==" || child.type === "~=")) continue;
     return true;
   }
 
@@ -1067,7 +1068,6 @@ function holderEscapes(holder: InstanceHolder, owner: FunctionInfo, context: Rul
     }
     if (parent.type === "arguments") {
       const call = parent.parent;
-      if (call && holder.kind === "state" && context.model.stateBindings.some((binding) => binding.call.id === call.id)) continue;
       if (call && methodReceiver(call) && isServiceExpression(methodReceiver(call)!, context)) continue;
       return true;
     }
