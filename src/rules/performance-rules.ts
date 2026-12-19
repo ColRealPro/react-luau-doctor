@@ -16,7 +16,10 @@ import type {
 import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode } from "../ast/walk";
 import { reactApiPath, resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { freshValueKind } from "../ast/value-identity";
-import { isHighFrequencyRunServiceCall } from "../roblox-semantics";
+import {
+  isHighFrequencyRunServiceCall,
+  isHighFrequencyRunServiceExpression,
+} from "../roblox-semantics";
 
 import {
   callNameNode,
@@ -141,6 +144,81 @@ function highFrequencyCallback(
     }
 
     current = current.parent;
+  }
+
+  return null;
+}
+
+const THREAD_STARTERS = new Set([
+  "task.spawn",
+  "task.defer",
+  "coroutine.wrap",
+  "coroutine.create",
+  "spawn",
+]);
+
+// Waits at or under this many seconds resume on the next frame or close to it
+const FRAME_WAIT_SECONDS = 1 / 30;
+
+function constantSeconds(node: SyntaxNode): number | null {
+  const match = normalizeExpressionText(node.text).match(
+    /^(\d+(?:\.\d+)?|\.\d+)(?:\/(\d+(?:\.\d+)?))?$/,
+  );
+
+  if (!match) return null;
+
+  const value = Number(match[1]) / (match[2] ? Number(match[2]) : 1);
+
+  return Number.isFinite(value) ? value : null;
+}
+
+function isFrameWait(call: SyntaxNode, context: RuleContext): boolean {
+  const name = call.childForFieldName("name");
+
+  if (
+    name?.type === "method_index_expression" &&
+    name.namedChildren.at(-1)?.text === "Wait"
+  ) {
+    const receiver = name.namedChildren[0];
+    return Boolean(receiver && isHighFrequencyRunServiceExpression(receiver, context));
+  }
+
+  const path = context.getCallPath(call);
+
+  if (path !== "task.wait" && path !== "wait") return false;
+
+  const args = context.callArguments(call);
+
+  if (args.length === 0) return true;
+
+  const seconds = args.length === 1 ? constantSeconds(args[0]) : null;
+
+  return seconds !== null && seconds <= FRAME_WAIT_SECONDS;
+}
+
+// A `while` or `repeat` loop in a spawned thread that waits about one frame per pass
+function perFrameLoop(node: SyntaxNode, context: RuleContext): SyntaxNode | null {
+  const owner = context.nearestFunction(node);
+  const thread = owner?.node.parent?.type === "arguments" ? owner.node.parent.parent : null;
+
+  if (
+    !owner ||
+    thread?.type !== "function_call" ||
+    !THREAD_STARTERS.has(context.getCallPath(thread) ?? "")
+  )
+    return null;
+
+  for (let current = node.parent; current && !sameNode(current, owner.node); current = current.parent) {
+    if (current.type !== "while_statement" && current.type !== "repeat_statement") continue;
+
+    for (const candidate of context.walk(current)) {
+      if (
+        candidate.type === "function_call" &&
+        context.nearestFunction(candidate) === owner &&
+        isFrameWait(candidate, context)
+      )
+        return current;
+    }
   }
 
   return null;
@@ -381,7 +459,8 @@ export const rerenderHighFrequencyState: RuleDefinition = {
     const seen = new Set<string>();
 
     for (const call of context.findCalls()) {
-      const callback = highFrequencyCallback(call, context);
+      const frameCallback = highFrequencyCallback(call, context);
+      const callback = frameCallback ?? perFrameLoop(call, context);
 
       if (!callback) continue;
 
@@ -414,7 +493,9 @@ export const rerenderHighFrequencyState: RuleDefinition = {
       diagnostics.push({
         node: callNameNode(binding.call),
         severity: "warning",
-        message: `${binding.valueName} has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes.`,
+        message: frameCallback
+          ? `${binding.valueName} has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes.`
+          : `${binding.valueName} has a state setter called from a loop that waits one frame per pass and may cause frequent rerenders when its value changes`,
 
         help:
           renderCost.length > 0

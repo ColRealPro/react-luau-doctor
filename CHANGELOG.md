@@ -38,6 +38,8 @@
 - `effect-needs-cleanup` now suggests cancelling tweens an effect plays on things the component doesn't own, like `workspace.CurrentCamera` or `Lighting`. They keep running after the effect runs again or unmounts and fight other code that sets the same properties. A tween kept in a ref and cancelled before the next one starts counts as handled
 - `effect-needs-cleanup` now suggests restoring client-wide settings an effect changes, like `GamepadService:EnableGamepadCursor`, `StarterGui:SetCoreGuiEnabled`, and `UserInputService.MouseBehavior` or `MouseIconEnabled`, when the cleanup never sets them back
 
+- `rerender-high-frequency-state` now also reports state set in a `while` or `repeat` loop in a spawned thread that waits about a frame each pass, like `task.wait()` or `RunService.Heartbeat:Wait()`
+
 ### Fixed
 
 - Two modules with the same name, which is common in monorepos, no longer switch off the checks that follow your code between files. Requires now point to the right file whether they use `.luaurc` aliases, `@self`, relative paths or `script.Parent`

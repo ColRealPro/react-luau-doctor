@@ -51,6 +51,24 @@ ruleTester("react-luau/rerender-high-frequency-state", {
       `,
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
     },
+    {
+      name: "a spawned loop that waits longer than a frame is not per-frame",
+      code: dedent`
+        local function Component(props)
+          local remaining, setRemaining = React.useState(10)
+          React.useEffect(function()
+            local thread = task.spawn(function()
+              while true do
+                setRemaining(props.readRemaining())
+                task.wait(1)
+              end
+            end)
+            return function() task.cancel(thread) end
+          end, {})
+          return React.createElement("TextLabel", { Text = tostring(remaining) })
+        end
+      `,
+    },
   ],
   invalid: [
     {
@@ -65,6 +83,39 @@ ruleTester("react-luau/rerender-high-frequency-state", {
       `,
       errors: [
         { line: 3, column: 39, message: "currentTime has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes.", category: "Performance" },
+      ],
+    },
+    {
+      name: "spawned loops that wait about one frame per pass update state every frame",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local function Component(props)
+          local progress, setProgress = React.useState(0)
+          local angle, setAngle = React.useState(0)
+          React.useEffect(function()
+            local first = task.spawn(function()
+              while props.isLoading() do
+                setProgress(props.readProgress())
+                task.wait()
+              end
+            end)
+            local second = task.spawn(function()
+              repeat
+                setAngle(os.clock() * 90)
+                RunService.Heartbeat:Wait()
+              until false
+            end)
+            return function()
+              task.cancel(first)
+              task.cancel(second)
+            end
+          end, {})
+          return React.createElement("Frame", { Size = UDim2.fromScale(progress, 1), Rotation = angle })
+        end
+      `,
+      errors: [
+        { line: 3, message: "progress has a state setter called from a loop that waits one frame per pass and may cause frequent rerenders when its value changes" },
+        { line: 4, message: /^angle has a state setter called from a loop/ },
       ],
     },
   ],
