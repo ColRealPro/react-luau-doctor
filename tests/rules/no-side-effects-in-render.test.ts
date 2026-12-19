@@ -388,7 +388,8 @@ ruleTester("react-luau/no-side-effects-in-render", {
             local entry = Lookup.get(props.key)
             local shared = Lookup.shared()
             local count = Lookup.count()
-            return React.createElement("TextLabel", { Text = entry.key .. tostring(shared) .. count })
+            local wrapped = Lookup.wrap(props.key)
+            return React.createElement("TextLabel", { Text = entry.key .. tostring(shared) .. count .. tostring(wrapped) })
           end
         `,
         "Lookup.luau": dedent`
@@ -414,6 +415,22 @@ ruleTester("react-luau/no-side-effects-in-render", {
           function Lookup.count()
             count += 1
             return count
+          end
+          local byKey = setmetatable({}, { __mode = "k" })
+          local live = 0
+          function Lookup.wrap(key)
+            if byKey[key] then
+              return byKey[key]
+            end
+            local entry = { key = key }
+            if key.live then
+              live += 1
+            end
+            byKey[key] = entry
+            return entry
+          end
+          function Lookup.liveCount()
+            return live
           end
           return Lookup
         `,

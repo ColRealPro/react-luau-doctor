@@ -1002,7 +1002,8 @@ function analyzeFunction(
       const { left, right } = assignmentSides(node);
       for (const [index, target] of left.entries()) {
         if (target.type === "identifier") {
-          if (!locals.has(target.text) && !parameters.has(target.text) && !fillsEmptySlot(node, target.text, fn.body, slotAliases))
+          // Bookkeeping in a memoizing miss branch, like counting entries, runs once per key
+          if (!locals.has(target.text) && !parameters.has(target.text) && !fillsEmptySlot(node, target.text, fn.body, slotAliases) && !inMemoizedMissBranch(node, fn.body, slotAliases, caches))
             markDirectEffect(fn, effectSite(node));
           continue;
         }
