@@ -116,3 +116,5 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | `no-function-host-prop`      | error   | A host element sets a plain prop to a function       |
 | `no-instance-as-event-value` | error   | A handler uses the Instance as the event value       |
 | `no-false-host-prop`         | error   | A host prop is `condition and value` with no `or`, so it can become false |
+| `cas-handler-return` | suggestion | A ContextActionService handler returns nothing, so it sinks the input |
+| `cas-handler-cancel` | suggestion | An action handler treats Cancel as a release, and cleanup unbinding it runs the release |

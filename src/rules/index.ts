@@ -45,6 +45,7 @@ import { noSetStateInRender } from "./no-set-state-in-render";
 import { noSetterAsEventHandler } from "./no-setter-as-event-handler";
 import { noTruncatedMultivalue } from "./no-truncated-multivalue";
 import { noFalseHostProp } from "./no-false-host-prop";
+import { casHandlerCancel, casHandlerReturn } from "./context-action-rules";
 import { orDefaultAfterArithmetic } from "./or-default-after-arithmetic";
 import { parseErrors } from "./parse-errors";
 
@@ -155,6 +156,8 @@ const definitions: RuleDefinition[] = [
   noTruncatedMultivalue,
   orDefaultAfterArithmetic,
   noFalseHostProp,
+  casHandlerReturn,
+  casHandlerCancel,
 ];
 
 export const rules: RuleDefinition[] = definitions.map((rule) => ({

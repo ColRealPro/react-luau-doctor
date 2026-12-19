@@ -855,6 +855,35 @@ table.move(second, 1, #second, #values + 1, values)`,
     note: "nil leaves the property at its default, while false makes Roblox throw",
   },
 
+  "react-luau/cas-handler-return": {
+    before: `ContextActionService:BindAction(actionName, function(_, state)
+\tif state == Enum.UserInputState.Begin then
+\t\tonPress()
+\tend
+end, false, Enum.KeyCode.E)`,
+    after: `ContextActionService:BindAction(actionName, function(_, state)
+\tif state == Enum.UserInputState.Begin then
+\t\tonPress()
+\tend
+\treturn Enum.ContextActionResult.Pass
+end, false, Enum.KeyCode.E)`,
+    note: "Return Sink instead if blocking the input is intended",
+  },
+
+  "react-luau/cas-handler-cancel": {
+    before: `if state == Enum.UserInputState.Begin then
+\tonPress()
+else
+\tonRelease()
+end`,
+    after: `if state == Enum.UserInputState.Begin then
+\tonPress()
+elseif state == Enum.UserInputState.End then
+\tonRelease()
+end`,
+    note: "Cancel arrives when the action is unbound or another binding takes over the held input",
+  },
+
   "react-luau/unstable-context-value": {
     before: `return React.createElement(Context.Provider, {
 \tvalue = { user = user, theme = theme },
