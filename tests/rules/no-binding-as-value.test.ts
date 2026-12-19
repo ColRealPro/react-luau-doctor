@@ -1,0 +1,116 @@
+import { dedent, ruleTester } from "../helpers/rule-tester";
+
+ruleTester("react-luau/no-binding-as-value", {
+  valid: [
+    {
+      name: "values read through map, nil checks and bindings passed as props",
+      code: dedent`
+        local function Component(props)
+          local scale, setScale = React.useBinding(1)
+          local optional = props.enabled and scale or nil
+          if scale then
+            print("has binding")
+          end
+          local same = scale == props.other
+          return React.createElement("UIScale", {
+            Scale = scale:map(function(scale) return scale * 2 end),
+            Visible = scale ~= nil,
+          })
+        end
+      `,
+    },
+  ],
+  invalid: [
+    {
+      name: "arithmetic, formatting and value constructors on bindings",
+      code: dedent`
+        local function Component(props)
+          local progress, setProgress = React.useBinding(0)
+          local label = progress:map(function(value) return tostring(value) end)
+          return React.createElement("Frame", {
+            Size = UDim2.fromScale(progress, 1),
+            Name = "Bar" .. label,
+            Visible = progress > 0.5,
+          })
+        end
+      `,
+      errors: [
+        { line: 5, column: 28, message: "progress is a binding, so this passes the binding to UDim2.fromScale instead of its value" },
+        { line: 6, column: 21, message: "label is a binding, so this joins the binding into a string instead of its value" },
+        { line: 7, column: 15, message: "progress is a binding, so this compares the binding instead of its value" },
+      ],
+    },
+    {
+      name: "a binding from a required hook used as a number inside a joined map",
+      files: {
+        "Component.luau": dedent`
+          local useScale = require(script.Parent.useScale)
+          local function Component(props)
+            local scale = useScale()
+            local a, setA = React.useBinding(1)
+            local b, setB = React.useBinding(0)
+            return React.createElement("UIScale", {
+              Scale = React.joinBindings({ a, b }):map(function(values)
+                return (values[1] - values[2]) * scale
+              end),
+            })
+          end
+        `,
+        "useScale.luau": dedent`
+          local function useScale()
+            local scale, setScale = React.useBinding(1)
+            return scale
+          end
+          return useScale
+        `,
+      },
+      errors: [
+        {
+          file: "Component.luau",
+          line: 8,
+          column: 40,
+          message: "scale is a binding, so this does arithmetic with the binding instead of its value",
+          help: "Add scale to React.joinBindings with the mapped bindings and use its value from the joined values",
+        },
+      ],
+    },
+    {
+      name: "hooks re-exported through a module table and anonymous hook exports",
+      files: {
+        "Component.luau": dedent`
+          local Motion = require(script.Parent.Motion)
+          local useTime = require(script.Parent.useTime)
+          local useSpring = Motion.useSpring
+          local function Component(props)
+            local spring, start = useSpring(0)
+            local time = useTime()
+            return React.createElement("Frame", { Rotation = -spring, Name = \`t{time}\` })
+          end
+        `,
+        "Motion/init.luau": dedent`
+          return {
+            useSpring = require(script.useSpring),
+          }
+        `,
+        "Motion/useSpring.luau": dedent`
+          local function useSpring(initial)
+            local value, setValue = React.useBinding(initial)
+            local function start(target) setValue(target) end
+            return value, start
+          end
+          return useSpring
+        `,
+        "useTime.luau": dedent`
+          return function()
+            local time, setTime = React.useBinding(0)
+            return time
+          end
+        `,
+      },
+      errors: [
+        { file: "Component.luau", line: 7, column: 53, message: /^spring is a binding/ },
+        { file: "Component.luau", line: 7, column: 71, message: /^time is a binding/ },
+      ],
+    },
+  ],
+});

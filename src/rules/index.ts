@@ -1,7 +1,9 @@
 import type { RuleDefinition } from "../types";
 import {
+  noBindingAsValue,
   noBindingGetValueInRender,
   noCreateBindingInRender,
+  noGetValueInBindingMap,
 } from "./binding-rules";
 import { noCallComponentAsFunction } from "./no-call-component-as-function";
 import { noMutatingStateUpdater } from "./no-mutating-state-updater";
@@ -117,6 +119,8 @@ const definitions: RuleDefinition[] = [
   noCallComponentAsFunction,
   noCreateBindingInRender,
   noBindingGetValueInRender,
+  noGetValueInBindingMap,
+  noBindingAsValue,
   useMemoMustReturn,
   noDirectStateMutation,
   noRefCurrentInRender,

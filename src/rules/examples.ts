@@ -678,6 +678,24 @@ end, { frame })`,
     note: "Treat props as immutable and derive a local value or update state in the owner.",
   },
 
+  "react-luau/no-getvalue-in-binding-map": {
+    before: `Position = position:map(function(value)
+\treturn value + offset:getValue()
+end)`,
+    after: `Position = React.joinBindings({ position, offset }):map(function(values)
+\treturn values[1] + values[2]
+end)`,
+    note: "The joined binding recomputes when either binding changes",
+  },
+
+  "react-luau/no-binding-as-value": {
+    before: `Size = UDim2.fromScale(progress, 1)`,
+    after: `Size = progress:map(function(value)
+\treturn UDim2.fromScale(value, 1)
+end)`,
+    note: "Inside another map, join the binding with React.joinBindings instead of reading it directly",
+  },
+
   "react-luau/no-element-mutation": {
     before: `for key, child in props.children do
 \tchild.props.index = key

@@ -16,6 +16,7 @@ import type {
   ComponentExportSummary,
   Diagnostic,
   CleanupClassSummary,
+  BindingReturnSummary,
   HookReturnSummary,
   ProjectModel,
   ScanFileInput,
@@ -35,6 +36,7 @@ interface CachedFileState {
 
 interface SerializedSourceEffectSummary {
   hookReturn?: HookReturnSummary;
+  bindingReturn?: BindingReturnSummary;
   cleanupClass?: CleanupClassSummary;
   cleanupForward?: string;
   effectfulMembers: string[];
@@ -505,6 +507,7 @@ function serializeSourceEffect(
 ): SerializedSourceEffectSummary {
   return {
     hookReturn: summary.hookReturn,
+    bindingReturn: summary.bindingReturn,
     cleanupClass: summary.cleanupClass,
     cleanupForward: summary.cleanupForward,
     effectfulMembers: [...summary.effectfulMembers].sort(),
@@ -540,6 +543,7 @@ function deserializeSourceEffect(
 ): SourceEffectModuleSummary {
   return {
     hookReturn: summary.hookReturn,
+    bindingReturn: summary.bindingReturn,
     cleanupClass: summary.cleanupClass,
     cleanupForward: summary.cleanupForward,
     effectfulMembers: new Set(summary.effectfulMembers),

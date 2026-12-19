@@ -12,6 +12,8 @@
 - `react-luau/no-impure-read-in-render` catches render code and `useMemo` callbacks that read the clock or live input, like `os.clock()`, `workspace:GetServerTimeNow()` or `UserInputService:GetMouseLocation()`. The value only changes when something unrelated rerenders, so a countdown freezes or a menu jumps to the mouse
 - `react-luau/no-derived-state-in-updater` catches state updaters that read a value computed from the same state with `useMemo` or an effect. That value only refreshes after a render, so fast repeated updates all check the same old value and can pass limits like a max item count
 
+- `react-luau/no-getvalue-in-binding-map` catches `other:getValue()` inside a `binding:map` callback. The mapped value doesn't update when `other` changes, so join it with `React.joinBindings` instead
+- `react-luau/no-binding-as-value` catches a binding used as if it were its value, like `UDim2.fromScale(progress, 1)`, `scale * 2` inside another map, or `"x" .. label`. It also knows about bindings returned by your own hooks
 - `react-luau/no-element-mutation` catches code that changes an element's props in place, like `child.props.index = key` on `props.children` or on elements kept in state. React doesn't see the change, so use `React.cloneElement` instead
 
 ### Added

@@ -189,6 +189,18 @@ export interface HookDependencyForwarding {
   emptyWhenMissing: number[];
 }
 
+/** A binding, one updated every frame, or another module's hook result to settle later */
+export type BindingValue = "binding" | "frame" | { module: string; position: number; member?: string } | null;
+
+export interface BindingReturnSummary {
+  /** One entry per value the exported hook returns */
+  positions: BindingValue[];
+  /** Hooks re-exported as fields of the module's table, keyed by field */
+  members?: Record<string, BindingValue[]>;
+  /** Module ids of re-exported fields, until members are settled */
+  memberModules?: Record<string, string>;
+}
+
 /** A class whose instances hold resources, read from the module that defines it */
 export interface CleanupClassSummary {
   /** Functions on the class table that return a new instance */
@@ -219,6 +231,8 @@ export interface SourceEffectModuleSummary {
   instanceFactories: Set<string>;
   /** Set when the module exports a hook */
   hookReturn?: HookReturnSummary;
+  /** Set when the module exports a hook returning a binding, or a table of re-exported hooks */
+  bindingReturn?: BindingReturnSummary;
   /** Set when the module exports a class with constructors */
   cleanupClass?: CleanupClassSummary;
   /** Id of the scanned module this one re-exports its class from */

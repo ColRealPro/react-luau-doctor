@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { SyntaxNode, SyntaxTree } from "./syntax";
 import { exportedHookReturn, settleHookReturns } from "./ast/hook-returns";
+import { exportedBindingReturn, settleBindingReturns } from "./ast/binding-returns";
 import { variableListTargets } from "./ast/walk";
 import {
   buildUniqueFeatureAliases,
@@ -15,7 +16,7 @@ import { scannedModuleCleanupClass } from "./dependency-modules";
 import { apiFunctionReference, apiInstanceMethodReference } from "./api-reference";
 import { parseLuau } from "./parser";
 import type { AnalysisWorkerPool } from "./parallel";
-import type { CleanupClassSummary, HookReturnSummary, ScanFileInput, SourceEffectModuleSummary, SourceEffectStep } from "./types";
+import type { BindingReturnSummary, CleanupClassSummary, HookReturnSummary, ScanFileInput, SourceEffectModuleSummary, SourceEffectStep } from "./types";
 
 
 export interface ProjectEffectParseCacheEntry {
@@ -70,6 +71,7 @@ export interface CachedSourceEffectModule {
   functions: CachedSourceEffectFunction[];
   instanceFactories: string[];
   hookReturn?: HookReturnSummary;
+  bindingReturn?: BindingReturnSummary;
   cleanupClass?: CleanupClassSummary;
   cleanupForward?: string;
 }
@@ -96,6 +98,7 @@ export interface IndexedEffectWorkerModule {
   instanceFactories: string[];
   exportedFunctionId?: string;
   hookReturn?: HookReturnSummary;
+  bindingReturn?: BindingReturnSummary;
   cleanupClass?: CleanupClassSummary;
   cleanupForward?: string;
 }
@@ -1292,6 +1295,8 @@ export async function indexEffectModuleForWorker(
       exportedFunctionId,
       hookReturn: exportedHookReturn(tree.rootNode, record.exportName, record.imports, (target) =>
         resolveModuleReference(normalizeRequireTarget(target, input), moduleAliases)),
+      bindingReturn: exportedBindingReturn(tree.rootNode, input.source, record.imports, (target) =>
+        resolveModuleReference(normalizeRequireTarget(target, input), moduleAliases)),
       ...scannedModuleCleanupClass(tree.rootNode, input, moduleAliases),
     },
     state: { relativePath: input.relativePath, source: input.source, record, functions },
@@ -1467,6 +1472,7 @@ export async function buildProjectSourceEffects(
           localMutatingParameters: new Map<string, Set<number>>(),
           instanceFactories: new Set(indexed.instanceFactories),
           hookReturn: indexed.hookReturn,
+          bindingReturn: indexed.bindingReturn,
           cleanupClass: indexed.cleanupClass,
           cleanupForward: indexed.cleanupForward,
         });
@@ -1485,6 +1491,7 @@ export async function buildProjectSourceEffects(
           localMutatingParameters: new Map<string, Set<number>>(),
           instanceFactories: new Set(cached?.instanceFactories ?? []),
           hookReturn: cached?.hookReturn,
+          bindingReturn: cached?.bindingReturn,
           cleanupClass: cached?.cleanupClass,
           cleanupForward: cached?.cleanupForward,
         });
@@ -1567,6 +1574,8 @@ export async function buildProjectSourceEffects(
           instanceFactories: new Set<string>(),
           hookReturn: exportedHookReturn(record.tree.rootNode, record.exportName, record.imports, (target) =>
             resolveModuleReference(normalizeRequireTarget(target, { absolutePath: identity.candidate.absolutePath, relativePath: identity.relativePath }), moduleAliases)),
+          bindingReturn: exportedBindingReturn(record.tree.rootNode, record.source, record.imports, (target) =>
+            resolveModuleReference(normalizeRequireTarget(target, { absolutePath: identity.candidate.absolutePath, relativePath: identity.relativePath }), moduleAliases)),
           ...scannedModuleCleanupClass(record.tree.rootNode, { absolutePath: identity.candidate.absolutePath, relativePath: identity.relativePath }, moduleAliases),
         };
         for (const fn of functions) {
@@ -1586,6 +1595,7 @@ export async function buildProjectSourceEffects(
           localMutatingParameters: new Map<string, Set<number>>(),
           instanceFactories: new Set(cached?.instanceFactories ?? []),
           hookReturn: cached?.hookReturn,
+          bindingReturn: cached?.bindingReturn,
           cleanupClass: cached?.cleanupClass,
           cleanupForward: cached?.cleanupForward,
         });
@@ -1661,6 +1671,7 @@ export async function buildProjectSourceEffects(
         functions: states,
         instanceFactories: [...summary.instanceFactories].sort(),
         hookReturn: summary.hookReturn,
+        bindingReturn: summary.bindingReturn,
         cleanupClass: summary.cleanupClass,
         cleanupForward: summary.cleanupForward,
       };
@@ -1672,6 +1683,7 @@ export async function buildProjectSourceEffects(
   }
 
   settleHookReturns(summariesByModuleId);
+  settleBindingReturns(summariesByModuleId);
   settleCleanupClasses(summariesByModuleId);
 
   // Parameter/receiver mutation is conditional on what each caller passes.

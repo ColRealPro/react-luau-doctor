@@ -1,7 +1,9 @@
-import { reactApiPath, resolveLocalValue } from "../ast/local-values";
+import { bindingValueInFile } from "../ast/binding-returns";
+import { reactApiPath, resolveLocalFunction, resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { normalizeExpressionText } from "../ast/walk";
+import { normalizeRequireTarget, resolveModuleReference } from "../module-resolution";
 import type { SyntaxNode } from "../syntax";
-import type { RuleContext, RuleDefinition } from "../types";
+import type { BindingValue, DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
 import { callNameNode } from "./helpers";
 
 export function isBinding(
@@ -220,5 +222,210 @@ export const noBindingGetValueInRender: RuleDefinition = {
         },
       ];
     });
+  },
+};
+
+const bindingCache = new WeakMap<RuleContext, Map<number, BindingValue>>();
+
+/** Whether `expression` is a binding, also when a custom hook in this file or another returns it */
+export function knownBinding(context: RuleContext, expression: SyntaxNode): BindingValue {
+  let cache = bindingCache.get(context);
+
+  if (!cache) {
+    cache = new Map();
+    bindingCache.set(context, cache);
+  }
+
+  const node = unwrapExpression(expression);
+  if (cache.has(node.id)) return cache.get(node.id) ?? null;
+
+  const value = bindingValueInFile(context, node, (target) =>
+    resolveModuleReference(normalizeRequireTarget(target.text, context), context.project.sourceEffects),
+  );
+
+  cache.set(node.id, value);
+  return value;
+}
+
+function isBindingName(context: RuleContext, node: SyntaxNode): boolean {
+  return node.type === "identifier" && knownBinding(context, node) !== null;
+}
+
+function operatorOf(node: SyntaxNode): string {
+  const named = new Set(node.namedChildren.map((child) => child.id));
+  return node.children.find((child) => !named.has(child.id))?.type ?? "";
+}
+
+interface MapCallback {
+  callback: FunctionInfo;
+  /** Bindings the map already subscribes to */
+  sources: SyntaxNode[];
+}
+
+function joinedBindings(context: RuleContext, call: SyntaxNode): SyntaxNode[] | null {
+  if (reactApiPath(context, call) !== "React.joinBindings") return null;
+
+  const table = context.callArguments(call)[0];
+  if (table?.type !== "table_constructor") return [];
+
+  return table.namedChildren.flatMap((field) => {
+    const value = field.type === "field" ? field.childForFieldName("value") : null;
+    return value ? [value] : [];
+  });
+}
+
+/** The callback of `binding:map(fn)` or `joinBindings(...):map(fn)` */
+function mapCallback(context: RuleContext, call: SyntaxNode): MapCallback | null {
+  const name = call.childForFieldName("name");
+  const receiver = name?.type === "method_index_expression" && name.namedChildren.at(-1)?.text === "map" ? name.namedChildren[0] : null;
+  const argument = context.callArguments(call)[0];
+  const callback = argument && resolveLocalFunction(context, argument);
+
+  if (!receiver || !callback) return null;
+
+  const resolved = resolveLocalValue(context, receiver);
+  const joined = resolved?.returnIndex === 0 && resolved.value.type === "function_call" ? joinedBindings(context, resolved.value) : null;
+
+  if (joined) return { callback, sources: joined };
+
+  return knownBinding(context, receiver) ? { callback, sources: [receiver] } : null;
+}
+
+function enclosingMapCallback(context: RuleContext, node: SyntaxNode): MapCallback | null {
+  const owner = context.nearestFunction(node);
+  const call = owner?.node.parent?.type === "arguments" ? owner.node.parent.parent : null;
+
+  return call?.type === "function_call" ? mapCallback(context, call) : null;
+}
+
+function sameBinding(context: RuleContext, left: SyntaxNode, right: SyntaxNode): boolean {
+  const a = resolveLocalValue(context, left);
+  const b = resolveLocalValue(context, right);
+
+  return Boolean(a && b && a.value.id === b.value.id && a.returnIndex === b.returnIndex);
+}
+
+export const noGetValueInBindingMap: RuleDefinition = {
+  id: "react-luau/no-getvalue-in-binding-map",
+  category: "Correctness",
+  severity: "warning",
+  description: "Do not read another binding with getValue inside a binding map",
+
+  guidance: {
+    explanation:
+      "A mapped binding only recomputes when the bindings it maps change — reading another binding with getValue inside the callback does not subscribe to it, so the mapped value stays stale until something else changes",
+
+    help: "Join the other binding with React.joinBindings and read its value from the joined values",
+  },
+
+  run(context) {
+    const diagnostics: DiagnosticInput[] = [];
+
+    for (const call of context.findCalls()) {
+      const name = call.childForFieldName("name");
+      const receiver = name?.type === "method_index_expression" && name.namedChildren.at(-1)?.text === "getValue" ? name.namedChildren[0] : null;
+
+      if (!receiver || !isBindingName(context, receiver)) continue;
+
+      const map = enclosingMapCallback(context, call);
+
+      if (!map || map.sources.some((source) => sameBinding(context, source, receiver))) continue;
+
+      // A map that recomputes every frame only goes stale while that frame updater is paused
+      const everyFrame = map.sources.some((source) => knownBinding(context, source) === "frame");
+
+      diagnostics.push({
+        node: name!,
+        severity: everyFrame ? "suggestion" : "warning",
+        message: `${receiver.sourceText}:getValue() reads a snapshot inside a binding map, so the mapped value does not update when ${receiver.sourceText} changes`,
+        help: everyFrame
+          ? `A binding this map joins updates every frame, so the snapshot only goes stale when those updates stop. Add ${receiver.sourceText} to React.joinBindings to keep it current either way`
+          : `Add ${receiver.sourceText} to React.joinBindings with the other bindings and read its value from the joined values`,
+      });
+    }
+
+    return diagnostics;
+  },
+};
+
+const ARITHMETIC = new Set(["+", "-", "*", "/", "//", "%", "^", ".."]);
+const ORDERING = new Set(["<", ">", "<=", ">="]);
+
+const VALUE_FUNCTIONS =
+  /^(?:tostring|tonumber|math\.\w+|string\.\w+|(?:UDim2|UDim|Vector2|Vector3|Vector2int16|Vector3int16|Color3|CFrame|NumberRange|NumberSequence|NumberSequenceKeypoint|ColorSequence|ColorSequenceKeypoint|Rect|BrickColor|TweenInfo|Font|PhysicalProperties|Region3)\.\w+)$/;
+
+const BINDING_MEMBERS = new Set(["map", "getValue"]);
+
+function plainUse(context: RuleContext, node: SyntaxNode): string | null {
+  const parent = node.parent;
+  if (!parent) return null;
+
+  if (parent.type === "binary_expression") {
+    const operator = operatorOf(parent);
+
+    if (ARITHMETIC.has(operator)) return operator === ".." ? "joins the binding into a string" : "does arithmetic with the binding";
+    if (ORDERING.has(operator)) return "compares the binding";
+
+    if (operator === "==" || operator === "~=") {
+      const other = parent.namedChildren.find((child) => child.id !== node.id);
+      return other && ["number", "string"].includes(other.type) ? "compares the binding" : null;
+    }
+
+    return null;
+  }
+
+  if (parent.type === "unary_expression") return ["-", "#"].includes(operatorOf(parent)) ? "does arithmetic with the binding" : null;
+
+  if (parent.type === "interpolation") return "formats the binding into a string";
+
+  if (parent.type === "dot_index_expression" && parent.namedChildren[0]?.id === node.id) {
+    const field = parent.childForFieldName("field")?.text ?? "";
+    if (BINDING_MEMBERS.has(field)) return null;
+    return parent.parent?.type === "variable_list" ? `sets .${field} on the binding` : `reads .${field} from the binding`;
+  }
+
+  if (parent.type === "arguments") {
+    const call = parent.parent;
+    const path = call?.type === "function_call" ? context.resolveCallPath(context.getCallPath(call) ?? "") : "";
+    return VALUE_FUNCTIONS.test(path) ? `passes the binding to ${path}` : null;
+  }
+
+  return null;
+}
+
+export const noBindingAsValue: RuleDefinition = {
+  id: "react-luau/no-binding-as-value",
+  category: "Correctness",
+  severity: "warning",
+  description: "Do not use a binding as if it were its current value",
+
+  guidance: {
+    explanation:
+      "A binding is an object that holds a value, not the value itself — arithmetic, comparisons, string formatting and value constructors need the value, so they error or produce a wrong result",
+
+    help: "Map the binding with binding:map(function(value) ... end), or join it with React.joinBindings when the value is needed inside another map",
+  },
+
+  run(context) {
+    const diagnostics: DiagnosticInput[] = [];
+
+    for (const node of context.walk()) {
+      if (node.type !== "identifier") continue;
+
+      const use = plainUse(context, node);
+      if (!use || !isBindingName(context, node)) continue;
+
+      const insideMap = enclosingMapCallback(context, node) !== null;
+
+      diagnostics.push({
+        node,
+        message: `${node.text} is a binding, so this ${use} instead of its value`,
+        help: insideMap
+          ? `Add ${node.text} to React.joinBindings with the mapped bindings and use its value from the joined values`
+          : `Use ${node.text}:map(function(value) ... end) to compute from its value`,
+      });
+    }
+
+    return diagnostics;
   },
 };

@@ -16,10 +16,8 @@ import type {
 import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode } from "../ast/walk";
 import { reactApiPath, resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { freshValueKind } from "../ast/value-identity";
-import {
-  isHighFrequencyRunServiceCall,
-  isHighFrequencyRunServiceExpression,
-} from "../roblox-semantics";
+import { isHighFrequencyRunServiceCall } from "../roblox-semantics";
+import { perFrameLoop } from "../ast/binding-returns";
 
 import {
   callNameNode,
@@ -144,81 +142,6 @@ function highFrequencyCallback(
     }
 
     current = current.parent;
-  }
-
-  return null;
-}
-
-const THREAD_STARTERS = new Set([
-  "task.spawn",
-  "task.defer",
-  "coroutine.wrap",
-  "coroutine.create",
-  "spawn",
-]);
-
-// Waits at or under this many seconds resume on the next frame or close to it
-const FRAME_WAIT_SECONDS = 1 / 30;
-
-function constantSeconds(node: SyntaxNode): number | null {
-  const match = normalizeExpressionText(node.text).match(
-    /^(\d+(?:\.\d+)?|\.\d+)(?:\/(\d+(?:\.\d+)?))?$/,
-  );
-
-  if (!match) return null;
-
-  const value = Number(match[1]) / (match[2] ? Number(match[2]) : 1);
-
-  return Number.isFinite(value) ? value : null;
-}
-
-function isFrameWait(call: SyntaxNode, context: RuleContext): boolean {
-  const name = call.childForFieldName("name");
-
-  if (
-    name?.type === "method_index_expression" &&
-    name.namedChildren.at(-1)?.text === "Wait"
-  ) {
-    const receiver = name.namedChildren[0];
-    return Boolean(receiver && isHighFrequencyRunServiceExpression(receiver, context));
-  }
-
-  const path = context.getCallPath(call);
-
-  if (path !== "task.wait" && path !== "wait") return false;
-
-  const args = context.callArguments(call);
-
-  if (args.length === 0) return true;
-
-  const seconds = args.length === 1 ? constantSeconds(args[0]) : null;
-
-  return seconds !== null && seconds <= FRAME_WAIT_SECONDS;
-}
-
-// A `while` or `repeat` loop in a spawned thread that waits about one frame per pass
-function perFrameLoop(node: SyntaxNode, context: RuleContext): SyntaxNode | null {
-  const owner = context.nearestFunction(node);
-  const thread = owner?.node.parent?.type === "arguments" ? owner.node.parent.parent : null;
-
-  if (
-    !owner ||
-    thread?.type !== "function_call" ||
-    !THREAD_STARTERS.has(context.getCallPath(thread) ?? "")
-  )
-    return null;
-
-  for (let current = node.parent; current && !sameNode(current, owner.node); current = current.parent) {
-    if (current.type !== "while_statement" && current.type !== "repeat_statement") continue;
-
-    for (const candidate of context.walk(current)) {
-      if (
-        candidate.type === "function_call" &&
-        context.nearestFunction(candidate) === owner &&
-        isFrameWait(candidate, context)
-      )
-        return current;
-    }
   }
 
   return null;
