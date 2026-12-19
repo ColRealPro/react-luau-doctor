@@ -10,6 +10,7 @@ import { useMemoMustReturn } from "./usememo-must-return";
 import { fixExampleForRule } from "./examples";
 import { effectNeedsCleanup } from "./effect-needs-cleanup";
 import { noDiscardedCleanup } from "./no-discarded-cleanup";
+import { noUnparentedInstance } from "./no-unparented-instance";
 
 import {
   noDerivedStateEffect,
@@ -81,6 +82,7 @@ const definitions: RuleDefinition[] = [
   noBindingInDeps,
   effectNeedsCleanup,
   noDiscardedCleanup,
+  noUnparentedInstance,
   noDerivedStateEffect,
   noSelfUpdatingEffect,
   noSnapshotOverwritingEdits,

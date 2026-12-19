@@ -165,6 +165,25 @@ end, {})`,
     note: "task.spawn drops what its function returns, so keep the connection where the effect cleanup can reach it",
   },
 
+  "react-luau/no-unparented-instance": {
+    before: `React.useEffect(function()
+	local effect = Instance.new("ColorCorrectionEffect")
+	effect.Saturation = -1
+	return function()
+		effect:Destroy()
+	end
+end, {})`,
+    after: `React.useEffect(function()
+	local effect = Instance.new("ColorCorrectionEffect")
+	effect.Saturation = -1
+	effect.Parent = Lighting
+	return function()
+		effect:Destroy()
+	end
+end, {})`,
+    note: "Post effects, lights and GUI objects only apply once they are parented",
+  },
+
   "react-luau/no-derived-state-effect": {
     before: `local value, setValue = React.useState(0)
 
