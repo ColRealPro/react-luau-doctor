@@ -511,6 +511,22 @@ end`,
     note: "Use nil-guarded lazy initialization only for pure construction. Owned resources with cleanup usually belong in an effect.",
   },
 
+  "react-luau/prefer-store-selector": {
+    before: `local state = useStore()
+
+return React.createElement(Banner, {
+\tshown = state.Teleporting,
+})`,
+    after: `local teleporting = useStoreSelector(function(state)
+\treturn state.Teleporting
+end)
+
+return React.createElement(Banner, {
+\tshown = teleporting,
+})`,
+    note: "The component now only rerenders when Teleporting changes",
+  },
+
   "react-luau/rerender-state-only-in-handlers": {
     before: `local value, setValue = React.useState(0)
 

@@ -43,12 +43,15 @@ function hookCallIn(value: SyntaxNode): SyntaxNode | null {
   return node.type === "function_call" ? node : null;
 }
 
-function snapshotHookName(context: RuleContext, dependency: SyntaxNode): string | null {
-  if (dependency.type !== "identifier") return null;
+export interface SnapshotHookCall {
+  hook: string;
+  /** Normalized require target of the hook's module */
+  module: string | null;
+}
 
-  const resolved = resolveLocalValue(context, dependency);
-  const call = resolved && resolved.returnIndex === 0 ? hookCallIn(resolved.value) : null;
-  const callee = call?.childForFieldName("name");
+/** The hook a call uses when that hook returns a fresh copy of its store on every change */
+export function snapshotHookCall(context: RuleContext, call: SyntaxNode): SnapshotHookCall | null {
+  const callee = call.childForFieldName("name");
 
   if (callee?.type !== "identifier") return null;
 
@@ -57,13 +60,27 @@ function snapshotHookName(context: RuleContext, dependency: SyntaxNode): string 
 
   const local = context.model.functionByNode.get(hook.value.id);
 
-  if (local) return local.isHook && local.name && hookReturnsStoreCopies(local.node.text, local.name) ? local.name : null;
+  if (local)
+    return local.isHook && local.name && hookReturnsStoreCopies(local.node.text, local.name)
+      ? { hook: local.name, module: null }
+      : null;
 
   if (context.getCallPath(hook.value) !== "require") return null;
 
   const target = context.callArguments(hook.value)[0];
+  const module = target ? normalizeRequireTarget(target.text, context) : null;
+  const name = module ? resolveModuleReference(module, context.project.snapshotHooks) : null;
 
-  return target ? resolveModuleReference(normalizeRequireTarget(target.text, context), context.project.snapshotHooks) : null;
+  return name ? { hook: name, module } : null;
+}
+
+function snapshotHookName(context: RuleContext, dependency: SyntaxNode): string | null {
+  if (dependency.type !== "identifier") return null;
+
+  const resolved = resolveLocalValue(context, dependency);
+  const call = resolved && resolved.returnIndex === 0 ? hookCallIn(resolved.value) : null;
+
+  return call ? (snapshotHookCall(context, call)?.hook ?? null) : null;
 }
 
 function callReceivingFunction(context: RuleContext, fn: FunctionInfo): string | null {

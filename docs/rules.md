@@ -96,6 +96,7 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | `rerender-lazy-state-init`            | warning    | Render repeats expensive work passed to `useState`                             |
 | `rerender-lazy-ref-init`              | warning    | Render repeats expensive work passed to `useRef`                               |
 | `rerender-state-only-in-handlers`     | warning    | Only callbacks read a state value                                              |
+| `prefer-store-selector`               | warning    | A component reads a few fields of a hook that returns the whole store          |
 | `unstable-context-value`              | warning    | A provider can receive a reference value created during render                 |
 
 ## Architecture

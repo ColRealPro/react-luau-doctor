@@ -71,6 +71,7 @@ import {
   noYieldInRender,
 } from "./render-side-effects";
 
+import { preferStoreSelector } from "./prefer-store-selector";
 import { rulesOfHooks } from "./rules-of-hooks";
 
 import {
@@ -118,6 +119,7 @@ const definitions: RuleDefinition[] = [
   rerenderLazyStateInit,
   rerenderLazyRefInit,
   rerenderStateOnlyInHandlers,
+  preferStoreSelector,
   noSetStateInRender,
   noMutatingStateUpdater,
   noDerivedStateInUpdater,
