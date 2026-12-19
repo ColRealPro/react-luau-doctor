@@ -67,6 +67,26 @@ ruleTester("react-luau/no-mutating-state-updater", {
         `,
       },
     },
+    {
+      name: "loop values copied before they change are fresh",
+      code: dedent`
+        local function Component()
+          local items, setItems = React.useState({})
+          setItems(function(previous)
+            local nextItems = {}
+            for id, item in table.clone(previous) do
+              item = table.clone(item)
+              item.index -= 1
+              local copy = table.clone(item)
+              copy.visible = true
+              nextItems[id] = copy
+            end
+            return nextItems
+          end)
+          return React.createElement("Frame")
+        end
+      `,
+    },
   ],
   invalid: [
     {
@@ -183,6 +203,31 @@ ruleTester("react-luau/no-mutating-state-updater", {
       },
       errors: [
         { line: 5, column: 5, message: "This updater mutates previous state through copy.items", file: "Component.luau" },
+      ],
+    },
+    {
+      name: "values reached by iterating previous state or a shallow copy are nested previous state",
+      code: dedent`
+        local function Component()
+          local items, setItems = React.useState({})
+          setItems(function(previous)
+            local copy = table.clone(previous)
+            for id, item in copy do
+              item.props.index -= 1
+            end
+            for _, group in pairs(previous) do
+              for _, entry in group.entries do
+                table.insert(entry.tags, id)
+              end
+            end
+            return copy
+          end)
+          return React.createElement("Frame")
+        end
+      `,
+      errors: [
+        { line: 6, column: 7, message: "This updater mutates previous state through item.props.index" },
+        { line: 10, column: 9, message: "This updater mutates previous state through entry.tags" },
       ],
     },
   ],

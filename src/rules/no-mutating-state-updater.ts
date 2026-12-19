@@ -2,17 +2,54 @@ import {
   resolveLocalFunction,
   resolveLocalValue,
   reactApiPath,
+  unwrapExpression,
 } from "../ast/local-values";
 
 import type { SyntaxNode } from "../syntax";
-import type { DiagnosticInput, RuleDefinition } from "../types";
+import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
 import { assignmentTargetNode, callNameNode } from "./helpers";
+import { loopValueOf } from "./loop-values";
 
 import {
   mightMutateParameters,
   mutatedParameterIndexesForCall,
   mutationOriginForExpression,
 } from "./parameter-mutations";
+
+function indexRoot(expression: SyntaxNode): SyntaxNode {
+  let node = unwrapExpression(expression);
+
+  while (
+    (node.type === "dot_index_expression" || node.type === "bracket_index_expression") &&
+    node.namedChildren[0]
+  )
+    node = unwrapExpression(node.namedChildren[0]);
+
+  return node;
+}
+
+function isPrevious(context: RuleContext, expression: SyntaxNode, updater: FunctionInfo, previous: string): boolean {
+  const origin = mutationOriginForExpression(context, expression, updater);
+  return origin.kind === "parameter" && origin.name === previous;
+}
+
+// Iterating the previous state, or a shallow copy of it, yields its nested tables
+function yieldsPreviousValues(context: RuleContext, iterated: SyntaxNode, updater: FunctionInfo, previous: string, depth = 0): boolean {
+  if (depth > 8) return false;
+
+  const resolved = resolveLocalValue(context, iterated);
+  const value = resolved?.returnIndex === 0 ? unwrapExpression(resolved.value) : iterated;
+  const copied = value.type === "function_call" && context.getCallPath(value) === "table.clone" ? context.callArguments(value)[0] : null;
+
+  if (copied) return yieldsPreviousValues(context, copied, updater, previous, depth + 1);
+
+  return isPrevious(context, iterated, updater, previous) || reachesPreviousThroughLoop(context, iterated, updater, previous, depth + 1);
+}
+
+function reachesPreviousThroughLoop(context: RuleContext, expression: SyntaxNode, updater: FunctionInfo, previous: string, depth = 0): boolean {
+  const loop = loopValueOf(context, indexRoot(expression));
+  return Boolean(loop && yieldsPreviousValues(context, loop.iterated, updater, previous, depth));
+}
 
 export const noMutatingStateUpdater: RuleDefinition = {
   id: "react-luau/no-mutating-state-updater",
@@ -85,9 +122,10 @@ export const noMutatingStateUpdater: RuleDefinition = {
 
           if (!value) return false;
 
-          const origin = mutationOriginForExpression(context, value, updater);
-
-          return origin.kind === "parameter" && origin.name === previous;
+          return (
+            isPrevious(context, value, updater, previous) ||
+            reachesPreviousThroughLoop(context, value, updater, previous)
+          );
         });
 
         if (!mutated) continue;

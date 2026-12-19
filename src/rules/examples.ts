@@ -678,6 +678,17 @@ end, { frame })`,
     note: "Treat props as immutable and derive a local value or update state in the owner.",
   },
 
+  "react-luau/no-element-mutation": {
+    before: `for key, child in props.children do
+\tchild.props.index = key
+end`,
+    after: `local children = {}
+for key, child in props.children do
+\tchildren[key] = React.cloneElement(child, { index = key })
+end`,
+    note: "cloneElement returns a new element with merged props and leaves the original unchanged",
+  },
+
   "react-luau/no-array-index-as-key": {
     before: `table.sort(sorted, byScore)
 for index, item in sorted do

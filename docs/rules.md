@@ -60,6 +60,7 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | `no-side-effects-in-render`     | error      | Render or a `useMemo` callback creates instances, subscribes, or changes external state  |
 | `no-impure-read-in-render`      | warning    | Render reads the clock or live input, so the value only updates on an unrelated rerender |
 | `no-prop-mutation`              | error      | A component changes its props                                                            |
+| `no-element-mutation`           | error      | Code changes the props of an existing React element instead of cloning it                |
 | `no-static-name-prop`           | warning    | A child uses a static `Name` prop instead of a child table key                           |
 | `no-array-index-as-key`         | warning    | A child is keyed by its position in a list that gets filtered, sorted, or shifted        |
 

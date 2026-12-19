@@ -12,6 +12,8 @@
 - `react-luau/no-impure-read-in-render` catches render code and `useMemo` callbacks that read the clock or live input, like `os.clock()`, `workspace:GetServerTimeNow()` or `UserInputService:GetMouseLocation()`. The value only changes when something unrelated rerenders, so a countdown freezes or a menu jumps to the mouse
 - `react-luau/no-derived-state-in-updater` catches state updaters that read a value computed from the same state with `useMemo` or an effect. That value only refreshes after a render, so fast repeated updates all check the same old value and can pass limits like a max item count
 
+- `react-luau/no-element-mutation` catches code that changes an element's props in place, like `child.props.index = key` on `props.children` or on elements kept in state. React doesn't see the change, so use `React.cloneElement` instead
+
 ### Added
 
 - `react-luau-doctor skill install` adds a skill to `.agents/skills` that tells coding agents how to run Doctor before committing React-Luau code and to tell you when an update is available
@@ -60,6 +62,7 @@
 - `no-prop-mutation` now follows locals that point at a prop, so `local options = props.options` followed by `options.count += 1` is reported
 - `no-prop-mutation` no longer reports setting properties on a Roblox Instance passed in props, like `props.billboard.MaxDistance = 40`. Doctor knows a prop is an Instance from its type, such as `gui: ScreenGui`, or from how the component uses it, such as calling `GetChildren` or `IsA` on it or using it as a portal target
 - `effect-needs-cleanup` now sees cleanup that happens in a local function your cleanup calls, in a function you give to a Maid your cleanup cleans, in a loop over a list of threads, or in another effect's cleanup when the thread is kept in a ref. A spawned task that only preloads assets is no longer reported
+- `no-mutating-state-updater` now catches changes to tables reached by looping over the previous state or a shallow copy of it, like `for _, item in table.clone(previous) do item.count += 1 end`
 - `no-ref-current-in-render` no longer reports `ref.current = value` at the top of a component or hook, the usual way to keep the latest value for effects and handlers. Conditional writes and refs that render reads back are still reported
 
 ## 0.22.1
