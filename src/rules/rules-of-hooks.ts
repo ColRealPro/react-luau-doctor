@@ -1035,32 +1035,109 @@ function loopIterationIsProvablyStable(
   return fields.has(propertyPath);
 }
 
-function functionParameterTypes(fn: FunctionInfo): Map<string, string> {
-  if (!fn.body) return new Map();
+interface TypeFalsiness {
+  nil: boolean;
+  false: boolean;
+}
 
-  const headerLength = Math.max(0, fn.body.startIndex - fn.node.startIndex);
-  const header = fn.node.text.slice(0, headerLength);
-  const result = new Map<string, string>();
+const ALWAYS_TRUTHY: TypeFalsiness = { nil: false, false: false };
+const MAY_BE_ANYTHING: TypeFalsiness = { nil: true, false: true };
 
-  for (const match of header.matchAll(
-    /\b([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^,\n)]+)/g,
-  )) {
-    result.set(match[1], match[2].trim());
+function localTypeAliases(context: RuleContext): Map<string, SyntaxNode> {
+  const result = new Map<string, SyntaxNode>();
+
+  for (const node of context.walk(context.root)) {
+    if (node.type !== "type_definition") continue;
+    const name = node.namedChildren[0];
+    const value = node.namedChildren.at(-1);
+    if (name?.type === "identifier" && value && value !== name)
+      result.set(name.text, value);
   }
 
   return result;
 }
 
-function isNonOptionalParameterType(typeText: string | undefined): boolean {
-  if (!typeText) return false;
+function typeFalsiness(
+  node: SyntaxNode,
+  aliases: Map<string, SyntaxNode>,
+  generics: Set<string>,
+  depth = 0,
+): TypeFalsiness {
+  if (depth > 8) return MAY_BE_ANYTHING;
 
-  return !typeText.includes("?") && !/(?:^|[| ])nil(?:$|[| ])/i.test(typeText);
+  const recurse = (child: SyntaxNode) =>
+    typeFalsiness(child, aliases, generics, depth + 1);
+
+  switch (node.type) {
+    case "builtin_type": {
+      const text = node.text.trim();
+      if (text === "nil") return { nil: true, false: false };
+      if (text === "boolean") return { nil: false, false: true };
+      if (text === "any" || text === "unknown" || text.startsWith("typeof"))
+        return MAY_BE_ANYTHING;
+      return ALWAYS_TRUTHY;
+    }
+    case "literal_type":
+      return node.namedChildren[0]?.type === "false"
+        ? { nil: false, false: true }
+        : ALWAYS_TRUTHY;
+    case "optional_type": {
+      const inner = node.namedChildren[0];
+      return { nil: true, false: inner ? recurse(inner).false : true };
+    }
+    case "tuple_type":
+      return node.namedChildren.length === 1
+        ? recurse(node.namedChildren[0])
+        : ALWAYS_TRUTHY;
+    case "union_type":
+    case "intersection_type": {
+      const parts = node.namedChildren.map(recurse);
+      const combine = node.type === "union_type"
+        ? (key: keyof TypeFalsiness) => parts.some((part) => part[key])
+        : (key: keyof TypeFalsiness) => parts.every((part) => part[key]);
+      return { nil: combine("nil"), false: combine("false") };
+    }
+    case "identifier":
+    case "generic_type": {
+      const name = node.type === "identifier"
+        ? node.text
+        : node.namedChildren[0]?.text ?? "";
+      if (generics.has(name)) return MAY_BE_ANYTHING;
+      const alias = aliases.get(name);
+      // Unresolved named types are usually imported object types
+      return alias ? recurse(alias) : ALWAYS_TRUTHY;
+    }
+    default:
+      return ALWAYS_TRUTHY;
+  }
+}
+
+function functionParameterFalsiness(
+  fn: FunctionInfo,
+  aliases: Map<string, SyntaxNode>,
+): Map<string, TypeFalsiness> {
+  const result = new Map<string, TypeFalsiness>();
+  const generics = new Set(
+    fn.node.namedChildren
+      .filter((child) => child.type === "generic_type_list")
+      .flatMap((list) => list.namedChildren.map((child) => child.text)),
+  );
+  const parameters = fn.node.childForFieldName("parameters");
+
+  for (const parameter of parameters?.namedChildren ?? []) {
+    if (parameter.type !== "parameter") continue;
+    const [name, annotation] = parameter.namedChildren;
+    if (name?.type !== "identifier" || !annotation) continue;
+    result.set(name.text, typeFalsiness(annotation, aliases, generics));
+  }
+
+  return result;
 }
 
 function impossibleNilGuardReturn(
   node: SyntaxNode,
   fn: FunctionInfo,
-  parameterTypes: Map<string, string>,
+  parameterTypes: Map<string, TypeFalsiness>,
 ): boolean {
   let current = node.parent;
 
@@ -1068,20 +1145,14 @@ function impossibleNilGuardReturn(
     if (current.type === "if_statement") {
       const header = (current.text.split(/\bthen\b/s, 1)[0] ?? "").trim();
 
-      const patterns = [
-        /\bif\s+not\s+([A-Za-z_][A-Za-z0-9_]*)\s*$/,
-        /\bif\s+([A-Za-z_][A-Za-z0-9_]*)\s*==\s*nil\s*$/,
-        /\bif\s+nil\s*==\s*([A-Za-z_][A-Za-z0-9_]*)\s*$/,
-      ];
+      const negated = header.match(/\bif\s+not\s+([A-Za-z_][A-Za-z0-9_]*)\s*$/);
+      const nilCheck =
+        header.match(/\bif\s+([A-Za-z_][A-Za-z0-9_]*)\s*==\s*nil\s*$/) ??
+        header.match(/\bif\s+nil\s*==\s*([A-Za-z_][A-Za-z0-9_]*)\s*$/);
+      const type = parameterTypes.get((negated ?? nilCheck)?.[1] ?? "");
 
-      for (const pattern of patterns) {
-        const match = header.match(pattern);
-
-        if (match && isNonOptionalParameterType(parameterTypes.get(match[1])))
-          return true;
-      }
-
-      return false;
+      if (!type) return false;
+      return negated ? !type.nil && !type.false : !type.nil;
     }
 
     current = current.parent;
@@ -1095,6 +1166,7 @@ function reachableReturnsBefore(
   fn: FunctionInfo,
   context: RuleContext,
   cache: Map<number, SyntaxNode[]>,
+  typeAliases: Map<string, SyntaxNode>,
 ): SyntaxNode[] {
   if (!fn.body) return [];
 
@@ -1102,7 +1174,7 @@ function reachableReturnsBefore(
   let returns = cache.get(key);
 
   if (!returns) {
-    const parameterTypes = functionParameterTypes(fn);
+    const parameterTypes = functionParameterFalsiness(fn, typeAliases);
 
     returns = [...context.walk(fn.body)].filter(
       (node) =>
@@ -1301,6 +1373,7 @@ export const rulesOfHooks: RuleDefinition = {
     const currentModeSummary = currentConditionalHookMode(context);
     const callbacks = callbackFunctions(context);
     const reachableReturns = new Map<number, SyntaxNode[]>();
+    const typeAliases = localTypeAliases(context);
 
     for (const call of context.findCalls()) {
       const rawPath = context.getCallPath(call);
@@ -1501,6 +1574,7 @@ export const rulesOfHooks: RuleDefinition = {
         fn,
         context,
         reachableReturns,
+        typeAliases,
       );
 
       if (

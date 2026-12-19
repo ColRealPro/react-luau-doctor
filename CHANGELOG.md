@@ -27,6 +27,7 @@
 - `exhaustive-deps` now warns about function calls inside the dependency list, like `{ drag.isActive() }`
 - `exhaustive-deps` now says `plugin` is the missing dependency instead of `plugin:GetMouse().Icon`
 - `rules-of-hooks` no longer reports hooks in a function passed to something outside a component, like `renderHook(function() ... end)` in tests. This matches React's own rule, and the same code inside a component is still reported
+- `rules-of-hooks` now reports hooks after an early return like `if not enabled then return end` when `enabled` is typed as `boolean`, `any` or another type that can be `false` or `nil`. Before, any type without `?` was treated as never empty
 
 ## 0.22.1
 

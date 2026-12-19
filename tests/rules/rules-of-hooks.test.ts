@@ -129,6 +129,12 @@ ruleTester("react-luau/rules-of-hooks", {
           end
           return React.useCallback(function() return modifier end, { modifier })
         end
+        local function useFlag(enabled: boolean)
+          if enabled == nil then
+            return nil
+          end
+          return React.useState(enabled)
+        end
       `,
     },
     {
@@ -529,6 +535,42 @@ ruleTester("react-luau/rules-of-hooks", {
       `,
       errors: [
         { line: 3, column: 5, message: "Hook React.useEffect is called inside if statement, so the hook may be skipped on some renders" },
+      ],
+    },
+    {
+      name: "early returns guarded by parameters whose types allow falsy values are reported",
+      code: dedent`
+        type Flag = boolean?
+        local function useEnabled(enabled: boolean)
+          if not enabled then
+            return 0
+          end
+          return React.useState(0)
+        end
+        local function useLimit(limit: number | false)
+          if not limit then
+            return 0
+          end
+          return React.useState(limit)
+        end
+        local function useAliased(flag: Flag)
+          if not flag then
+            return 0
+          end
+          return React.useState(0)
+        end
+        local function useValue<T>(value: T, raw: any)
+          if value == nil or raw == nil then
+            return 0
+          end
+          return React.useState(value)
+        end
+      `,
+      errors: [
+        { line: 6, message: /earlier reachable return/ },
+        { line: 12, message: /earlier reachable return/ },
+        { line: 18, message: /earlier reachable return/ },
+        { line: 24, message: /earlier reachable return/ },
       ],
     },
     {
