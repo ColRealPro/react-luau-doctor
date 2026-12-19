@@ -9,6 +9,7 @@
 - `react-luau/no-unparented-instance` catches effects that create and set up an Instance like a `ColorCorrectionEffect`, a light or a GUI object but never set its `Parent`, so it never shows. Doctor follows the Instance into refs and the other effects that use them
 - `react-luau/no-yield-in-effect` catches effects that wait before they return, like `WaitForChild` or `CharacterAdded:Wait()` in the effect body or in a function it calls. React runs effects on one thread, so nothing else in your UI updates until the wait ends
 - `react-luau/no-unguarded-async-set-state` catches threads and event handlers started by an effect that wait and then set state without checking the effect is still current. If the dependencies change or another event finishes first, the outdated result lands last
+- `react-luau/no-impure-read-in-render` catches render code and `useMemo` callbacks that read the clock or live input, like `os.clock()`, `workspace:GetServerTimeNow()` or `UserInputService:GetMouseLocation()`. The value only changes when something unrelated rerenders, so a countdown freezes or a menu jumps to the mouse
 - `react-luau/no-derived-state-in-updater` catches state updaters that read a value computed from the same state with `useMemo` or an effect. That value only refreshes after a render, so fast repeated updates all check the same old value and can pass limits like a max item count
 
 ### Added

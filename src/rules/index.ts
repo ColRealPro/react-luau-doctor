@@ -34,6 +34,7 @@ import { noBindingInDeps } from "./no-binding-in-deps";
 import { noRefObjectInDeps } from "./no-ref-object-in-deps";
 import { noSnapshotOverwritingEdits } from "./no-snapshot-overwriting-edits";
 import { noRandomKey } from "./no-random-key";
+import { noImpureReadInRender } from "./no-impure-read-in-render";
 import { noSetStateInRender } from "./no-set-state-in-render";
 import { noSetterAsEventHandler } from "./no-setter-as-event-handler";
 import { parseErrors } from "./parse-errors";
@@ -124,6 +125,7 @@ const definitions: RuleDefinition[] = [
   noYieldInRender,
   noTaskSpawnInRender,
   noSideEffectsInRender,
+  noImpureReadInRender,
   noCreateRootInRender,
   noFunctionHostProp,
   noPropMutation,

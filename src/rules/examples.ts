@@ -539,6 +539,23 @@ end`,
     note: "Start yielding work after commit and ignore stale results after cleanup. This does not cancel the server request. Production data loading may also need retries or request deduplication.",
   },
 
+  "react-luau/no-impure-read-in-render": {
+    before: `local function Menu(props)
+\tlocal position = UserInputService:GetMouseLocation()
+\treturn React.createElement("Frame", { Position = UDim2.fromOffset(position.X, position.Y) })
+end`,
+    after: `local function Menu(props)
+\tlocal position, setPosition = React.useState(Vector2.zero)
+\treturn React.createElement("TextButton", {
+\t\tPosition = UDim2.fromOffset(position.X, position.Y),
+\t\t[React.Event.MouseButton2Click] = function()
+\t\t\tsetPosition(UserInputService:GetMouseLocation())
+\t\tend,
+\t})
+end`,
+    note: "The menu stays where it opened instead of jumping to the mouse on every rerender",
+  },
+
   "react-luau/no-task-spawn-in-render": {
     before: `local function Component()
 \ttask.spawn(doWork)

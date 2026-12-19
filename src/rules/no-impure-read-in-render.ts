@@ -1,0 +1,143 @@
+import type { SyntaxNode } from "../syntax";
+import type { FunctionInfo, RuleContext, RuleDefinition } from "../types";
+import { isUnboundIdentifier } from "../ast/local-values";
+import { hasRobloxReceiver, isHighFrequencyRobloxCall, knownYieldReason } from "../roblox-semantics";
+import { callNameNode, stateBindingsFor } from "./helpers";
+import { runsDuringRender } from "./render-side-effects";
+
+const CLOCK_GLOBALS = new Set(["tick", "time", "elapsedTime"]);
+const CLOCK_MEMBERS = new Set(["os.clock", "os.time", "os.date", "DateTime.now"]);
+
+const LIVE_ENGINE_READS = new Set([
+  "GetServerTimeNow",
+  "GetMouseLocation",
+  "GetMouseDelta",
+  "IsKeyDown",
+  "IsMouseButtonPressed",
+  "GetKeysPressed",
+  "GetMouseButtonsPressed",
+  "IsGamepadButtonDown",
+  "GetGamepadState",
+  "GetFocusedTextBox",
+  "GetGuiObjectsAtPosition",
+]);
+
+const INITIAL_VALUE_HOOKS = new Set(["React.useState", "React.useRef", "React.useBinding", "React.useReducer"]);
+
+function impureRead(context: RuleContext, call: SyntaxNode): "clock" | "input" | null {
+  const name = call.childForFieldName("name");
+  const path = context.getCallPath(call) ?? "";
+  const args = context.callArguments(call);
+
+  if (!name) return null;
+
+  if (CLOCK_GLOBALS.has(path)) return isUnboundIdentifier(context, name) ? "clock" : null;
+
+  if (CLOCK_MEMBERS.has(path)) {
+    const root = name.namedChildren[0];
+
+    if (!root || !isUnboundIdentifier(context, root)) return null;
+    // `os.time(table)` and `os.date(format, time)` convert a given time
+    if (path === "os.time" && args.length > 0) return null;
+    if (path === "os.date" && args.length > 1) return null;
+
+    return "clock";
+  }
+
+  const member = path.match(/:([A-Za-z_][A-Za-z0-9_]*)$/)?.[1];
+
+  if (!member || !LIVE_ENGINE_READS.has(member) || !hasRobloxReceiver(path, call, context)) return null;
+
+  return member === "GetServerTimeNow" ? "clock" : "input";
+}
+
+function isInitialValue(context: RuleContext, call: SyntaxNode, component: FunctionInfo): boolean {
+  for (let current = call.parent; current && current.id !== component.node.id; current = current.parent) {
+    if (current.type !== "arguments" || current.parent?.type !== "function_call") continue;
+
+    if (INITIAL_VALUE_HOOKS.has(context.resolveCallPath(context.getCallPath(current.parent) ?? ""))) return true;
+  }
+
+  return false;
+}
+
+function isWaitingLoop(context: RuleContext, loop: SyntaxNode): boolean {
+  return [...context.walk(loop)].some((node) =>
+    node.type === "function_call" &&
+    knownYieldReason(context.resolveCallPath(context.getCallPath(node) ?? ""), node, context) !== null,
+  );
+}
+
+const tickingCache = new WeakMap<FunctionInfo, boolean>();
+
+// A component that sets its own state every frame or in a waiting loop already
+// rerenders on a clock, so reading the time during render stays current
+function rerendersOnClock(context: RuleContext, component: FunctionInfo): boolean {
+  const cached = tickingCache.get(component);
+
+  if (cached !== undefined) return cached;
+
+  const setters = new Set(stateBindingsFor(context, component).map((binding) => binding.setterName));
+  let result = false;
+
+  for (const node of setters.size > 0 && component.body ? context.walk(component.body) : []) {
+    if (node.type !== "function_call" || !setters.has(context.getCallPath(node) ?? "")) continue;
+
+    for (let current = node.parent; current && current.id !== component.node.id; current = current.parent) {
+      const loop = (current.type === "while_statement" || current.type === "repeat_statement") && isWaitingLoop(context, current);
+      const call = current.type === "arguments" ? current.parent : null;
+      const perFrame = call?.type === "function_call" && isHighFrequencyRobloxCall(call, context);
+
+      if (loop || perFrame) {
+        result = true;
+        break;
+      }
+    }
+
+    if (result) break;
+  }
+
+  tickingCache.set(component, result);
+
+  return result;
+}
+
+export const noImpureReadInRender: RuleDefinition = {
+  id: "react-luau/no-impure-read-in-render",
+  category: "Correctness",
+  severity: "warning",
+  description: "Render must not read the clock or live input directly.",
+
+  guidance: {
+    explanation:
+      "React only runs render again when props, state or context change. A value read from the clock or the mouse during render is a snapshot that goes stale, and jumps to a new value whenever something unrelated rerenders",
+    help: "Read the value in the event handler or effect that needs it and store it in state, or drive it from a binding updated every frame",
+  },
+
+  run(context) {
+    const diagnostics = [];
+
+    for (const call of context.findCalls()) {
+      const component = context.containingComponent(call);
+      const phase = component && runsDuringRender(call, component, context);
+
+      if (!phase) continue;
+
+      const kind = impureRead(context, call);
+
+      if (!kind || isInitialValue(context, call, component) || rerendersOnClock(context, component)) continue;
+
+      const path = context.getCallPath(call) ?? "";
+      const where = phase === "useMemo" ? "inside a useMemo callback, which runs during render" : "during render";
+
+      diagnostics.push({
+        node: callNameNode(call),
+        message: kind === "clock"
+          ? `${path} reads the current time ${where}, so the value only updates when something else rerenders`
+          : `${path} reads live input ${where}, so the value only updates when something else rerenders`,
+      });
+    }
+
+    return diagnostics;
+  },
+};
