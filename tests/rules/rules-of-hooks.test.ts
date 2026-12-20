@@ -348,6 +348,25 @@ ruleTester("react-luau/rules-of-hooks", {
       `,
     },
     {
+      name: "rules of hooks accepts engine flag getters and compound invariant conditions",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local SharedFlags = require(script.Parent.SharedFlags)
+        local GetFFlagLocal = require(script.Parent.GetFFlagLocal)
+        local FFlagDefined = game:DefineFastFlag("Defined", false)
+        local FIntVariant = game:DefineFastInt("Variant", 0)
+        local function Component(props)
+          if game:GetFastFlag("Enabled") then React.useState(0) end
+          if game:GetEngineFeature("Feature") then React.useState(1) end
+          if GetFFlagLocal() then React.useState(2) end
+          if SharedFlags.GetFFlagShared() then React.useState(3) end
+          if not RunService:IsStudio() or (FFlagDefined and FIntVariant ~= 0) then React.useState(4) end
+          local value = if FFlagDefined == false then React.useMemo(function() return {} end, {}) else nil
+          local other = FFlagDefined and not GetFFlagLocal() and React.useRef(nil)
+        end
+      `,
+    },
+    {
       name: "rules of hooks accepts equivalent built-in hook topology across branches",
       code: dedent`
         local function Component(props)
@@ -1143,6 +1162,33 @@ ruleTester("react-luau/rules-of-hooks", {
       `,
       errors: [
         { line: 5, column: 19 },
+      ],
+    },
+    {
+      name: "rules of hooks keeps runtime values inside flag conditions dynamic",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local FFlagEnabled = game:DefineFastFlag("Enabled", false)
+        local FFlagToggled = false
+        local function toggle() FFlagToggled = true end
+        local function Component(props, GetFFlagProp)
+          if FFlagEnabled and props.enabled then React.useState(0) end
+          if game:GetFastFlag(props.flagName) then React.useState(1) end
+          if game:GetFastFlag("DFFlagLive") then React.useState(2) end
+          if GetFFlagProp() then React.useState(3) end
+          if RunService:IsRunning() then React.useState(4) end
+          if FFlagToggled then React.useState(5) end
+          if FFlagEnabled == props.mode then React.useState(6) end
+        end
+      `,
+      errors: [
+        { line: 6, column: 42 },
+        { line: 7, column: 44 },
+        { line: 8, column: 42 },
+        { line: 9, column: 26 },
+        { line: 10, column: 34 },
+        { line: 11, column: 24 },
+        { line: 12, column: 38 },
       ],
     },
     {

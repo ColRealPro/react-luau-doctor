@@ -17,6 +17,7 @@ import type {
 
 import { nodeKey } from "../ast/walk";
 import { reactApiPath, resolveLocalFunction, unwrapExpression } from "../ast/local-values";
+import { operatorOf } from "./or-default-after-arithmetic";
 
 import {
   callNameNode,
@@ -382,6 +383,55 @@ function stableShapeVariablesByFunction(
   return stable;
 }
 
+function moduleDeclarationNames(node: SyntaxNode): string[] {
+  if (node.type === "variable_declaration") return declarationNames(node);
+
+  const name = node.namedChildren[0];
+  return node.type === "function_declaration" &&
+    /^local\b/.test(node.text) &&
+    name?.type === "identifier"
+    ? [name.text]
+    : [];
+}
+
+const moduleVariableNamesCache = new WeakMap<SyntaxNode, Set<string>>();
+
+function moduleVariableNames(context: RuleContext): Set<string> {
+  const cached = moduleVariableNamesCache.get(context.root);
+  if (cached) return cached;
+
+  const names = new Set<string>();
+  for (const node of context.walk(context.root)) {
+    if (context.nearestFunction(node)) continue;
+    for (const name of moduleDeclarationNames(node)) names.add(name);
+  }
+
+  moduleVariableNamesCache.set(context.root, names);
+  return names;
+}
+
+const moduleServiceLocalsCache = new WeakMap<SyntaxNode, Map<string, string>>();
+
+// Module locals bound to `game:GetService("Name")`, by local name
+function moduleServiceLocals(context: RuleContext): Map<string, string> {
+  const cached = moduleServiceLocalsCache.get(context.root);
+  if (cached) return cached;
+
+  const services = new Map<string, string>();
+  for (const node of context.walk(context.root)) {
+    if (node.type !== "variable_declaration" || context.nearestFunction(node))
+      continue;
+
+    const match = node.text.match(
+      /^\s*local\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[A-Za-z_][A-Za-z0-9_]*\s*)?=\s*game\s*:\s*GetService\s*\(\s*["']([A-Za-z]+)["']\s*\)\s*$/,
+    );
+    if (match) services.set(match[1], match[2]);
+  }
+
+  moduleServiceLocalsCache.set(context.root, services);
+  return services;
+}
+
 function moduleInvariantVariables(context: RuleContext): Set<string> {
   const declarations = new Map<string, SyntaxNode>();
   const reassigned = new Set<string>();
@@ -528,24 +578,16 @@ function conditionallyContains(controlFlow: SyntaxNode, node: SyntaxNode): boole
   return Boolean(right && containsNode(right, node));
 }
 
-function simpleConditionRoot(condition: SyntaxNode): string | null {
-  const text = condition.text.trim();
-
-  const match = text.match(
-    /^(?:not\s+)?([A-Za-z_][A-Za-z0-9_]*)(?:\s*(?:==|~=)\s*(?:true|false|nil))?$/,
-  );
-
-  return match?.[1] ?? null;
-}
-
 function loadTimeFieldCondition(
   condition: SyntaxNode,
 ): { root: string; field: string } | null {
-  const match = condition.text.trim().match(
-    /^(?:not\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*(?:==|~=)\s*(?:true|false|nil))?$/,
-  );
+  const [root, field] = condition.namedChildren;
 
-  return match ? { root: match[1], field: match[2] } : null;
+  return condition.type === "dot_index_expression" &&
+    root?.type === "identifier" &&
+    field?.type === "identifier"
+    ? { root: root.text, field: field.text }
+    : null;
 }
 
 const loadTimeImportsCache = new WeakMap<SyntaxNode, Map<string, Set<string>>>();
@@ -645,33 +687,156 @@ function conditionIsProvablyInvariant(
   const conditions = guardConditions(controlFlow, node);
   if (conditions.length === 0) return false;
 
-  return conditions.every((condition) => {
-    if (["true", "false", "nil", "number", "string"].includes(condition.type))
-      return true;
+  return conditions.every((condition) =>
+    expressionIsInvariant(condition, fn, context, moduleInvariants),
+  );
+}
 
-    const member = loadTimeFieldCondition(condition);
+// Engine flags and session facts that cannot change while the place runs. Dynamic
+// flags (DF*) can be updated live, so they stay dynamic
+const FLAG_GETTER_METHODS = new Set([
+  "GetFastFlag",
+  "GetFastInt",
+  "GetFastString",
+  "DefineFastFlag",
+  "DefineFastInt",
+  "DefineFastString",
+  "GetEngineFeature",
+]);
+const SESSION_INVARIANT_METHODS = new Set(["IsStudio", "IsClient", "IsServer"]);
+const FLAG_GETTER_NAME = /^[Gg]et(?:FFlag|FInt|FString)(?:[A-Z0-9_]|$)/;
+const COMPARISON_OPERATORS = new Set(["and", "or", "==", "~=", "<", "<=", ">", ">="]);
 
-    if (member)
+function isModuleRoot(
+  name: string,
+  node: SyntaxNode,
+  fn: FunctionInfo,
+  context: RuleContext,
+  moduleInvariants: Set<string>,
+): boolean {
+  return moduleInvariants.has(name) && moduleNameIsUnshadowed(name, node, fn, context);
+}
+
+function isUnboundGlobal(
+  name: string,
+  node: SyntaxNode,
+  fn: FunctionInfo,
+  context: RuleContext,
+): boolean {
+  return (
+    !moduleVariableNames(context).has(name) &&
+    moduleNameIsUnshadowed(name, node, fn, context)
+  );
+}
+
+function serviceRoot(
+  name: string,
+  node: SyntaxNode,
+  fn: FunctionInfo,
+  context: RuleContext,
+  moduleInvariants: Set<string>,
+): string | null {
+  if (!isModuleRoot(name, node, fn, context, moduleInvariants)) return null;
+
+  return moduleServiceLocals(context).get(name) ?? null;
+}
+
+function flagGetterIsInvariant(
+  call: SyntaxNode,
+  fn: FunctionInfo,
+  context: RuleContext,
+  moduleInvariants: Set<string>,
+): boolean {
+  const callee = call.namedChildren[0];
+  const args = context.callArguments(call);
+  const literalArguments = args.every((argument) =>
+    ["string", "number", "true", "false", "nil"].includes(unwrapExpression(argument).type),
+  );
+
+  if (callee?.type === "method_index_expression") {
+    const [receiver, method] = callee.namedChildren;
+    if (receiver?.type !== "identifier" || !method || !literalArguments) return false;
+
+    if (FLAG_GETTER_METHODS.has(method.text)) {
+      const flagName = args[0] && unwrapExpression(args[0]).text.replace(/^["'`]|["'`]$/g, "");
       return (
-        moduleInvariants.has(member.root) &&
-        moduleNameIsUnshadowed(member.root, condition, fn, context) &&
-        Boolean(loadTimeFieldImports(context).get(member.root)?.has(member.field))
+        receiver.text === "game" &&
+        isUnboundGlobal("game", call, fn, context) &&
+        !flagName?.startsWith("DF")
       );
+    }
 
-    const root = simpleConditionRoot(condition);
-
-    if (!root) return false;
-
-    if (moduleInvariants.has(root) && moduleNameIsUnshadowed(root, condition, fn, context))
-      return true;
-
-    if (isNameShadowedBetween(condition, fn, root)) return false;
-    if (unstableLocalNames(fn, context).has(root)) return false;
-
-    return Boolean(
-      context.model.stableVariablesByFunction.get(nodeKey(fn.node))?.has(root),
+    return (
+      SESSION_INVARIANT_METHODS.has(method.text) &&
+      args.length === 0 &&
+      serviceRoot(receiver.text, call, fn, context, moduleInvariants) === "RunService"
     );
-  });
+  }
+
+  if (args.length > 0 || !callee) return false;
+
+  const path = context.getCallPath(call);
+  const segments = path?.split(".") ?? [];
+  const name = segments.at(-1);
+
+  return Boolean(
+    name &&
+      FLAG_GETTER_NAME.test(name) &&
+      segments.every((segment) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(segment)) &&
+      isModuleRoot(segments[0], call, fn, context, moduleInvariants),
+  );
+}
+
+function expressionIsInvariant(
+  expression: SyntaxNode,
+  fn: FunctionInfo,
+  context: RuleContext,
+  moduleInvariants: Set<string>,
+): boolean {
+  const condition = unwrapExpression(expression);
+
+  if (["true", "false", "nil", "number", "string"].includes(condition.type))
+    return true;
+
+  if (condition.type === "unary_expression") {
+    const operand = condition.namedChildren[0];
+    return (
+      operatorOf(condition) === "not" &&
+      Boolean(operand) &&
+      expressionIsInvariant(operand, fn, context, moduleInvariants)
+    );
+  }
+
+  if (condition.type === "binary_expression") {
+    if (!COMPARISON_OPERATORS.has(operatorOf(condition) ?? "")) return false;
+    return condition.namedChildren.every((operand) =>
+      expressionIsInvariant(operand, fn, context, moduleInvariants),
+    );
+  }
+
+  if (condition.type === "function_call")
+    return flagGetterIsInvariant(condition, fn, context, moduleInvariants);
+
+  const member = loadTimeFieldCondition(condition);
+
+  if (member)
+    return (
+      isModuleRoot(member.root, condition, fn, context, moduleInvariants) &&
+      Boolean(loadTimeFieldImports(context).get(member.root)?.has(member.field))
+    );
+
+  if (condition.type !== "identifier") return false;
+
+  const root = condition.text;
+
+  if (isModuleRoot(root, condition, fn, context, moduleInvariants)) return true;
+
+  if (isNameShadowedBetween(condition, fn, root)) return false;
+  if (unstableLocalNames(fn, context).has(root)) return false;
+
+  return Boolean(
+    context.model.stableVariablesByFunction.get(nodeKey(fn.node))?.has(root),
+  );
 }
 
 function branchHookSequence(
