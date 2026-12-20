@@ -1,5 +1,7 @@
 import type { SyntaxNode } from "../syntax";
 import type { RuleContext, RuleDefinition } from "../types";
+import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
+import { variableListTargets } from "../ast/walk";
 import { fieldName, fieldValue } from "./helpers";
 
 const FRESH_CALLS = [
@@ -15,20 +17,75 @@ const FRESH_CALLS = [
   /:NextNumber$/,
 ];
 
-function freshDescription(node: SyntaxNode, context: RuleContext): string | null {
-  for (const child of context.walk(node)) {
-    if (child.type !== "function_call") continue;
-    const path = context.getCallPath(child) ?? "";
-    if (FRESH_CALLS.some((pattern) => pattern.test(path)) || /Random\.new\s*\([^)]*\)\s*:\s*Next(?:Integer|Number)/s.test(child.text)) {
-      return `${path || "fresh-value call"}()`;
+function isFreshCall(node: SyntaxNode, context: RuleContext): boolean {
+  const path = context.getCallPath(node) ?? "";
+  return FRESH_CALLS.some((pattern) => pattern.test(path)) || /Random\.new\s*\([^)]*\)\s*:\s*Next(?:Integer|Number)/s.test(node.text);
+}
+
+// A local the key reads, such as `local id = HttpService:GenerateGUID()`, only counts when its value
+// is itself a fresh call or a string built from one, so hook arguments like useRef(os.clock()) do not
+function freshLocalValue(node: SyntaxNode, context: RuleContext, depth = 0): SyntaxNode | null {
+  if (depth > 4) return null;
+  const value = unwrapExpression(node);
+  if (value.type === "identifier") {
+    const resolved = resolveLocalValue(context, value);
+    return resolved && resolved.value.id !== value.id ? freshLocalValue(resolved.value, context, depth + 1) : null;
+  }
+  if (value.type === "function_call") {
+    if (isFreshCall(value, context)) return value;
+    const path = context.getCallPath(value) ?? "";
+    if (path !== "tostring" && path !== "string.format") return null;
+    for (const argument of context.callArguments(value)) {
+      const found = freshLocalValue(argument, context, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (value.type === "binary_expression" && value.children.some((child) => child.type === "..")) {
+    for (const side of value.namedChildren) {
+      const found = freshLocalValue(side, context, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (value.type === "string") {
+    for (const interpolation of value.namedChildren) {
+      const expression = interpolation.type === "interpolation" ? interpolation.namedChildren[0] : null;
+      const found = expression && freshLocalValue(expression, context, depth + 1);
+      if (found) return found;
     }
   }
   return null;
 }
 
-function isCreateElementCall(node: SyntaxNode | null, context: RuleContext): boolean {
+function freshDescription(node: SyntaxNode, context: RuleContext): string | null {
+  for (const child of context.walk(node)) {
+    let fresh: SyntaxNode | null = null;
+    if (child.type === "function_call" && isFreshCall(child, context)) fresh = child;
+    else if (child.type === "identifier" && isValueIdentifier(child)) fresh = freshLocalValue(child, context);
+    if (fresh) return `${context.getCallPath(fresh) || "fresh-value call"}()`;
+  }
+  return null;
+}
+
+// An identifier read as a value, not a field name, method name or the callee of a call
+function isValueIdentifier(node: SyntaxNode): boolean {
+  const parent = node.parent;
+  if (!parent) return false;
+  if ((parent.type === "dot_index_expression" || parent.type === "method_index_expression") && parent.namedChildren[0]?.id !== node.id) return false;
+  if (parent.type === "function_call" && parent.childForFieldName("name")?.id === node.id) return false;
+  return true;
+}
+
+function isCreateElementCall(node: SyntaxNode | null | undefined, context: RuleContext): boolean {
   if (!node || node.type !== "function_call") return false;
   return context.resolveCallPath(context.getCallPath(node) ?? "") === "React.createElement";
+}
+
+// The table is the props argument of a createElement call, so its key field is the element key
+function isElementProps(table: SyntaxNode | null, context: RuleContext): boolean {
+  const call = table?.parent?.type === "arguments" ? table.parent.parent : null;
+  return Boolean(table && call && isCreateElementCall(call, context) && context.callArguments(call)[1]?.id === table.id);
 }
 
 export const noRandomKey: RuleDefinition = {
@@ -39,27 +96,36 @@ export const noRandomKey: RuleDefinition = {
   run(context) {
     const diagnostics = [];
 
-    for (const field of context.walk()) {
-      if (field.type !== "field") continue;
-      const name = field.childForFieldName("name");
-      let keyExpression: SyntaxNode | null = null;
-
-      if (fieldName(field) === "key") {
-        keyExpression = fieldValue(field);
-      } else if (field.text.trim().startsWith("[") && name) {
-        const value = field.childForFieldName("value");
-        if (isCreateElementCall(value, context)) keyExpression = name;
+    const keyExpressions = (node: SyntaxNode): SyntaxNode[] => {
+      if (node.type === "assignment_statement" && node.parent?.type !== "variable_declaration") {
+        // children[key] = React.createElement(...) uses the table key as the element key
+        const values = node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren ?? [];
+        return variableListTargets(node.namedChildren.find((child) => child.type === "variable_list")).flatMap((target, index) =>
+          target.type === "bracket_index_expression" && target.namedChildren[1] && isCreateElementCall(values[index], context)
+            ? [target.namedChildren[1]]
+            : []
+        );
       }
+      if (node.type !== "field") return [];
+      if (fieldName(node) === "key") {
+        const value = fieldValue(node);
+        return value && isElementProps(node.parent, context) ? [value] : [];
+      }
+      const name = node.childForFieldName("name");
+      return node.text.trim().startsWith("[") && name && isCreateElementCall(node.childForFieldName("value"), context) ? [name] : [];
+    };
 
-      if (!keyExpression) continue;
-      const description = freshDescription(keyExpression, context);
-      if (!description) continue;
+    for (const node of context.walk()) {
+      for (const keyExpression of keyExpressions(node)) {
+        const description = freshDescription(keyExpression, context);
+        if (!description) continue;
 
-      diagnostics.push({
-        node: keyExpression,
-        message: `React key is created from ${description}, so its identity can change every render.`,
-        help: "Use stable identity from the item itself, such as UserId, an immutable record ID, or another persistent key. Changing keys remounts children and breaks preserved state or exit-animation identity.",
-      });
+        diagnostics.push({
+          node: keyExpression,
+          message: `React key is created from ${description}, so its identity can change every render.`,
+          help: "Use stable identity from the item itself, such as UserId, an immutable record ID, or another persistent key. Changing keys remounts children and breaks preserved state or exit-animation identity.",
+        });
+      }
     }
 
     return diagnostics;

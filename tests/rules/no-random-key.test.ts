@@ -18,6 +18,28 @@ ruleTester("react-luau/no-random-key", {
         end
       `,
     },
+    {
+      name: "a key field in a data table is not an element key",
+      code: dedent`
+        local HttpService = game:GetService("HttpService")
+        local function Toasts(props)
+          local toasts, setToasts = React.useState({})
+          local startedAt = React.useRef(os.clock())
+          local function push(message)
+            setToasts(function(previous)
+              local nextToasts = table.clone(previous)
+              table.insert(nextToasts, { key = HttpService:GenerateGUID(false), message = message })
+              return nextToasts
+            end)
+          end
+          local children = {}
+          for _, toast in toasts do
+            children[toast.key] = React.createElement("TextLabel", { key = startedAt, Text = toast.message })
+          end
+          return React.createElement("TextButton", { [React.Event.Activated] = function() push("hi") end }, children)
+        end
+      `,
+    },
   ],
   invalid: [
     {
@@ -30,6 +52,29 @@ ruleTester("react-luau/no-random-key", {
       `,
       errors: [
         { line: 3, column: 47, message: "React key is created from HttpService:GenerateGUID(), so its identity can change every render." },
+      ],
+    },
+    {
+      name: "fresh values used as children table keys",
+      code: dedent`
+        local HttpService = game:GetService("HttpService")
+        local function Feed(props)
+          local children = {}
+          for _, item in props.items do
+            children[HttpService:GenerateGUID(false)] = React.createElement("TextLabel", { Text = item.text })
+            local id = HttpService:GenerateGUID(false)
+            children[id] = React.createElement("TextLabel", { Text = item.text })
+            children["item" .. tick()] = React.createElement("TextLabel", { Text = item.text })
+            table.insert(children, React.createElement("TextLabel", { key = tostring(id), Text = item.text }))
+          end
+          return React.createElement("Frame", nil, children)
+        end
+      `,
+      errors: [
+        { line: 5, column: 14, message: "React key is created from HttpService:GenerateGUID(), so its identity can change every render." },
+        { line: 7, column: 14 },
+        { line: 8, column: 14, message: "React key is created from tick(), so its identity can change every render." },
+        { line: 9, column: 69 },
       ],
     },
   ],
