@@ -123,7 +123,15 @@ function capturedDependencyPaths(
   return captured;
 }
 
-function localFunctionNode(owner: FunctionInfo, name: string): SyntaxNode | null {
+// Without a dependency table, useCallback hands back the function from the current render
+function undepsCallback(value: SyntaxNode, context: RuleContext): SyntaxNode | null {
+  if (value.type !== "function_call") return null;
+  if (context.resolveCallPath(context.getCallPath(value) ?? "") !== "React.useCallback") return null;
+  const args = context.callArguments(value);
+  return args.length === 1 && args[0].type === "function_definition" ? args[0] : null;
+}
+
+function localFunctionNode(owner: FunctionInfo, name: string, context: RuleContext): SyntaxNode | null {
   if (!owner.body) return null;
   for (const statement of owner.body.namedChildren) {
     if (statement.type === "function_declaration" && statement.childForFieldName("name")?.text === name) return statement;
@@ -131,6 +139,8 @@ function localFunctionNode(owner: FunctionInfo, name: string): SyntaxNode | null
     const index = declarationNames(statement).indexOf(name);
     const value = index >= 0 ? declarationExpressions(statement)[index] : undefined;
     if (value?.type === "function_definition") return value;
+    const callback = value && undepsCallback(value, context);
+    if (callback) return callback;
   }
   return null;
 }
@@ -151,7 +161,7 @@ function expandLocalFunctionCaptures(
       result.add(capture);
       return;
     }
-    const fn = localFunctionNode(owner, capture);
+    const fn = localFunctionNode(owner, capture, context);
     if (visiting.has(capture)) return;
     if (!fn) {
       result.add(capture);

@@ -341,6 +341,22 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
     },
+    {
+      name: "a useCallback without a dependency table is followed like a local function",
+      code: dedent`
+        local function Component(props)
+          local count, setCount = React.useState(0)
+          local bump = React.useCallback(function()
+            setCount(function(value) return value + 1 end)
+          end)
+          React.useEffect(function()
+            local connection = props.signal:Connect(bump)
+            return function() connection:Disconnect() end
+          end, { props.signal })
+          return React.createElement("TextLabel", { Text = tostring(count) })
+        end
+      `,
+    },
   ],
   invalid: [
     {
