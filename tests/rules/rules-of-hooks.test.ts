@@ -381,6 +381,27 @@ ruleTester("react-luau/rules-of-hooks", {
       `,
     },
     {
+      name: "rules of hooks ignores local use helpers that call no hooks",
+      code: dedent`
+        local function useFormatted(value)
+          return string.format("%d", value)
+        end
+        local function Component(props)
+          local function useValue(key)
+            return props.store and props.store[key] or nil
+          end
+          local function useLabel(key)
+            return useFormatted(useValue(key))
+          end
+          local current = props.spectating and useValue("Server") or useValue("Local")
+          if props.labelled then useLabel("Name") end
+          return React.createElement("TextButton", {
+            [React.Event.Activated] = function() useValue("Clicked") end,
+          })
+        end
+      `,
+    },
+    {
       name: "rules of hooks accepts equivalent built-in hook topology across branches",
       code: dedent`
         local function Component(props)
@@ -1257,6 +1278,28 @@ ruleTester("react-luau/rules-of-hooks", {
       ],
     },
     {
+      name: "rules of hooks reports local use helpers that reach a hook through another helper",
+      code: dedent`
+        local function useInner()
+          return React.useState(0)
+        end
+        local function useOuter()
+          return useInner()
+        end
+        local function useLoop()
+          return useLoop()
+        end
+        local function Component(props)
+          if props.enabled then useOuter() end
+          if props.looping then useLoop() end
+        end
+      `,
+      errors: [
+        { line: 11, column: 25 },
+        { line: 12, column: 25 },
+      ],
+    },
+    {
       name: "rules of hooks checks every guard and reachable exit in Luau control flow (RedeclaredLocal)",
       code: dedent`
         local function Component(props)
@@ -1518,7 +1561,7 @@ ruleTester("react-luau/rules-of-hooks", {
       code: dedent`
         local function Component(props)
           local function useLabel(label)
-            label.Text = props.text
+            label.Text = React.useContext(props.context)
           end
           return React.createElement("TextButton", {
             [React.Event.Activated] = function()

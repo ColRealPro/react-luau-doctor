@@ -87,6 +87,50 @@ function hookModuleImports(context: RuleContext): {
   return { ignored, capitalized };
 }
 
+// A local function named like a hook that calls no hooks, even through other
+// local helpers, cannot change the hook sequence wherever it is called
+function hookFreeLocalHelpers(
+  context: RuleContext,
+  isHookCall: (rawPath: string, call: SyntaxNode) => boolean,
+): (call: SyntaxNode) => boolean {
+  const results = new Map<number, boolean>();
+
+  const helperOf = (call: SyntaxNode): FunctionInfo | null => {
+    const callee = call.namedChildren[0];
+    return callee?.type === "identifier" ? resolveLocalFunction(context, callee) : null;
+  };
+
+  const isHookFree = (helper: FunctionInfo): boolean => {
+    const key = helper.node.id;
+    const known = results.get(key);
+    if (known !== undefined) return known;
+
+    // Recursion is not proven hook-free
+    results.set(key, false);
+
+    let hookFree = Boolean(helper.body);
+    for (const node of helper.body ? context.walk(helper.body) : []) {
+      if (node.type !== "function_call") continue;
+      const rawPath = context.getCallPath(node);
+      if (!rawPath || !isHookCall(rawPath, node)) continue;
+
+      const nested = helperOf(node);
+      if (nested && isHookFree(nested)) continue;
+
+      hookFree = false;
+      break;
+    }
+
+    results.set(key, hookFree);
+    return hookFree;
+  };
+
+  return (call) => {
+    const helper = helperOf(call);
+    return Boolean(helper && isHookFree(helper));
+  };
+}
+
 function conditionalHookModeImports(
   context: RuleContext,
 ): Map<string, ConditionalHookModeSummary> {
@@ -1588,6 +1632,17 @@ export const rulesOfHooks: RuleDefinition = {
     const callbacks = callbackFunctions(context);
     const reachableReturns = new Map<number, SyntaxNode[]>();
     const typeAliases = localTypeAliases(context);
+    const isHookCall = (rawPath: string, call: SyntaxNode): boolean => {
+      if (hookImports.ignored.has(rawPath)) return false;
+      if (isHookPath(context.resolveCallPath(rawPath))) return true;
+
+      const fn = context.nearestFunction(call);
+      return (
+        hookImports.capitalized.has(rawPath) &&
+        (!fn || moduleNameIsUnshadowed(rawPath, call, fn, context))
+      );
+    };
+    const isHookFreeHelperCall = hookFreeLocalHelpers(context, isHookCall);
     const isModeHook = (rawPath: string) =>
       modeImports.has(rawPath) || currentModeSummary?.name === rawPath;
 
@@ -1596,20 +1651,11 @@ export const rulesOfHooks: RuleDefinition = {
 
       if (!rawPath) continue;
 
-      if (hookImports.ignored.has(rawPath)) continue;
+      if (!isHookCall(rawPath, call) || isHookFreeHelperCall(call)) continue;
 
       const path = context.resolveCallPath(rawPath);
 
       const fn = context.nearestFunction(call);
-
-      if (
-        !isHookPath(path) &&
-        !(
-          hookImports.capitalized.has(rawPath) &&
-          (!fn || moduleNameIsUnshadowed(rawPath, call, fn, context))
-        )
-      )
-        continue;
 
       if (
         !fn ||
