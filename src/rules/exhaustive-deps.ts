@@ -203,8 +203,43 @@ function dependencyCoveragePath(node: SyntaxNode): string {
   return normalizeExpressionText(node.text);
 }
 
+function isPathExpression(node: SyntaxNode): boolean {
+  if (node.type === "identifier") return true;
+  if (node.type !== "dot_index_expression" && node.type !== "bracket_index_expression") return false;
+  const object = node.namedChildren[0];
+  return Boolean(object && isPathExpression(object));
+}
+
+// `props.items == nil` or `item and item.key` keys the hook on the values it reads, while
+// `value or fallback` can stay the same when value changes
+function expressionReads(node: SyntaxNode): string[] {
+  const expression = unwrapExpression(node);
+  if (isPathExpression(expression) || expression.type === "function_call") return [];
+  if (expression.type === "binary_expression" && expression.children.some((child) => child.type === "or")) return [];
+
+  const reads: string[] = [];
+  const visit = (candidate: SyntaxNode): void => {
+    if (candidate.type === "function_definition") return;
+    if (candidate.type === "dot_index_expression" || candidate.type === "bracket_index_expression") {
+      if (isPathExpression(candidate)) {
+        reads.push(normalizeExpressionText(candidate.text));
+        return;
+      }
+    } else if (candidate.type === "identifier" && !isPropertyName(candidate)) {
+      reads.push(candidate.text);
+      return;
+    }
+    for (const child of candidate.namedChildren) visit(child);
+  };
+  visit(expression);
+  return reads;
+}
+
 function dependencyPaths(node: SyntaxNode): Set<string> {
-  return new Set(dependencyExpressions(node).map(dependencyCoveragePath));
+  return new Set(dependencyExpressions(node).flatMap((expression) => [
+    dependencyCoveragePath(expression),
+    ...expressionReads(expression),
+  ]));
 }
 
 function transparentAliasPath(node: SyntaxNode): string | null {

@@ -366,6 +366,23 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
     },
+    {
+      name: "an expression in the dependency table covers the values it reads",
+      code: dedent`
+        local function Component(props)
+          local current = props.queue[1]
+          local empty = React.useMemo(function()
+            return props.items == nil
+          end, { props.items == nil })
+          React.useEffect(function()
+            if current then print(current.key) end
+          end, { current and current.key })
+          React.useEffect(function()
+            print(if props.open then props.title else nil)
+          end, { if props.open then props.title else nil })
+        end
+      `,
+    },
   ],
   invalid: [
     {
