@@ -137,6 +137,12 @@ function loopIndex(loop: SyntaxNode): { name: string; annotation: SyntaxNode | n
   return index ? { name: index.text, annotation: annotation && !sameNode(annotation, variableListTargets(variables)[1]) ? annotation : null } : null;
 }
 
+// An explicit key prop takes precedence over the element's position in the children table
+function explicitKey(context: RuleContext, call: SyntaxNode): SyntaxNode | undefined {
+  const props = context.callArguments(call)[1];
+  return props?.type === "table_constructor" ? props.namedChildren.find((field) => fieldName(field) === "key") : undefined;
+}
+
 // Appending an element gives it the next position in the children table as its key
 function appendedElement(context: RuleContext, call: SyntaxNode): SyntaxNode | null {
   const parent = call.parent;
@@ -216,13 +222,10 @@ export const noArrayIndexAsKey: RuleDefinition = {
       for (const call of elements) {
         if (call.startIndex < loop.startIndex || call.endIndex > loop.endIndex || !mayKeepState(context, call)) continue;
 
-        const props = context.callArguments(call)[1];
-        const keyField = props?.type === "table_constructor"
-          ? props.namedChildren.find((field) => fieldName(field) === "key" && fieldValue(field)?.text.trim() === index.name)
-          : undefined;
-        if (keyField) keys.push(fieldValue(keyField) ?? keyField);
+        const keyField = explicitKey(context, call);
+        if (keyField && fieldValue(keyField)?.text.trim() === index.name) keys.push(fieldValue(keyField) ?? keyField);
 
-        const assignment = assignmentAncestor(call, loop);
+        const assignment = keyField ? null : assignmentAncestor(call, loop);
         const target = assignment?.namedChildren.find((child) => child.type === "variable_list")?.namedChildren[0];
         if (
           assignment && target &&
@@ -245,7 +248,7 @@ export const noArrayIndexAsKey: RuleDefinition = {
     for (const call of elements) {
       const append = appendedElement(context, call);
       const loop = append && enclosingLoop(append);
-      if (!append || !loop || !mayKeepState(context, call)) continue;
+      if (!append || !loop || explicitKey(context, call) || !mayKeepState(context, call)) continue;
 
       const collection = loopCollection(context, loop);
       const changes = collection ? changesFor(collection, loop) : [];

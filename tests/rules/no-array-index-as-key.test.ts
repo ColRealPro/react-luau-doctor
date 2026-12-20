@@ -194,6 +194,22 @@ ruleTester("react-luau/no-array-index-as-key", {
         end
       `,
     },
+    {
+      name: "an explicit key prop overrides the position in the children table",
+      code: dedent`
+        local function Component(props)
+          local sorted = table.clone(props.items)
+          table.sort(sorted, function(a, b) return a.order < b.order end)
+          local children = {}
+          for i, item in sorted do
+            if item.hidden then continue end
+            children[i] = React.createElement(Card, { key = item.id, item = item })
+            table.insert(children, React.createElement(Row, { key = item.id, item = item }))
+          end
+          return React.createElement("Frame", nil, children)
+        end
+      `,
+    },
   ],
   invalid: [
     {
