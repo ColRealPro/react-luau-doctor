@@ -1859,10 +1859,27 @@ function findLoadTimeExportFields(code: string): Set<string> | null {
   return fields;
 }
 
+// A table field such as `{ Flags = require(...) }`, `Package.Flags = require(...)` or `return require(...)`
+const RE_EXPORT_TARGET = new RegExp(
+  `(?:(?:[{,;]|\\.)\\s*${IDENTIFIER}\\s*=|\\breturn)\\s*$`,
+);
+
+/**
+ * A required module stored whole in a table field or returned, as package
+ * entry points do, hands the same table on without changing it
+ */
+function isReExport(code: string, before: string, close: number): boolean {
+  if (/\blocal\b[^=]*=\s*$/.test(before) || !RE_EXPORT_TARGET.test(before))
+    return false;
+
+  return /^[ \t]*(?:[,;}]|\r?\n|$)/.test(code.slice(close + 1));
+}
+
 /**
  * Removes load-time fields that project modules can change after loading.
- * Requiring a module without binding it to a local, such as re-exporting it,
- * lets unseen code write to it, so that disqualifies the whole module.
+ * Requiring a module without binding it to a local lets unseen code write to
+ * it, so that disqualifies the whole module, unless the module is only
+ * re-exported whole
  */
 function invalidateExternalFieldWrites(
   records: SourceRecord[],
@@ -1882,9 +1899,12 @@ function invalidateExternalFieldWrites(
       );
       if (!fields || fields.size === 0) continue;
 
-      const binding = code
-        .slice(Math.max(0, match.index - 64), match.index)
-        .match(new RegExp(`\\blocal\\s+(${IDENTIFIER})\\s*=\\s*$`));
+      const before = code.slice(Math.max(0, match.index - 64), match.index);
+      const binding = before.match(
+        new RegExp(`\\blocal\\s+(${IDENTIFIER})\\s*=\\s*$`),
+      );
+
+      if (!binding && isReExport(code, before, close)) continue;
 
       const uses = binding
         ? nameUses(code, binding[1], close + 1)

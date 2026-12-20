@@ -469,6 +469,14 @@ ruleTester("react-luau/rules-of-hooks", {
             other = getFlag("Other"),
           }
         `,
+        "Package.luau": dedent`
+          local Package = { Flags = require(script.Parent.Flags) }
+          Package.Utility = { Flags = require(script.Parent.Flags), other = 1 }
+          return Package
+        `,
+        "Reexport.luau": dedent`
+          return require(script.Parent.Flags)
+        `,
       },
     },
     {
@@ -1247,7 +1255,7 @@ ruleTester("react-luau/rules-of-hooks", {
       ],
     },
     {
-      name: "rules of hooks accepts fields of load-time module tables that nothing can rewrite (ExportedComponent)",
+      name: "rules of hooks accepts fields of load-time module tables that nothing can rewrite (EscapedComponent)",
       files: {
         "ExportedComponent.luau": dedent`
           local Flags = require(script.Parent.ExportedFlags)
@@ -1267,7 +1275,7 @@ ruleTester("react-luau/rules-of-hooks", {
           }
         `,
         "Package.luau": dedent`
-          return { Flags = require(script.Parent.ExportedFlags) }
+          return { Flags = register(require(script.Parent.ExportedFlags)) }
         `,
       },
       errors: [
