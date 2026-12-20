@@ -232,6 +232,19 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         end
       `,
     },
+    {
+      name: "a keyed lookup with a table fallback keeps the stored entry",
+      code: dedent`
+        local Child = React.memo(function() return React.createElement("Frame") end)
+        local function Component(props)
+          local status = props.statusById[props.id] or {}
+          return React.createElement(Child, {
+            info = props.infoById[props.id] or { owner = false },
+            status = status,
+          }, props.children)
+        end
+      `,
+    },
   ],
   invalid: [
     {
@@ -743,6 +756,29 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
       },
       errors: [
         { line: 4, column: 93, endLine: 4, endColumn: 99, message: "Memoized LocalChild can receive fresh config prop when its parent renders", file: "Component.luau", highlights: [{"line":4,"column":93,"endLine":4,"endColumn":99}] },
+      ],
+    },
+    {
+      name: "children, merged props and fields written onto cloned props reach the memo comparison",
+      code: dedent`
+        local Child = React.memo(function() return React.createElement("Frame") end)
+        local function Children(props)
+          return React.createElement(Child, { id = props.id }, { Label = React.createElement("TextLabel") })
+        end
+        local function Merged(props)
+          return React.createElement(Child, Cryo.Dictionary.join(props, { onClick = function() end, id = props.id }))
+        end
+        local function Cloned(props)
+          local childProps = table.clone(props)
+          childProps.id = props.id
+          childProps.onClick = function() end
+          return React.createElement(Child, childProps)
+        end
+      `,
+      errors: [
+        { line: 3, message: "Memoized Child can receive fresh children prop when its parent renders" },
+        { line: 6, message: "Memoized Child can receive fresh onClick prop when its parent renders" },
+        { line: 11, message: "Memoized Child can receive fresh onClick prop when its parent renders" },
       ],
     },
   ],

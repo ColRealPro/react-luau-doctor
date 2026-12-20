@@ -13,7 +13,7 @@ import type {
   StateBinding,
 } from "../types";
 
-import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode } from "../ast/walk";
+import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode, variableListTargets } from "../ast/walk";
 import { reactApiPath, resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { freshValueKind } from "../ast/value-identity";
 import { isHighFrequencyRunServiceCall } from "../roblox-semantics";
@@ -288,6 +288,212 @@ function fieldLabel(field: SyntaxNode): string {
   return fieldName(field) ?? field.childForFieldName("name")?.text ?? "prop";
 }
 
+interface FreshProp {
+  label: string;
+  node: SyntaxNode;
+}
+
+const PROPS_MERGE_CALLS = /(?:^|\.)Dictionary\.(?:join|merge)$/;
+
+function renderLocalValue(
+  context: RuleContext,
+  expression: SyntaxNode,
+  component: FunctionInfo,
+): SyntaxNode | null {
+  const binding = resolveLocalValue(context, expression);
+
+  return binding?.returnIndex === 0 &&
+    context.nearestFunction(binding.value) === component
+    ? binding.value
+    : null;
+}
+
+// `lookup[key] or {}` allocates only while the entry is missing, so an existing entry keeps its identity
+function isKeyedLookupFallback(
+  context: RuleContext,
+  expression: SyntaxNode | null,
+  component: FunctionInfo,
+  seen = new Set<number>(),
+): boolean {
+  if (!expression) return false;
+
+  const node = unwrapExpression(expression);
+
+  if (seen.has(node.id)) return false;
+
+  seen.add(node.id);
+
+  if (node.type === "identifier") {
+    const value = renderLocalValue(context, node, component);
+
+    return Boolean(
+      value && isKeyedLookupFallback(context, value, component, seen),
+    );
+  }
+
+  if (
+    node.type !== "binary_expression" ||
+    !node.children.some((child) => child.type === "or")
+  )
+    return false;
+
+  const left = node.childForFieldName("left");
+
+  return Boolean(
+    left &&
+    unwrapExpression(left).type === "bracket_index_expression" &&
+    !freshValueKind(context, left, component),
+  );
+}
+
+function isFreshPropValue(
+  context: RuleContext,
+  value: SyntaxNode | null,
+  component: FunctionInfo,
+): boolean {
+  return Boolean(
+    freshValueKind(context, value, component) &&
+    !isKeyedLookupFallback(context, value, component),
+  );
+}
+
+function freshTableFields(
+  context: RuleContext,
+  table: SyntaxNode,
+  component: FunctionInfo,
+): FreshProp[] {
+  return table.namedChildren
+    .filter((field) => field.type === "field")
+    .filter((field) => isFreshPropValue(context, fieldValue(field), component))
+    .map((field) => ({ label: fieldLabel(field), node: fieldNameNode(field) }));
+}
+
+// Props built by merging or cloning keep the identity of each field they copy, so only the
+// fields written during render can be fresh
+function freshMergedFields(
+  context: RuleContext,
+  call: SyntaxNode,
+  component: FunctionInfo,
+): FreshProp[] | null {
+  const path = context.getCallPath(call) ?? "";
+
+  if (
+    !PROPS_MERGE_CALLS.test(path) &&
+    context.resolveCallPath(path) !== "table.clone"
+  )
+    return null;
+
+  return context.callArguments(call).flatMap((argument) => {
+    const table = renderLocalValue(context, argument, component);
+
+    return table?.type === "table_constructor"
+      ? freshTableFields(context, table, component)
+      : [];
+  });
+}
+
+function writtenPropsField(
+  context: RuleContext,
+  target: SyntaxNode,
+  props: SyntaxNode,
+  component: FunctionInfo,
+): string | null {
+  const table = target.type === "dot_index_expression" ? target.childForFieldName("table") : null;
+
+  return table?.type === "identifier" &&
+    sameNode(renderLocalValue(context, table, component), props)
+    ? (target.childForFieldName("field")?.text ?? null)
+    : null;
+}
+
+// Fields written onto the props local after it is built, before the element is created
+function freshWrittenFields(
+  context: RuleContext,
+  props: SyntaxNode,
+  call: SyntaxNode,
+  component: FunctionInfo,
+): FreshProp[] {
+  if (!component.body) return [];
+
+  const result: FreshProp[] = [];
+
+  for (const statement of context.walk(component.body)) {
+    if (
+      statement.type !== "assignment_statement" ||
+      statement.parent?.type === "variable_declaration" ||
+      statement.startIndex < props.endIndex ||
+      statement.endIndex > call.startIndex ||
+      context.nearestFunction(statement) !== component
+    )
+      continue;
+
+    const targets = variableListTargets(
+      statement.namedChildren.find((child) => child.type === "variable_list"),
+    );
+
+    const values =
+      statement.namedChildren.find((child) => child.type === "expression_list")
+        ?.namedChildren ?? [];
+
+    targets.forEach((target, index) => {
+      const label = writtenPropsField(context, target, props, component);
+
+      if (label && isFreshPropValue(context, values[index] ?? null, component))
+        result.push({ label, node: target });
+    });
+  }
+
+  return result;
+}
+
+// Elements and child tables are new on every render, and they reach the child as props.children
+function isFreshChildren(
+  context: RuleContext,
+  expression: SyntaxNode,
+  component: FunctionInfo,
+): boolean {
+  if (freshValueKind(context, expression, component)) return true;
+
+  const value =
+    unwrapExpression(expression).type === "function_call"
+      ? unwrapExpression(expression)
+      : renderLocalValue(context, expression, component);
+
+  return Boolean(
+    value?.type === "function_call" &&
+    context.resolveCallPath(context.getCallPath(value) ?? "") ===
+      "React.createElement",
+  );
+}
+
+function freshMemoProps(
+  context: RuleContext,
+  call: SyntaxNode,
+  component: FunctionInfo,
+): FreshProp[] {
+  const args = context.callArguments(call);
+  const props = args[1] ? renderLocalValue(context, args[1], component) : null;
+  const fields =
+    props?.type === "table_constructor"
+      ? freshTableFields(context, props, component)
+      : props?.type === "function_call"
+        ? freshMergedFields(context, props, component)
+        : null;
+
+  const result = fields ?? [];
+
+  if (props && fields && unwrapExpression(args[1]).type === "identifier")
+    result.push(...freshWrittenFields(context, props, call, component));
+
+  const children = args
+    .slice(2)
+    .find((argument) => isFreshChildren(context, argument, component));
+
+  if (children) result.push({ label: "children", node: children });
+
+  return result;
+}
+
 export const rerenderUnstableMemoProps: RuleDefinition = {
   id: "react-luau/rerender-unstable-memo-props",
   category: "Performance",
@@ -323,26 +529,12 @@ export const rerenderUnstableMemoProps: RuleDefinition = {
       if (!args[0] || memoizedComponentKind(context, args[0]) !== "shallow")
         continue;
 
-      const propsBinding = args[1] && resolveLocalValue(context, args[1]);
-      const props = propsBinding?.returnIndex === 0 ? propsBinding.value : null;
+      const fresh = freshMemoProps(context, call, component);
 
-      if (
-        !props ||
-        props.type !== "table_constructor" ||
-        context.nearestFunction(props) !== component
-      )
-        continue;
+      if (fresh.length === 0) continue;
 
-      const unstableFields = props.namedChildren
-        .filter((node) => node.type === "field")
-        .filter((field) =>
-          freshValueKind(context, fieldValue(field), component),
-        );
-
-      if (unstableFields.length === 0) continue;
-
-      const unstable = unstableFields.map(fieldLabel);
-      const highlights = unstableFields.map(fieldNameNode);
+      const unstable = fresh.map((prop) => prop.label);
+      const highlights = fresh.map((prop) => prop.node);
 
       diagnostics.push({
         node: highlights[0],
