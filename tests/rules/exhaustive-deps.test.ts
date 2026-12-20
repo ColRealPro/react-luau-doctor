@@ -460,20 +460,28 @@ ruleTester("react-luau/exhaustive-deps", {
       errors: [{ line: 5, message: "React.useEffect dependency table is missing plugin." }],
     },
     {
-      name: "results of hooks whose source is unavailable are ordinary dependencies, whatever they are called",
+      name: "results of hooks whose source is unavailable are ordinary dependencies, unless named like a setter or dispatcher",
       code: dedent`
         local useDrag = require(script.Parent.useDrag)
         local useSpring = require(script.Parent.useSpring)
+        local useDispatch = require(script.Parent.useDispatch)
         local function Component(props)
           local drag = useDrag()
           local value, setValue = useSpring()
+          local dispatch = useDispatch()
+          local width, setWidth
+          if props.animated then
+            width, setWidth = useSpring()
+          end
           React.useEffect(function()
             drag.cancel()
             setValue(1)
-          end, {})
+            dispatch(value)
+            setWidth(2)
+          end, { value })
         end
       `,
-      errors: [{ line: 9, severity: "warning", message: "React.useEffect dependency table is missing drag.cancel, setValue." }],
+      errors: [{ line: 17, severity: "warning", message: "React.useEffect dependency table is missing drag.cancel." }],
     },
     {
       name: "a hook's source shows which returned values are created on every render",

@@ -2,7 +2,7 @@ import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, FunctionInfo, HookValue, HookValueIdentity, RuleContext, RuleDefinition } from "../types";
 import { calledHookSummary, forwardedParameters } from "../ast/hook-returns";
 import { isRenderCreatedBinding } from "../ast/value-identity";
-import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode } from "../ast/walk";
+import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode, variableListTargets } from "../ast/walk";
 import { mutableDependencyBase } from "../roblox-semantics";
 import { callNameNode, declarationNames, dependencyExpressions, tableStartNode } from "./helpers";
 import { HOOK_ARGUMENTS, resolveDependencyTable } from "./dependency-tables";
@@ -450,7 +450,10 @@ function provenIdentity(value: HookValue | undefined): HookValueIdentity | null 
   return typeof value === "string" ? value : null;
 }
 
-// Hook results get no benefit of the doubt: only the hook's own source can prove what they are
+// Setters and dispatchers keep their identity by convention, like React's own
+const CONVENTIONALLY_STABLE_RESULT = /^(?:set[A-Z0-9_]|dispatch(?:[A-Z0-9_]|$))|[a-z0-9]Dispatch$/;
+
+// Other hook results get no benefit of the doubt: only the hook's own source can prove what they are
 function hookResultIdentities(owner: FunctionInfo, context: RuleContext): Map<string, HookResultIdentity> {
   const identities = new Map<string, HookResultIdentity>();
   if (!owner.body) return identities;
@@ -459,16 +462,15 @@ function hookResultIdentities(owner: FunctionInfo, context: RuleContext): Map<st
     if (call.type !== "function_call" || !isCustomHookCall(call, context)) return;
 
     const summary = calledHookSummary(call, context);
-    if (!summary) return;
-
     const hook = callNameNode(call).text;
 
     names.forEach((name, index) => {
-      const identity = provenIdentity(summary.positions[index]);
+      const identity = provenIdentity(summary?.positions[index])
+        ?? (CONVENTIONALLY_STABLE_RESULT.test(name) ? "stable" : null);
       if (identity) identities.set(name, { identity, hook });
     });
 
-    if (names.length !== 1) return;
+    if (!summary || names.length !== 1) return;
 
     for (const [field, value] of Object.entries(summary.fields)) {
       const identity = provenIdentity(value);
@@ -477,12 +479,14 @@ function hookResultIdentities(owner: FunctionInfo, context: RuleContext): Map<st
   };
 
   const mutated = mutatedOwnerLocals(owner, context);
+  const unset = new Set<string>();
 
   for (const statement of owner.body.namedChildren) {
     if (statement.type !== "variable_declaration") continue;
 
     const names = declarationNames(statement);
     const expressions = declarationExpressions(statement);
+    if (expressions.length === 0) for (const name of names) unset.add(name);
     const value = expressions.length === 1 ? unwrapExpression(expressions[0]) : null;
     if (!value) continue;
 
@@ -501,6 +505,28 @@ function hookResultIdentities(owner: FunctionInfo, context: RuleContext): Map<st
     }
   }
 
+  // `local value, setValue` declared first and assigned from a hook in a branch
+  if (unset.size === 0) return identities;
+  const assignedElsewhere = new Set<string>();
+
+  for (const node of context.walk(owner.body)) {
+    if (node.type !== "assignment_statement" || node.parent?.type === "variable_declaration") continue;
+    const targets = variableListTargets(node.namedChildren.find((child) => child.type === "variable_list"));
+    const names = targets.map((target) => target.text).filter((name) => unset.has(name));
+    if (names.length === 0) continue;
+
+    const values = node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren ?? [];
+    const value = values.length === 1 ? unwrapExpression(values[0]) : null;
+    const fromHook = value?.type === "function_call" && isCustomHookCall(value, context)
+      && context.nearestFunction(node) === owner && targets.every((target) => target.type === "identifier");
+    if (!fromHook || !value) {
+      for (const name of names) assignedElsewhere.add(name);
+      continue;
+    }
+    addResults(value, targets.map((target) => target.text));
+  }
+
+  for (const name of assignedElsewhere) identities.delete(name);
   return identities;
 }
 
