@@ -24,7 +24,7 @@ function escapeRegExp(value: string): string {
 }
 
 function connectionOwnerExpression(rawPath: string): string | null {
-  const connected = rawPath.match(/^(.*):[Cc]onnect$/s)?.[1];
+  const connected = rawPath.match(/^(.*):(?:[Cc]onnect|Once)$/s)?.[1];
   if (!connected) return null;
 
   const signalMethod = connected.match(/^(.*):(?:GetPropertyChangedSignal|GetAttributeChangedSignal)\s*\(.*\)$/s);
@@ -799,8 +799,10 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
   const variable = assignedVariableName(call, callback, context);
   const finalMember = path.split(/[.:]/).at(-1) ?? path;
 
-  if (/:[Cc]onnect$/.test(rawPath)) {
+  if (/:(?:[Cc]onnect|Once)$/.test(rawPath)) {
     const ownerExpression = connectionOwnerExpression(rawPath);
+    // Waiting one frame is as short as deferring the work
+    const nextFrame = /:Once$/.test(rawPath) && /\.(?:Heartbeat|RenderStepped|Stepped|PreRender|PreAnimation|PreSimulation|PostSimulation):Once$/.test(path);
     const ownerIsInstance = isProvenInstanceExpression(ownerExpression, call, context, callback);
     const destroyableOwners =
       ownerIsInstance && ownerExpression
@@ -810,6 +812,7 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
       call,
       label: "connection/subscription",
       variable,
+      ...(nextFrame ? { severity: "suggestion" as const } : {}),
       cleanupMatches(text, name) {
         if (name && disconnects(name).test(text)) return true;
         if (name && cleanupIteratesAndDisconnects(text, name)) return true;

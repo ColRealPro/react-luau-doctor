@@ -1126,5 +1126,28 @@ ruleTester("react-luau/effect-needs-cleanup", {
         { line: 3, column: 5, message: "Effect creates connection/subscription without matching returned cleanup." },
       ],
     },
+    {
+      name: "a one-shot connection still fires after the effect runs again or unmounts",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local function DeathWatcher(props)
+          React.useEffect(function()
+            props.humanoid.Died:Once(function() props.onDied() end)
+          end, { props.humanoid })
+          React.useEffect(function()
+            RunService.Heartbeat:Once(function() props.onFrame() end)
+          end, { props.onFrame })
+          React.useEffect(function()
+            local connection = props.humanoid.Died:Once(function() props.onDied() end)
+            return function() connection:Disconnect() end
+          end, { props.humanoid })
+          return nil
+        end
+      `,
+      errors: [
+        { line: 4, column: 5, message: "Effect creates connection/subscription without matching returned cleanup.", severity: "warning" },
+        { line: 7, column: 5, severity: "suggestion" },
+      ],
+    },
   ],
 });
