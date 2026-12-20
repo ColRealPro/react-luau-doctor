@@ -615,6 +615,21 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
     },
+    {
+      name: "a component stored on a table field inside a factory and rendered by its path is a component",
+      code: dedent`
+        local function createPage()
+          local page = {}
+          page.Body = function(props)
+            local open, setOpen = React.useState(false)
+            return React.createElement("TextButton", { Text = tostring(open) })
+          end
+          page.element = React.createElement(page.Body, {})
+          return page
+        end
+        return createPage
+      `,
+    },
   ],
   invalid: [
     {

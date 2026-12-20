@@ -510,17 +510,20 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
   }
 
   const functionPaths = new Map<FunctionInfo, { path: string; declaredAt: SyntaxNode | null }>();
+  const functionsByPath = new Map<string, FunctionInfo[]>();
   for (const info of functions) {
-    const path = info.name;
+    const stored = info.node.type === "function_definition" ? storedValuePath(info.node) : null;
+    const path = info.name ?? stored?.path;
     if (!path) continue;
-    const declaredAt = info.node.type === "function_declaration" ? info.node.childForFieldName("name") : storedValuePath(info.node)?.target ?? null;
+    const declaredAt = info.node.type === "function_declaration" ? info.node.childForFieldName("name") : stored?.target ?? null;
     functionPaths.set(info, { path, declaredAt });
+    functionsByPath.set(path, [...(functionsByPath.get(path) ?? []), info]);
   }
 
   for (const info of functions) {
     if (!isReactFile || !info.body || info.isHook) continue;
     const named = functionPaths.get(info);
-    const pascalName = Boolean(named && /^[A-Z][A-Za-z0-9_]*$/.test(named.path));
+    const pascalName = Boolean(named && /^(?:[A-Za-z_][A-Za-z0-9_]*\.)*[A-Z][A-Za-z0-9_]*$/.test(named.path));
     const hasHooks = hasDirectHookCall(
       info.body,
       aliases,
@@ -555,9 +558,9 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
     const rawPath = call.childForFieldName("name")?.text ?? "";
     const path = resolvePath(rawPath, aliases, reactNamespaces, reactRobloxNamespaces);
     if (path !== "React.createElement") continue;
-    const element = call.childForFieldName("arguments")?.namedChildren[0]?.text.trim() ?? "";
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(element)) continue;
-    for (const info of functionsBySimpleName.get(element) ?? []) info.isComponent = true;
+    const element = normalizeExpressionText(call.childForFieldName("arguments")?.namedChildren[0]?.text ?? "");
+    if (!/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(element)) continue;
+    for (const info of functionsByPath.get(element) ?? []) info.isComponent = true;
   }
 
   const addScopedVariable = (map: Map<number, Set<string>>, owner: FunctionInfo | null, name: string): void => {

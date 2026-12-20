@@ -256,6 +256,33 @@ ruleTester("react-luau/no-side-effects-in-render", {
   ],
   invalid: [
     {
+      name: "functions stored on table fields and rendered by their path are components",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local Components = {
+          Badge = function(props)
+            RunService.Heartbeat:Connect(props.onStep)
+            return React.createElement("Frame")
+          end,
+        }
+        local function createPage()
+          local page = {}
+          page.Body = function(props)
+            local marker = Instance.new("Folder")
+            marker.Parent = props.parent
+            return React.createElement(Components.Badge, props)
+          end
+          page.element = React.createElement(page.Body, {})
+          return page
+        end
+        return createPage
+      `,
+      errors: [
+        { line: 4, column: 5, message: "RunService.Heartbeat:Connect performs a side effect directly during component render." },
+        { line: 11, column: 20, message: "Instance.new performs a side effect directly during component render." },
+      ],
+    },
+    {
       name: "render connects a frame callback",
       code: dedent`
         local RunService = game:GetService("RunService")
