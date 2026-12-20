@@ -1149,5 +1149,34 @@ ruleTester("react-luau/effect-needs-cleanup", {
         { line: 7, column: 5, severity: "suggestion" },
       ],
     },
+    {
+      name: "a coroutine started with coroutine.wrap outlives the effect like a spawned task",
+      code: dedent`
+        local function Ticker(props)
+          React.useEffect(function()
+            coroutine.wrap(function()
+              while true do
+                task.wait(1)
+                props.tick()
+              end
+            end)()
+          end, {})
+          React.useEffect(function()
+            local alive = true
+            coroutine.wrap(function()
+              while alive do
+                task.wait(1)
+                props.tick()
+              end
+            end)()
+            return function() alive = false end
+          end, {})
+          return nil
+        end
+      `,
+      errors: [
+        { line: 3, column: 5, message: "Effect creates yielding spawned task without matching returned cleanup.", severity: "warning" },
+      ],
+    },
   ],
 });

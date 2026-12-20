@@ -533,7 +533,7 @@ end`,
       ? `task.defer(function()
 	doWork()
 end)`
-      : path === "task.spawn"
+      : path === "task.spawn" || path === "coroutine.wrap"
         ? `task.spawn(function()
 	doWork()
 end)`
@@ -886,17 +886,19 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
   if (path === "Instance.new" || /:Clone$/.test(rawPath)) return instanceResource(call, variable, context, callback);
   if (finalMember === "Create" && serviceName(methodReceiver(call) ?? undefined, context) === "TweenService") return tweenResource(call, variable, context, callback);
 
-  if (path === "task.delay" || path === "task.defer" || path === "task.spawn") {
+  // `coroutine.wrap(fn)()` starts the thread right away, as `task.spawn(fn)` does
+  const startedCoroutine = path === "coroutine.wrap" && sameNode(call.parent?.childForFieldName("name"), call);
+  if (path === "task.delay" || path === "task.defer" || path === "task.spawn" || startedCoroutine) {
     const taskCallback = taskCallbackNode(call, context, callback);
     if (taskCallback && onlyWarmsEngineCaches(taskCallback, context)) return null;
     if (isCleanupOnlyTask(taskCallback, context)) return null;
     const yieldPoint = taskCallback ? functionYieldPoint(taskCallback, context) : null;
-    const outlivesEffect = path !== "task.spawn" || Boolean(yieldPoint);
+    const outlivesEffect = (path !== "task.spawn" && !startedCoroutine) || Boolean(yieldPoint);
     if (!outlivesEffect) return null;
 
     return {
       call,
-      label: path === "task.spawn" ? "yielding spawned task" : path === "task.defer" ? "deferred task" : "delayed task",
+      label: path === "task.spawn" || startedCoroutine ? "yielding spawned task" : path === "task.defer" ? "deferred task" : "delayed task",
       detail: yieldPoint ? `The task can outlive the effect because it yields at ${yieldPoint.reason}.` : "The task is scheduled to run after the effect callback can finish.",
       severity: taskSeverity(path, call, yieldPoint, context),
       variable,
