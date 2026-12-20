@@ -667,6 +667,24 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
     },
+    {
+      name: "a task that checks a ref flag the cleanup clears",
+      code: dedent`
+        local function Poller(props)
+          local mounted = React.useRef(true)
+          React.useEffect(function()
+            task.spawn(function()
+              while mounted.current do
+                task.wait(1)
+                props.poll()
+              end
+            end)
+            return function() mounted.current = false end
+          end, {})
+          return nil
+        end
+      `,
+    },
   ],
   invalid: [
     {

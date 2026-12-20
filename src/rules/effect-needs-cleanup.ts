@@ -388,7 +388,11 @@ function taskCallbackNode(call: SyntaxNode, context: RuleContext, callback: Func
   return null;
 }
 
-function cancellationFlagMatches(taskCallback: SyntaxNode | null, cleanupText: string, callback: FunctionInfo): boolean {
+function observesFlag(text: string, flag: string): boolean {
+  return new RegExp(`(?:\\b(?:if|elseif|while|until|and|or|not)\\s+(?:not\\s+)?${flag}\\b|\\b${flag}\\s*[~=]=)`).test(text);
+}
+
+function cancellationFlagMatches(taskCallback: SyntaxNode | null, cleanupText: string, callback: FunctionInfo, context: RuleContext): boolean {
   if (!taskCallback || !callback.body) return false;
   const beforeTask = callback.body.text.slice(0, Math.max(0, taskCallback.startIndex - callback.body.startIndex));
   const declarations = [...beforeTask.matchAll(/\blocal\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(true|false)\b/g)];
@@ -397,10 +401,13 @@ function cancellationFlagMatches(taskCallback: SyntaxNode | null, cleanupText: s
     const escaped = escapeRegExp(name);
     const cancelled = initial === "true" ? "false" : "true";
     if (!new RegExp(`\\b${escaped}\\s*=\\s*${cancelled}\\b`).test(cleanupText)) continue;
-    const observesCancellation = new RegExp(
-      `(?:\\b(?:if|elseif|while|until|and|or|not)\\s+(?:not\\s+)?${escaped}\\b|\\b${escaped}\\s*[~=]=)`,
-    ).test(taskCallback.text);
-    if (observesCancellation) return true;
+    if (observesFlag(taskCallback.text, escaped)) return true;
+  }
+
+  // A flag kept in a ref, such as `mounted.current = false` in cleanup and `while mounted.current do` in the task
+  const owner = context.nearestFunction(callback.node);
+  for (const [, name] of cleanupText.matchAll(/(?:^|[^A-Za-z0-9_.:])([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*current\s*=\s*(?:true|false)\b/g)) {
+    if (isRefPath(`${name}.current`, owner, context) && observesFlag(taskCallback.text, `${escapeRegExp(name!)}\\s*\\.\\s*current`)) return true;
   }
 
   return false;
@@ -886,7 +893,7 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
       variable,
       cleanupMatches(text, name) {
         if (name && (cancelsThread(text, name) || cleanupIteratesAndReleases(text, name, cancelsThread))) return true;
-        return cancellationFlagMatches(taskCallback, text, callback);
+        return cancellationFlagMatches(taskCallback, text, callback, context);
       },
     };
   }
@@ -980,7 +987,7 @@ function droppedResources(callback: FunctionInfo, cleanupNodes: SyntaxNode[], cl
     if (!insideCancelledTask(candidate, callback, cleanup, context)) continue;
     const resource = classifyResource(candidate, context, nested);
     const taskCallback = taskCallbackNode(candidate, context, nested);
-    if (resource && !cleanup.some((text) => cancellationFlagMatches(taskCallback, text, callback))) dropped.push(resource);
+    if (resource && !cleanup.some((text) => cancellationFlagMatches(taskCallback, text, callback, context))) dropped.push(resource);
   }
 
   return dropped;
