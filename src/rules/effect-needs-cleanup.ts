@@ -24,7 +24,7 @@ function escapeRegExp(value: string): string {
 }
 
 function connectionOwnerExpression(rawPath: string): string | null {
-  const connected = rawPath.match(/^(.*):Connect$/s)?.[1];
+  const connected = rawPath.match(/^(.*):[Cc]onnect$/s)?.[1];
   if (!connected) return null;
 
   const signalMethod = connected.match(/^(.*):(?:GetPropertyChangedSignal|GetAttributeChangedSignal)\s*\(.*\)$/s);
@@ -156,7 +156,8 @@ function containingPaths(path: string): string[] {
   return result.reverse();
 }
 
-const disconnects = (item: string) => new RegExp(`\\b${escapeRegExp(item)}\\s*:\\s*Disconnect\\s*\\(`);
+// Older code and custom signals spell these `connect` and `disconnect`
+const disconnects = (item: string) => new RegExp(`\\b${escapeRegExp(item)}\\s*:\\s*[Dd]isconnect\\s*\\(`);
 
 function cancelsThread(text: string, item: string): boolean {
   const escaped = escapeRegExp(item);
@@ -413,7 +414,7 @@ function connectionResource(call: SyntaxNode, variable: string | null, label = "
     cleanupMatches(text, name) {
       return Boolean(
         name
-          && (new RegExp(`\\b${escapeRegExp(name)}\\s*:\\s*Disconnect\\s*\\(`).test(text)
+          && (disconnects(name).test(text)
             || cleanupIteratesAndDisconnects(text, name)),
       );
     },
@@ -433,7 +434,7 @@ function isCleanupOnlyTask(callbackNode: SyntaxNode | null, context: RuleContext
   if (!info?.body) return false;
   const calls = [...context.walk(info.body)].filter((node) => node.type === "function_call" && context.nearestFunction(node) === info);
   if (calls.length === 0) return false;
-  return calls.every((call) => /:(?:Destroy|Disconnect)$/.test(context.getCallPath(call) ?? ""));
+  return calls.every((call) => /:(?:Destroy|[Dd]isconnect)$/.test(context.getCallPath(call) ?? ""));
 }
 
 function isStatement(node: SyntaxNode): boolean {
@@ -786,7 +787,7 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
   const variable = assignedVariableName(call, callback, context);
   const finalMember = path.split(/[.:]/).at(-1) ?? path;
 
-  if (/:Connect$/.test(rawPath)) {
+  if (/:[Cc]onnect$/.test(rawPath)) {
     const ownerExpression = connectionOwnerExpression(rawPath);
     const ownerIsInstance = isProvenInstanceExpression(ownerExpression, call, context, callback);
     const destroyableOwners =
@@ -798,7 +799,7 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
       label: "connection/subscription",
       variable,
       cleanupMatches(text, name) {
-        if (name && new RegExp(`\\b${escapeRegExp(name)}\\s*:\\s*Disconnect\\s*\\(`).test(text)) return true;
+        if (name && disconnects(name).test(text)) return true;
         if (name && cleanupIteratesAndDisconnects(text, name)) return true;
         // Custom Signal/Iris-style Connect APIs may return a disposer function instead of RBXScriptConnection.
         if (name && cleanupCallsDisposer(text, name)) return true;
@@ -962,7 +963,7 @@ function droppedResources(callback: FunctionInfo, cleanupNodes: SyntaxNode[], cl
     const rawPath = context.getCallPath(candidate) ?? "";
     const path = context.resolveCallPath(rawPath);
 
-    if (/:Connect$/.test(rawPath)) {
+    if (/:[Cc]onnect$/.test(rawPath)) {
       // Destroying an Instance the nested code made is what releases its connections
       const owner = connectionOwnerExpression(rawPath);
       if (owner && createdInstanceBefore(owner, candidate.startIndex, nested, context)) continue;

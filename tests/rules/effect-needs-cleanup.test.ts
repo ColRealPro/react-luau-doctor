@@ -654,6 +654,19 @@ ruleTester("react-luau/effect-needs-cleanup", {
         "Store.luau": store,
       },
     },
+    {
+      name: "lowercase disconnect releases a connection",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local function Ticker(props)
+          React.useEffect(function()
+            local connection = RunService.Heartbeat:Connect(function() print(props.id) end)
+            return function() connection:disconnect() end
+          end, { props.id })
+          return nil
+        end
+      `,
+    },
   ],
   invalid: [
     {
@@ -1062,6 +1075,20 @@ ruleTester("react-luau/effect-needs-cleanup", {
       errors: [
         { line: 3, column: 37, message: "Effect returns a connection/subscription instead of a cleanup function", severity: "error", fixPreview: {"kind":"pattern","before":"return signal:Connect(onChanged)","after":"local connection = signal:Connect(onChanged)\n\nreturn function()\n\tconnection:Disconnect()\nend","note":"React calls the returned value when the effect cleans up, so it has to be a function"} },
         { line: 8, column: 24, severity: "error", fixPreview: {"kind":"pattern","before":"return signal:Connect(onChanged)","after":"local connection = signal:Connect(onChanged)\n\nreturn function()\n\tconnection:Disconnect()\nend","note":"React calls the returned value when the effect cleans up, so it has to be a function"} },
+      ],
+    },
+    {
+      name: "a lowercase connect is a connection too",
+      code: dedent`
+        local function Listener(props)
+          React.useEffect(function()
+            props.store.changed:connect(function(state) props.onChange(state) end)
+          end, { props.store })
+          return nil
+        end
+      `,
+      errors: [
+        { line: 3, column: 5, message: "Effect creates connection/subscription without matching returned cleanup." },
       ],
     },
   ],
