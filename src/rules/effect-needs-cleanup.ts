@@ -1063,14 +1063,18 @@ function droppedResources(callback: FunctionInfo, cleanupNodes: SyntaxNode[], cl
   return dropped;
 }
 
+function highestSeverity(resources: Resource[]): Severity {
+  const rank: Record<Severity, number> = { suggestion: 0, warning: 1, error: 2 };
+  return resources.reduce<Severity>(
+    (highest, resource) => rank[resource.severity ?? "warning"] > rank[highest] ? resource.severity ?? "warning" : highest,
+    "suggestion",
+  );
+}
+
 function droppedFinding(dropped: Resource[]): DiagnosticInput {
   const labels = [...new Set(dropped.map((resource) => resource.label))];
   const tasksOnly = dropped.every((resource) => resource.label.includes("task"));
-  const severityRank: Record<Severity, number> = { suggestion: 0, warning: 1, error: 2 };
-  const severity = dropped.reduce<Severity>(
-    (highest, resource) => severityRank[resource.severity ?? "warning"] > severityRank[highest] ? resource.severity ?? "warning" : highest,
-    "suggestion",
-  );
+  const severity = highestSeverity(dropped);
   const highlights = dropped.map((resource) => callNameNode(resource.call));
 
   return {
@@ -1253,6 +1257,121 @@ function toggleFindings(callback: FunctionInfo, cleanupNodes: SyntaxNode[], clea
   return findings;
 }
 
+function blockOf(node: SyntaxNode): SyntaxNode | undefined {
+  return node.namedChildren.find((child) => child.type === "block");
+}
+
+// Whether every way through the statement ends in a return or an error
+function alwaysExits(statement: SyntaxNode, context: RuleContext): boolean {
+  if (statement.type === "return_statement") return true;
+  if (statement.type === "function_call") return context.getCallPath(statement) === "error";
+  if (statement.type === "do_statement") return blockExits(blockOf(statement), context);
+  if (statement.type !== "if_statement") return false;
+  const branches = statement.namedChildren.filter((child) => child.type === "elseif_statement" || child.type === "else_statement");
+  if (!branches.some((branch) => branch.type === "else_statement")) return false;
+  return [statement, ...branches].every((branch) => blockExits(blockOf(branch), context));
+}
+
+function blockExits(block: SyntaxNode | undefined, context: RuleContext): boolean {
+  return Boolean(block?.namedChildren.some((statement) => alwaysExits(statement, context)));
+}
+
+interface ExitPaths {
+  returns: SyntaxNode[];
+  fallsThrough: boolean;
+}
+
+// The returns the effect can reach after `node` runs, and whether it can also end without one
+function exitsAfter(node: SyntaxNode, callback: FunctionInfo, context: RuleContext): ExitPaths | null {
+  const returns: SyntaxNode[] = [];
+  const collect = (statement: SyntaxNode) => {
+    for (const candidate of context.walk(statement)) {
+      if (candidate.type === "return_statement" && context.nearestFunction(candidate) === callback) returns.push(candidate);
+    }
+  };
+
+  let statement = node;
+  while (statement.parent && statement.parent.type !== "block") statement = statement.parent;
+
+  for (let block = statement.parent; block;) {
+    const siblings = block.namedChildren;
+    for (const sibling of siblings.slice(siblings.findIndex((child) => sameNode(child, statement)) + 1)) {
+      collect(sibling);
+      if (alwaysExits(sibling, context)) return { returns, fallsThrough: false };
+    }
+    if (sameNode(block, callback.body)) return { returns, fallsThrough: true };
+
+    let container = block.parent;
+    if (container?.type === "elseif_statement" || container?.type === "else_statement") container = container.parent;
+    if (!container || container.parent?.type !== "block") return null;
+    // A loop body can run again from its start
+    if (container.type === "while_statement" || container.type === "repeat_statement" || container.type === "for_statement") collect(container);
+    statement = container;
+    block = container.parent;
+  }
+
+  return null;
+}
+
+// Conditions of the if and elseif branches around the node, inside the effect
+function branchConditions(node: SyntaxNode, callback: FunctionInfo): SyntaxNode[] {
+  const conditions: SyntaxNode[] = [];
+  for (let current = node.parent; current && !sameNode(current, callback.node); current = current.parent) {
+    if (current.type !== "block") continue;
+    const branch = current.parent;
+    if (branch?.type !== "if_statement" && branch?.type !== "elseif_statement") continue;
+    const condition = branch.childForFieldName("condition");
+    if (condition) conditions.push(condition);
+  }
+  return conditions;
+}
+
+function returnedFunction(returnStatement: SyntaxNode, callback: FunctionInfo, context: RuleContext): SyntaxNode | null {
+  return functionArgument(returnStatement.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0], callback, context);
+}
+
+function withoutRanges(node: SyntaxNode, ranges: SyntaxNode[]): string {
+  let text = "";
+  let index = node.startIndex;
+  for (const range of [...ranges].sort((a, b) => a.startIndex - b.startIndex)) {
+    if (range.endIndex <= index || range.startIndex >= node.endIndex) continue;
+    text += node.text.slice(index - node.startIndex, Math.max(index, range.startIndex) - node.startIndex);
+    index = Math.max(index, range.endIndex);
+  }
+  return text + node.text.slice(index - node.startIndex);
+}
+
+// A resource only some returned cleanups release, while the effect can also end some other way without releasing it
+function releasedOnSomePaths(
+  resource: Resource,
+  names: (string | null)[],
+  callback: FunctionInfo,
+  cleanupNodes: SyntaxNode[],
+  context: RuleContext,
+): boolean {
+  if (!callback.body) return false;
+  const paths = exitsAfter(resource.call, callback, context);
+  if (!paths) return false;
+
+  const releases = (texts: string[]) => names.some((name) => texts.some((text) => resource.cleanupMatches(text, name, resource.call)));
+  const releasing = paths.returns.filter((statement) => {
+    const fn = returnedFunction(statement, callback, context);
+    return fn && releases(expandCleanupFunctions([fn], callback, context).map((cleanup) => cleanup.text));
+  });
+  if (releasing.length === 0) return false;
+  if (!paths.fallsThrough && releasing.length === paths.returns.length) return false;
+
+  // `if connection then return cleanup end` only skips the cleanup when there is nothing to release
+  const created = new Set(branchConditions(resource.call, callback).map((condition) => condition.text));
+  const variable = resource.variable && /^[A-Za-z_][A-Za-z0-9_]*$/.test(resource.variable) ? new RegExp(`\\b${escapeRegExp(resource.variable)}\\b`) : null;
+  const guarded = releasing.some((statement) => branchConditions(statement, callback)
+    .some((condition) => created.has(condition.text) || variable?.test(condition.text)));
+  if (guarded) return false;
+
+  // Released somewhere outside its returned cleanups, such as before an early return or from its own handler
+  return !releases([withoutRanges(callback.body, cleanupNodes)]);
+}
+
 interface EffectCallback {
   call: SyntaxNode;
   callback: FunctionInfo;
@@ -1312,6 +1431,7 @@ export const effectNeedsCleanup: RuleDefinition = {
       if (dropped.length > 0) diagnostics.push(droppedFinding(dropped));
       const owner = context.nearestFunction(call);
       const missing: Resource[] = [];
+      const partial: Resource[] = [];
 
       for (const candidate of context.walk(callbackNode)) {
         if (candidate.type !== "function_call") continue;
@@ -1321,7 +1441,10 @@ export const effectNeedsCleanup: RuleDefinition = {
 
         const names = [resource.variable, ...collectionsHolding(resource, callback, context)];
         const released = (texts: string[], name: string | null) => texts.some((text) => resource.cleanupMatches(text, name, resource.call));
-        if (names.some((name) => released(cleanup, name))) continue;
+        if (names.some((name) => released(cleanup, name))) {
+          if (releasedOnSomePaths(resource, names, callback, cleanupNodesByEffect.get(callback)!, context)) partial.push(resource);
+          continue;
+        }
 
         // A resource kept in a ref can be released by the cleanup of another effect in the same component
         const refHeld = names.filter((name) => name !== null && isRefPath(name, owner, context));
@@ -1337,6 +1460,18 @@ export const effectNeedsCleanup: RuleDefinition = {
 
         const receiver = classReceiver(candidate, context);
         if (!receiver || ownedResourceFinding(resource, receiver, cleanup, context)) missing.push(resource);
+      }
+
+      if (partial.length > 0) {
+        const labels = [...new Set(partial.map((resource) => resource.label))];
+        const highlights = partial.map((resource) => callNameNode(resource.call));
+        diagnostics.push({
+          node: highlights[0]!,
+          highlights,
+          severity: highestSeverity(partial),
+          message: `Effect returns cleanup for its ${labels.join(", ")} on only some paths`,
+          help: "Return the cleanup on every path after the resource is made, or the runs that skip it leave the resource behind when the effect runs again or unmounts",
+        });
       }
 
       if (missing.length === 0) continue;
@@ -1360,11 +1495,7 @@ export const effectNeedsCleanup: RuleDefinition = {
 
       const labels = [...new Set(missing.map((resource) => resource.label))];
       const details = [...new Set(missing.map((resource) => resource.detail).filter((detail): detail is string => Boolean(detail)))];
-      const severityRank: Record<Severity, number> = { suggestion: 0, warning: 1, error: 2 };
-      const severity = missing.reduce<Severity>(
-        (highest, resource) => severityRank[resource.severity ?? "warning"] > severityRank[highest] ? resource.severity ?? "warning" : highest,
-        "suggestion",
-      );
+      const severity = highestSeverity(missing);
       const highlights = missing.map((resource) => callNameNode(resource.call));
       diagnostics.push({
         node: highlights[0],

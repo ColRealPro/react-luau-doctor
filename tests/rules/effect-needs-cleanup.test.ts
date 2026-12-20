@@ -702,6 +702,67 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
     },
+    {
+      name: "cleanup returned on every path after the connection is made, or released before the effect ends without one",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local function Ticker(props)
+          React.useEffect(function()
+            local connection = RunService.Heartbeat:Connect(function() print(props.id) end)
+            if props.flag then
+              return function() connection:Disconnect() end
+            else
+              return function()
+                connection:Disconnect()
+                print("done")
+              end
+            end
+          end, { props.flag })
+          React.useEffect(function()
+            if props.flag then
+              local connection = RunService.Heartbeat:Connect(function() print(props.id) end)
+              return function() connection:Disconnect() end
+            end
+          end, { props.flag })
+          React.useEffect(function()
+            local connection = RunService.Heartbeat:Connect(function() print(props.id) end)
+            if props.flag then
+              return function() connection:Disconnect() end
+            end
+            connection:Disconnect()
+          end, { props.flag })
+          return nil
+        end
+      `,
+    },
+    {
+      name: "cleanup guarded by the resource it releases, or by the condition that made it",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local function Animated(props)
+          React.useEffect(function()
+            local connection
+            if props.onStep then
+              connection = RunService.RenderStepped:Connect(props.onStep)
+            end
+            if connection then
+              return function() connection:Disconnect() end
+            end
+            return function() end
+          end, { props.onStep })
+          React.useEffect(function()
+            local connection
+            if props.onStep then
+              connection = RunService.RenderStepped:Connect(props.onStep)
+            end
+            if props.onStep then
+              return function() connection:Disconnect() end
+            end
+          end, { props.onStep })
+          return nil
+        end
+      `,
+    },
   ],
   invalid: [
     {
@@ -1231,6 +1292,39 @@ ruleTester("react-luau/effect-needs-cleanup", {
       `,
       errors: [
         { line: 10, column: 5, message: "Effect creates connection/subscription without matching returned cleanup." },
+      ],
+    },
+    {
+      name: "cleanup returned on only some of the paths after the connection is made",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local function Ticker(props)
+          React.useEffect(function()
+            if not props.enabled then return end
+            local connection = RunService.Heartbeat:Connect(function() print(props.id) end)
+            if props.flag then
+              return function() connection:Disconnect() end
+            end
+          end, { props.enabled, props.flag })
+          React.useEffect(function()
+            local connection = RunService.Heartbeat:Connect(function() print(props.id) end)
+            if props.paused then
+              return
+            end
+            return function() connection:Disconnect() end
+          end, { props.paused })
+          return nil
+        end
+      `,
+      errors: [
+        {
+          line: 5,
+          column: 24,
+          message: "Effect returns cleanup for its connection/subscription on only some paths",
+          severity: "warning",
+          help: "Return the cleanup on every path after the resource is made, or the runs that skip it leave the resource behind when the effect runs again or unmounts",
+        },
+        { line: 11, column: 24, message: "Effect returns cleanup for its connection/subscription on only some paths" },
       ],
     },
   ],
