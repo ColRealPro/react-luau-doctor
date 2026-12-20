@@ -323,6 +323,24 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
     },
+    {
+      name: "a binding read in a callback, or mapped from another binding, needs no entry",
+      code: dedent`
+        local useAnimatedBinding = require(script.Parent.useAnimatedBinding)
+        local function Component(props)
+          local position = useAnimatedBinding(0)
+          local base = React.useBinding(0)
+          local mapped = base:map(function(value) return value + 1 end)
+          local onStart = React.useCallback(function()
+            print(position:getValue())
+          end, {})
+          local style = React.useMemo(function()
+            return { ZIndex = mapped }
+          end, {})
+          return React.createElement("TextButton", { [React.Event.Activated] = onStart, ZIndex = style.ZIndex })
+        end
+      `,
+    },
   ],
   invalid: [
     {

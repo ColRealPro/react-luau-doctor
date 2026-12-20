@@ -1,6 +1,7 @@
 import { normalizeRequireTarget, requireTargetSegments, resolveModuleReference, type RequireOrigin } from "../module-resolution";
 import type { SyntaxNode } from "../syntax";
 import type { FunctionInfo, ProjectModel, ReactModel, StateBinding } from "../types";
+import { loopBindingNames } from "./captures";
 import { nodeKey, normalizeExpressionText, parameterBindingNames, sameNode, variableListTargets, walk } from "./walk";
 
 const REACT_HOOKS = new Set([
@@ -260,25 +261,40 @@ function isModuleReturnedFunction(node: SyntaxNode): boolean {
   return true;
 }
 
+function statementLocals(statement: SyntaxNode, locals: Set<string>): Set<string> {
+  if (statement.type === "variable_declaration") {
+    const beforeEquals = statement.text.split("=")[0] ?? "";
+    const localPart = beforeEquals.replace(/^\s*local\s+/, "");
+    for (const piece of localPart.split(",")) {
+      const match = piece.trim().match(/^([A-Za-z_][A-Za-z0-9_]*)/);
+      if (match) locals.add(match[1]);
+    }
+  } else if (statement.type === "function_declaration") {
+    const name = statement.childForFieldName("name")?.text;
+    if (name && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) locals.add(name);
+  } else if (statement.type === "for_statement") {
+    for (const name of loopBindingNames(statement)) locals.add(name);
+  }
+  return locals;
+}
+
 function collectDirectLocals(body: SyntaxNode | null): Set<string> {
   const locals = new Set<string>();
   if (!body) return locals;
 
   for (const child of body.namedChildren) {
-    if (child.type === "variable_declaration") {
-      const beforeEquals = child.text.split("=")[0] ?? "";
-      const localPart = beforeEquals.replace(/^\s*local\s+/, "");
-      for (const piece of localPart.split(",")) {
-        const match = piece.trim().match(/^([A-Za-z_][A-Za-z0-9_]*)/);
-        if (match) locals.add(match[1]);
-      }
-    } else if (child.type === "function_declaration") {
-      const name = child.childForFieldName("name")?.text;
-      if (name && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) locals.add(name);
-    }
+    if (child.type !== "for_statement") statementLocals(child, locals);
   }
 
   return locals;
+}
+
+function declaresOwnLocal(owner: FunctionInfo, name: string, functionByNode: Map<number, FunctionInfo>): boolean {
+  if (!owner.body) return false;
+  for (const node of walk(owner.body)) {
+    if (statementLocals(node, new Set()).has(name) && nearestFunctionInfo(node, functionByNode) === owner) return true;
+  }
+  return false;
 }
 
 function nearestFunctionInfo(node: SyntaxNode, functionByNode: Map<number, FunctionInfo>): FunctionInfo | null {
@@ -687,16 +703,36 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
   // Binding-like values are stable mutable handles. Custom React-Luau animation hooks
   // often return bindings without the analyzer knowing the hook implementation. Infer
   // them from Binding-only APIs instead of requiring them in dependency arrays.
+  const declaringFunction = (node: SyntaxNode, name: string): FunctionInfo | null => {
+    for (let owner = nearestFunctionInfo(node, functionByNode); owner; owner = nearestFunctionInfo(owner.node, functionByNode)) {
+      if (owner.parameters.includes(name) || declaresOwnLocal(owner, name, functionByNode)) return owner;
+    }
+    return null;
+  };
+  const markBinding = (owner: FunctionInfo | null, name: string): void => {
+    if (!owner || (!owner.isComponent && !owner.isHook)) return;
+    stableVariables.add(name);
+    addScopedVariable(stableVariablesByFunction, owner, name);
+    addScopedVariable(externalMutableVariablesByFunction, owner, name);
+  };
   for (const call of allNodes) {
     if (call.type !== "function_call") continue;
     const rawPath = normalizeExpressionText(call.childForFieldName("name")?.text ?? "");
     const match = rawPath.match(/^([A-Za-z_][A-Za-z0-9_]*):(?:getValue|map)$/);
     if (!match) continue;
-    const owner = nearestFunctionInfo(call, functionByNode);
-    if (!owner || (!owner.isComponent && !owner.isHook)) continue;
-    stableVariables.add(match[1]);
-    addScopedVariable(stableVariablesByFunction, owner, match[1]);
-    addScopedVariable(externalMutableVariablesByFunction, owner, match[1]);
+    // The binding belongs to the function that declares it, often a component whose callback reads it
+    markBinding(declaringFunction(call, match[1]), match[1]);
+  }
+  // `binding:map(...)` makes another binding
+  for (const declaration of declarations) {
+    const names = declarationNames(declaration);
+    const expressions = declarationExpressions(declaration);
+    names.forEach((name, index) => {
+      const expression = expressions[index];
+      if (!expression || expression.type !== "function_call") return;
+      if (!/^[A-Za-z_][\w.]*:map$/.test(normalizeExpressionText(expression.childForFieldName("name")?.text ?? ""))) return;
+      markBinding(nearestFunctionInfo(declaration, functionByNode), name);
+    });
   }
 
   const stableHookCalls = new Set<number>();
