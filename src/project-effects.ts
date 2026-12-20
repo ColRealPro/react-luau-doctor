@@ -589,10 +589,29 @@ function filledSlotTested(condition: SyntaxNode): SyntaxNode | null {
   return null;
 }
 
-function assignsSlot(block: SyntaxNode, slot: string): boolean {
-  for (const node of block.namedChildren) {
-    if (node.type !== "assignment_statement") continue;
-    if (assignmentSides(node).left.some((target) => compactText(target) === slot)) return true;
+// Nested blocks count, since lazy setup often fills the slot behind another check
+function assignsSlot(block: SyntaxNode, slot: string, aliases: Map<string, string>): boolean {
+  return directNodes(block).some((node) =>
+    node.type === "assignment_statement" &&
+    assignmentSides(node).left.some((target) => {
+      const text = compactText(target);
+      return (aliases.get(text) ?? text) === slot;
+    }),
+  );
+}
+
+// Code in `if slot == nil then ... slot = value end` runs only until it fills
+// the slot, so what it starts is one-time setup rather than a per-call effect
+function inLazyInitBranch(statement: SyntaxNode, body: SyntaxNode, aliases: Map<string, string>): boolean {
+  for (let current = statement; current.parent && current.id !== body.id; current = current.parent) {
+    const parent = current.parent;
+    if (parent.type !== "if_statement" || parent.childForFieldName("consequence")?.id !== current.id) continue;
+    const condition = parent.childForFieldName("condition");
+    for (const tested of condition ? disjuncts(condition).map(emptySlotTested) : []) {
+      if (!tested) continue;
+      const text = compactText(tested);
+      if (assignsSlot(current, aliases.get(text) ?? text, aliases)) return true;
+    }
   }
   return false;
 }
@@ -613,17 +632,10 @@ function fillsEmptySlot(statement: SyntaxNode, target: string, body: SyntaxNode,
   if (defaulted?.type === "binary_expression" && defaulted.children.some((part) => part.type === "or") && slot(defaulted.namedChildren[0]) === target)
     return true;
 
+  if (inLazyInitBranch(statement, body, aliases)) return true;
+
   for (let current = statement; current.parent && current.id !== body.id; current = current.parent) {
     const parent = current.parent;
-
-    if (parent.type === "if_statement" && parent.childForFieldName("consequence")?.id === current.id) {
-      const condition = parent.childForFieldName("condition");
-      for (const tested of condition ? disjuncts(condition).map(emptySlotTested) : []) {
-        const guarded = slot(tested);
-        if (guarded && (guarded === target || assignsSlot(current, guarded))) return true;
-      }
-    }
-
     if (parent.type !== "block" && parent.id !== body.id) continue;
     for (const sibling of parent.namedChildren) {
       if (sibling.startIndex >= current.startIndex) break;
@@ -1044,7 +1056,7 @@ function analyzeFunction(
     }
 
     const target = callTarget(node);
-    if (target) {
+    if (target && !inLazyInitBranch(node, fn.body, slotAliases)) {
       fn.dependencies.add(target.targetId);
       fn.mutationCalls.push({
         targetId: target.targetId,

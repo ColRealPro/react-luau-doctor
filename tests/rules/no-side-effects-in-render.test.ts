@@ -253,6 +253,45 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
     },
+    {
+      name: "source effects ignore one-time setup in a branch that fills an empty slot",
+      files: {
+        "Component.luau": dedent`
+          local Text = require(script.Parent.Text)
+          local function Component(props)
+            return React.createElement("TextLabel", { Text = Text.format(props.key) .. Text.localized(props.key) })
+          end
+        `,
+        "Text.luau": dedent`
+          local Players = game:GetService("Players")
+          local Text = {}
+          local folder = nil
+          local player = nil
+          local connection = nil
+          local function createFolder()
+            local created = Instance.new("Folder")
+            created.Parent = workspace
+            return created
+          end
+          function Text.format(key)
+            if folder == nil or folder.Parent == nil then
+              folder = createFolder()
+            end
+            return key .. folder.Name
+          end
+          function Text.localized(key)
+            if not connection then
+              player = Players.LocalPlayer
+              if player then
+                connection = player:GetPropertyChangedSignal("LocaleId"):Connect(function() end)
+              end
+            end
+            return key
+          end
+          return Text
+        `,
+      },
+    },
   ],
   invalid: [
     {
