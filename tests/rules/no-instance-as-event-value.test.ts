@@ -35,6 +35,20 @@ ruleTester("react-luau/no-instance-as-event-value", {
         end
       `,
     },
+    {
+      name: "property components and FocusLost arguments read from the right parameters",
+      code: dedent`
+        local function Component(props)
+          local width, setWidth = React.useState(0)
+          return React.createElement("TextBox", {
+            [React.Change.AbsoluteSize] = function(rbx) setWidth(rbx.AbsoluteSize.X) end,
+            [React.Event.FocusLost] = function(rbx, enterPressed)
+              if enterPressed and rbx then props.onSubmit() end
+            end,
+          })
+        end
+      `,
+    },
   ],
   invalid: [
     {
@@ -73,6 +87,24 @@ ruleTester("react-luau/no-instance-as-event-value", {
       `,
       errors: [
         { line: 3, column: 103, message: "value is the changed Instance, not its AbsoluteSize value", fixPreview: {"kind":"pattern","before":"[React.Change.AbsoluteSize] = function(value)\n\tuse(value)\nend,","after":"[React.Change.AbsoluteSize] = function(rbx)\n\tuse(rbx.AbsoluteSize)\nend,","note":"React-Luau passes the Instance whose property changed"} },
+      ],
+    },
+    {
+      name: "value components and FocusLost truthiness read from the Instance",
+      code: dedent`
+        local function Component(props)
+          local width, setWidth = React.useState(0)
+          return React.createElement("TextBox", {
+            [React.Change.AbsoluteSize] = function(size) setWidth(size.X) end,
+            [React.Event.FocusLost] = function(enterPressed)
+              if enterPressed then props.onSubmit() end
+            end,
+          })
+        end
+      `,
+      errors: [
+        { line: 4, column: 59, message: "size is the changed Instance, not its AbsoluteSize value" },
+        { line: 6, column: 10, message: "enterPressed is the Instance that fired FocusLost, not an event argument" },
       ],
     },
   ],

@@ -7,6 +7,10 @@ import { handlerKey, isStateOrBindingSetter } from "./no-setter-as-event-handler
 // InputObject members that a GuiObject does not have, so reading them from the Instance throws
 const INPUT_OBJECT_MEMBERS = new Set(["KeyCode", "UserInputType", "UserInputState", "Delta"]);
 const VALUE_OPERATORS = new Set(["..", "+", "-", "*", "/", "//", "%", "^", "<", ">", "<=", ">="]);
+// Members of property values such as Vector2 and Color3 that no Instance has
+const VALUE_COMPONENT_MEMBERS = new Set(["X", "Y", "Z", "Magnitude", "Unit", "R", "G", "B"]);
+// Events whose first own argument is a boolean, so testing the Instance in its place is always true
+const BOOLEAN_FIRST_ARGUMENT_EVENTS = new Set(["FocusLost"]);
 
 function handlerFunction(context: RuleContext, value: SyntaxNode): SyntaxNode | null {
   if (value.type === "function_definition") return value;
@@ -33,11 +37,18 @@ function operatorOf(expression: SyntaxNode): string | undefined {
   return expression.children.find((child) => !expression.namedChildren.some((named) => named.id === child.id))?.type;
 }
 
+function isTruthinessTest(parent: SyntaxNode, node: SyntaxNode): boolean {
+  if (parent.childForFieldName("condition")?.id === node.id) return true;
+  if (parent.type === "unary_expression") return parent.text.trimStart().startsWith("not");
+  return parent.type === "binary_expression" && ["and", "or"].includes(operatorOf(parent) ?? "");
+}
+
 function misusedRead(
   context: RuleContext,
   handler: SyntaxNode,
   name: string,
   inputArgumentMissing: boolean,
+  booleanArgumentMissing: boolean,
 ): SyntaxNode | null {
   for (const node of context.walk(handler)) {
     if (node.type !== "identifier" || node.text !== name) continue;
@@ -59,6 +70,15 @@ function misusedRead(
     }
 
     if (parent.type === "unary_expression" && parent.text.trimStart().startsWith("#")) return node;
+
+    if (
+      parent.type === "dot_index_expression" &&
+      parent.namedChildren[0]?.id === node.id &&
+      VALUE_COMPONENT_MEMBERS.has(parent.namedChildren[1]?.text ?? "")
+    )
+      return node;
+
+    if (booleanArgumentMissing && isTruthinessTest(parent, node)) return node;
 
     if (
       inputArgumentMissing &&
@@ -99,7 +119,14 @@ export const noInstanceAsEventValue: RuleDefinition = {
       const instance = parameters[0];
       if (!instance || instance === "...") continue;
 
-      const misuse = misusedRead(context, handler, instance, key.kind === "Event" && parameters.length === 1);
+      const missingArguments = key.kind === "Event" && parameters.length === 1;
+      const misuse = misusedRead(
+        context,
+        handler,
+        instance,
+        missingArguments,
+        missingArguments && BOOLEAN_FIRST_ARGUMENT_EVENTS.has(key.member),
+      );
       if (!misuse) continue;
 
       diagnostics.push(
