@@ -3,7 +3,7 @@ import type { DiagnosticInput, FixPreview, FunctionInfo, RuleContext, RuleDefini
 import { unwrapExpression } from "../ast/local-values";
 import { variableListTargets } from "../ast/walk";
 import { callNameNode, isBindingShadowedBetween } from "./helpers";
-import { mightMutateParameters, mutatedParameterIndexesForCall, mutationOriginForExpression, visibleBinding } from "./parameter-mutations";
+import { mightMutateParameters, mutatedParameterIndexesForCall, mutationOriginForExpression, onlyAssignsRefCurrent, visibleBinding } from "./parameter-mutations";
 
 const INSTANCE_METHODS = new Set([
   "AddTag",
@@ -161,25 +161,6 @@ function isRefCurrent(target: string): boolean {
   return /\.\s*current$/.test(target.trim());
 }
 
-function forwardRefPreview(propsName: string, refName: string): FixPreview {
-  return {
-    kind: "pattern",
-    before: `local function Child(${propsName})
-\treturn React.createElement("Frame", {
-\t\tref = function(instance)
-\t\t\t${propsName}.${refName}.current = instance
-\t\tend,
-\t})
-end`,
-    after: `local Child = React.forwardRef(function(${propsName}, ref)
-\treturn React.createElement("Frame", {
-\t\tref = ref,
-\t})
-end)`,
-    note: `The parent then passes its ref as ref instead of through the ${refName} prop. Pass the Instance through a callback prop instead if the parent only needs it at certain moments`,
-  };
-}
-
 function registerPreview(argument: string): FixPreview {
   return {
     kind: "pattern",
@@ -218,15 +199,8 @@ export const noPropMutation: RuleDefinition = {
           const path = propsPath(context, target, component, propsName);
           if (!path?.length) continue;
 
-          if (path.length >= 2 && path.at(-1) === "current") {
-            diagnostics.push({
-              node: target,
-              message: `Component writes to a ref passed through ${propsName}`,
-              help: "Wrap the component in React.forwardRef so the parent can pass a normal ref, or pass the Instance to the parent through a callback prop",
-              fixPreview: forwardRefPreview(propsName, path.at(-2) === "[]" ? "ref" : path.at(-2)!),
-            });
-            continue;
-          }
+          // A ref object passed in props is a mutable box the parent hands over to be written
+          if (path.length >= 2 && path.at(-1) === "current") continue;
 
           let instances = instancePropsByComponent.get(component.node.id);
           if (!instances) {
@@ -260,6 +234,7 @@ export const noPropMutation: RuleDefinition = {
         if (!argument) continue;
         const origin = mutationOriginForExpression(context, argument, component);
         if (origin.kind !== "props" || origin.name !== propsName) continue;
+        if (onlyAssignsRefCurrent(context, node, index, component)) continue;
         mutatedArgument = argument;
         break;
       }

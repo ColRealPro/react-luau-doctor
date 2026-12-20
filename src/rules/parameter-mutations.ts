@@ -158,6 +158,59 @@ function isTopLevelFunctionVisible(context: RuleContext, name: string, owner: Fu
   return false;
 }
 
+function topLevelFunction(context: RuleContext, name: string, owner: FunctionInfo): SyntaxNode | null {
+  let found: SyntaxNode | null = null;
+  for (const node of context.root.namedChildren) {
+    if (node.startIndex >= owner.node.startIndex) break;
+    if (node.type === "function_declaration") {
+      if ((node.childForFieldName("name")?.text.replace(/\s+/g, "") ?? "") === name) found = node;
+      continue;
+    }
+    if (node.type !== "variable_declaration") continue;
+    const { names, expressions } = declarationParts(node);
+    const index = names.indexOf(name);
+    if (index < 0) continue;
+    const expression = expressions[index] ?? expressions[0];
+    found = expression?.type === "function_definition" ? expression : null;
+  }
+  return found;
+}
+
+// A helper like assignRef(ref, value) that only sets ref.current, calls a callback ref
+// or checks its type treats the argument as a ref, not as data it owns
+export function onlyAssignsRefCurrent(context: RuleContext, call: SyntaxNode, argumentIndex: number, owner: FunctionInfo): boolean {
+  const path = normalizeExpressionText(context.getCallPath(call) ?? "");
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(path)) return false;
+  if (owner.parameters.includes(path) || visibleBinding(path, call, owner) !== null) return false;
+  const helper = topLevelFunction(context, path, owner);
+  const body = helper?.childForFieldName("body");
+  const name = parameterBindingNames(helper?.childForFieldName("parameters"))[argumentIndex];
+  if (!helper || !body || !name) return false;
+
+  let assignsCurrent = false;
+  for (const node of context.walk(body)) {
+    if ((node.type === "function_definition" || node.type === "function_declaration")
+      && parameterBindingNames(node.childForFieldName("parameters")).includes(name)) return false;
+    if (node.type === "variable_declaration" && declarationParts(node).names.includes(name)) return false;
+    if (node.type === "update_statement" && rootIdentifier(node.text) === name) return false;
+    if (node.type === "assignment_statement" && node.parent?.type !== "variable_declaration") {
+      for (const target of variableListTargets(node.namedChildren.find((child) => child.type === "variable_list"))) {
+        if (rootIdentifier(target.text) !== name) continue;
+        if (target.text.replace(/\s+/g, "") !== `${name}.current`) return false;
+        assignsCurrent = true;
+      }
+      continue;
+    }
+    if (node.type !== "function_call") continue;
+    const callee = normalizeExpressionText(context.getCallPath(node) ?? "");
+    if (callee === name) continue;
+    if (callee === "type" || callee === "typeof") continue;
+    if (rootIdentifier(callee) === name) return false;
+    if (context.callArguments(node).some((argument) => rootIdentifier(argument.text) === name)) return false;
+  }
+  return assignsCurrent;
+}
+
 function moduleBindingVisible(binding: ImportBinding, name: string, call: SyntaxNode, owner: FunctionInfo): boolean {
   if (binding.declaration.startIndex >= owner.node.startIndex) return false;
   if (owner.parameters.includes(name)) return false;

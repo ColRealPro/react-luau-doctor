@@ -126,6 +126,31 @@ ruleTester("react-luau/no-prop-mutation", {
         return { Prompt = Prompt, View = View, Overlay = Overlay }
       `,
     },
+    {
+      name: "writing a ref object passed through props is not a prop mutation",
+      code: dedent`
+        local function assignRef(ref, value)
+          if ref == nil then
+            return
+          end
+          if type(ref) == "function" then
+            ref(value)
+          else
+            ref.current = value
+          end
+        end
+        local function Component(props)
+          local frameRef = props.frameRef
+          return React.createElement("Frame", {
+            ref = function(instance)
+              props.targetRef.current = instance
+              assignRef(frameRef, instance)
+            end,
+          })
+        end
+        return Component
+      `,
+    },
   ],
   invalid: [
     {
@@ -362,21 +387,32 @@ ruleTester("react-luau/no-prop-mutation", {
       ],
     },
     {
-      name: "ref props get forwarding advice instead of generic prop mutation advice",
+      name: "values added to a registry ref passed through props get register advice",
       code: dedent`
-        local function Component(props)
-          return React.createElement("Frame", { ref = function(instance) props.frameRef.current = instance end })
-        end
         local function Registered(props)
           React.useEffect(function() table.insert(props.registry.current, props.value) end, {})
           return nil
         end
-        return { Component = Component, Registered = Registered }
+        return Registered
       `,
       errors: [
-        { line: 2, column: 66, message: "Component writes to a ref passed through props", help: "Wrap the component in React.forwardRef so the parent can pass a normal ref, or pass the Instance to the parent through a callback prop", fixPreview: {"kind":"pattern","before":"local function Child(props)\n\treturn React.createElement(\"Frame\", {\n\t\tref = function(instance)\n\t\t\tprops.frameRef.current = instance\n\t\tend,\n\t})\nend","after":"local Child = React.forwardRef(function(props, ref)\n\treturn React.createElement(\"Frame\", {\n\t\tref = ref,\n\t})\nend)","note":"The parent then passes its ref as ref instead of through the frameRef prop. Pass the Instance through a callback prop instead if the parent only needs it at certain moments"} },
-        { line: 5, column: 30, help: "Give the parent a callback prop that registers the value and returns a function to unregister it, then call that function from the effect cleanup", fixPreview: {"kind":"pattern","before":"React.useEffect(function()\n\ttable.insert(props.registry.current, instance)\nend, { instance })","after":"React.useEffect(function()\n\treturn props.register(instance)\nend, { instance })","note":"register adds the value in the parent and returns a function that removes it, so unmounted children leave the list"} },
+        { line: 2, column: 30, help: "Give the parent a callback prop that registers the value and returns a function to unregister it, then call that function from the effect cleanup", fixPreview: {"kind":"pattern","before":"React.useEffect(function()\n\ttable.insert(props.registry.current, instance)\nend, { instance })","after":"React.useEffect(function()\n\treturn props.register(instance)\nend, { instance })","note":"register adds the value in the parent and returns a function that removes it, so unmounted children leave the list"} },
       ],
+    },
+    {
+      name: "helpers that write more than ref.current still mutate props",
+      code: dedent`
+        local function assign(ref, value)
+          ref.current = value
+          ref.count = 1
+        end
+        local function Component(props)
+          React.useEffect(function() assign(props.frameRef, 1) end, {})
+          return nil
+        end
+        return Component
+      `,
+      errors: [{ line: 6, column: 30, message: "assign mutates an argument derived from props." }],
     },
   ],
 });
