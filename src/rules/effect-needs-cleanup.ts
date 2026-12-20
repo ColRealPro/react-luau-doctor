@@ -435,13 +435,19 @@ function numericTaskDelay(call: SyntaxNode, context: RuleContext): number | null
   return Number.isFinite(value) ? value : null;
 }
 
+// A task that only destroys or disconnects is itself cleanup, and cancelling it would leave behind what it releases
 function isCleanupOnlyTask(callbackNode: SyntaxNode | null, context: RuleContext): boolean {
   if (!callbackNode) return false;
   const info = functionInfoForNode(context, callbackNode);
   if (!info?.body) return false;
-  const calls = [...context.walk(info.body)].filter((node) => node.type === "function_call" && context.nearestFunction(node) === info);
-  if (calls.length === 0) return false;
-  return calls.every((call) => /:(?:Destroy|[Dd]isconnect)$/.test(context.getCallPath(call) ?? ""));
+  const own = [...context.walk(info.body)].filter((node) => context.nearestFunction(node) === info);
+  const calls = own.filter((node) => node.type === "function_call");
+  const releases = calls.filter((call) => /:(?:Destroy|[Dd]isconnect)$/.test(context.getCallPath(call) ?? ""));
+  if (releases.length === 0) return false;
+  const waits = (call: SyntaxNode) => ["task.wait", "wait"].includes(context.resolveCallPath(context.getCallPath(call) ?? ""));
+  if (!calls.every((call) => releases.includes(call) || waits(call))) return false;
+  return own.every((node) => node.type !== "assignment_statement"
+    || node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren.every((value) => value.type === "nil"));
 }
 
 function isStatement(node: SyntaxNode): boolean {
@@ -462,10 +468,9 @@ function onlyWarmsEngineCaches(taskCallback: SyntaxNode, context: RuleContext): 
   });
 }
 
-function taskSeverity(path: string, call: SyntaxNode, taskCallback: SyntaxNode | null, yieldPoint: unknown, context: RuleContext): Severity {
+function taskSeverity(path: string, call: SyntaxNode, yieldPoint: unknown, context: RuleContext): Severity {
   if (path === "task.defer" && !yieldPoint) return "suggestion";
   if (path === "task.delay" && !yieldPoint) {
-    if (isCleanupOnlyTask(taskCallback, context)) return "suggestion";
     const delay = numericTaskDelay(call, context);
     if (delay !== null && delay <= 0.25) return "suggestion";
   }
@@ -881,6 +886,7 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
   if (path === "task.delay" || path === "task.defer" || path === "task.spawn") {
     const taskCallback = taskCallbackNode(call, context, callback);
     if (taskCallback && onlyWarmsEngineCaches(taskCallback, context)) return null;
+    if (isCleanupOnlyTask(taskCallback, context)) return null;
     const yieldPoint = taskCallback ? functionYieldPoint(taskCallback, context) : null;
     const outlivesEffect = path !== "task.spawn" || Boolean(yieldPoint);
     if (!outlivesEffect) return null;
@@ -889,7 +895,7 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
       call,
       label: path === "task.spawn" ? "yielding spawned task" : path === "task.defer" ? "deferred task" : "delayed task",
       detail: yieldPoint ? `The task can outlive the effect because it yields at ${yieldPoint.reason}.` : "The task is scheduled to run after the effect callback can finish.",
-      severity: taskSeverity(path, call, taskCallback, yieldPoint, context),
+      severity: taskSeverity(path, call, yieldPoint, context),
       variable,
       cleanupMatches(text, name) {
         if (name && (cancelsThread(text, name) || cleanupIteratesAndReleases(text, name, cancelsThread))) return true;

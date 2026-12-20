@@ -685,6 +685,23 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
     },
+    {
+      name: "a delayed task that only destroys what the effect made is cleanup itself",
+      code: dedent`
+        local function Spark(props)
+          React.useEffect(function()
+            local spark = script.Spark:Clone()
+            spark.Parent = workspace
+            task.delay(2, function()
+              if spark.Parent then
+                spark:Destroy()
+              end
+            end)
+          end, { props.hit })
+          return nil
+        end
+      `,
+    },
   ],
   invalid: [
     {
