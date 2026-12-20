@@ -145,6 +145,13 @@ function localFunctionNode(owner: FunctionInfo, name: string, context: RuleConte
   return null;
 }
 
+/** Each capture, with the local the callback read it through when that is not the capture itself */
+type Captures = Map<string, string | undefined>;
+
+function addOrigin(result: Captures, capture: string, origin: string | undefined): void {
+  if (!result.has(capture) || (result.get(capture) !== undefined && origin === undefined)) result.set(capture, origin);
+}
+
 function expandLocalFunctionCaptures(
   captured: Set<string>,
   owner: FunctionInfo,
@@ -153,30 +160,30 @@ function expandLocalFunctionCaptures(
   externallyMutableRoots: Set<string>,
   dependencies: Set<string>,
   context: RuleContext,
-): Set<string> {
-  const result = new Set<string>();
+): Captures {
+  const result: Captures = new Map();
   const visiting = new Set<string>();
 
-  const addCapture = (capture: string): void => {
+  const addCapture = (capture: string, origin: string | undefined): void => {
     // A listed helper is a new function on each render, so the hook already runs again with it
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(capture) || dependencies.has(capture)) {
-      result.add(capture);
+      addOrigin(result, capture, origin);
       return;
     }
     const fn = localFunctionNode(owner, capture, context);
     if (visiting.has(capture)) return;
     if (!fn) {
-      result.add(capture);
+      addOrigin(result, capture, origin);
       return;
     }
 
     visiting.add(capture);
     const inner = capturedDependencyPaths(fn, available, stableVariables, externallyMutableRoots, context);
-    for (const dependency of inner) addCapture(dependency);
+    for (const dependency of inner) addCapture(dependency, origin ?? capture);
     visiting.delete(capture);
   };
 
-  for (const capture of captured) addCapture(capture);
+  for (const capture of captured) addCapture(capture, undefined);
   return result;
 }
 
@@ -327,21 +334,21 @@ function derivedLocalDependencies(
 }
 
 function expandDerivedLocalCaptures(
-  captured: Set<string>,
+  captured: Captures,
   derived: Map<string, Set<string>>,
   dependencies: Set<string>,
-): Set<string> {
-  const result = new Set<string>();
+): Captures {
+  const result: Captures = new Map();
   const visiting = new Set<string>();
 
-  const addCapture = (capture: string): void => {
+  const addCapture = (capture: string, origin: string | undefined): void => {
     if (dependencySatisfies(capture, dependencies)) {
-      result.add(capture);
+      addOrigin(result, capture, origin);
       return;
     }
     const root = rootIdentifier(capture);
     if (!root || !derived.has(root)) {
-      result.add(capture);
+      addOrigin(result, capture, origin);
       return;
     }
     if (visiting.has(root)) return;
@@ -349,16 +356,16 @@ function expandDerivedLocalCaptures(
     // Varargs have no name to list, so the local built from them is what is missing
     const sources = derived.get(root) ?? new Set<string>();
     if (sources.has("...") && !dependencies.has("...")) {
-      result.add(capture);
+      addOrigin(result, capture, origin);
       return;
     }
 
     visiting.add(root);
-    for (const dependency of sources) addCapture(dependency);
+    for (const dependency of sources) addCapture(dependency, origin ?? root);
     visiting.delete(root);
   };
 
-  for (const capture of captured) addCapture(capture);
+  for (const [capture, origin] of captured) addCapture(capture, origin);
   return result;
 }
 
@@ -428,7 +435,7 @@ function dependencySatisfies(captured: string, dependencies: Set<string>): boole
   return false;
 }
 
-function minimalMissingDependencies(captured: Set<string>, dependencies: Set<string>): string[] {
+function minimalMissingDependencies(captured: Iterable<string>, dependencies: Set<string>): string[] {
   const missing = [...captured]
     .filter((name) => !dependencySatisfies(name, dependencies))
     .sort((left, right) => left.length - right.length || left.localeCompare(right));
@@ -664,7 +671,7 @@ export const exhaustiveDeps: RuleDefinition = {
         }
       }
 
-      const missing = minimalMissingDependencies(captured, dependencies)
+      const missing = minimalMissingDependencies(captured.keys(), dependencies)
         .filter((dependency) => !reportedAsCalls.has(dependency) && !byContract(dependency));
       if (missing.length === 0) return;
 
@@ -707,9 +714,13 @@ export const exhaustiveDeps: RuleDefinition = {
       }
 
       if (reactiveMissing.length > 0) {
+        const named = reactiveMissing.map((dependency) => {
+          const origin = captured.get(dependency);
+          return origin ? `${dependency} (from ${origin})` : dependency;
+        });
         diagnostics.push({
           node: depsNode,
-          message: `${path} dependency table is missing ${reactiveMissing.join(", ")}.`,
+          message: `${path} dependency table is missing ${named.join(", ")}.`,
           help: missingHelp?.(reactiveMissing) ?? `Add ${reactiveMissing.join(", ")} to the dependency table, or stop capturing ${reactiveMissing.length === 1 ? "that value" : "those values"} in the callback.`,
         });
       }

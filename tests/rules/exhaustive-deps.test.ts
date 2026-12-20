@@ -368,8 +368,6 @@ ruleTester("react-luau/exhaustive-deps", {
     },
   ],
   invalid: [
-  ],
-  invalid: [
     {
       name: "a custom hook's forwarded dependency table must cover its callback, also when left out and defaulted to empty",
       files: {
@@ -775,7 +773,7 @@ ruleTester("react-luau/exhaustive-deps", {
         { line: 2, column: 54, message: "React.useEffect uses dynamic unpack(...) dependencies, so exhaustive dependency analysis is partial.", severity: "suggestion" },
         { line: 10, column: 8, message: "React.useEffect captures memoized value memoizedCallback, memoizedValue without listing them directly, but their memo dependencies are already covered.", severity: "suggestion" },
         { line: 11, column: 56, message: "React.useEffect dependency table is missing memoizedValue.", severity: "warning" },
-        { line: 16, column: 53, message: "React.useEffect dependency table is missing props.total.", severity: "warning" },
+        { line: 16, column: 53, message: "React.useEffect dependency table is missing props.total (from isComplete).", severity: "warning" },
       ],
     },
     {
@@ -882,6 +880,19 @@ ruleTester("react-luau/exhaustive-deps", {
         `,
       },
       errors: [{ line: 8, file: "Component.luau", message: /uses bump, which useLatch rebuilds from render values/ }],
+    },
+    {
+      name: "a value reached through a derived local or a helper names that local",
+      code: dedent`
+        local function Component(props)
+          local open = props.selected ~= "" and not props.hidden
+          local function report() print(props.id) end
+          React.useEffect(function()
+            if open then report() end
+          end, { props.selected })
+        end
+      `,
+      errors: [{ line: 6, message: "React.useEffect dependency table is missing props.hidden (from open), props.id (from report)." }],
     },
   ],
 });
