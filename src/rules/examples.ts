@@ -758,14 +758,14 @@ end, { frame })`,
 
   "react-luau/no-static-name-prop": {
     before: `return React.createElement("Frame", {}, {
-\tChild = React.createElement("TextLabel", {
+\tLabel = React.createElement("TextLabel", {
 \t\tName = "Label",
 \t}),
 })`,
     after: `return React.createElement("Frame", {}, {
 \tLabel = React.createElement("TextLabel"),
 })`,
-    note: "The child table key names a static instance. Keep Name in props when the name must change dynamically.",
+    note: "The child table key already names the instance, so a Name with the same value adds nothing",
   },
 
   "react-luau/no-prop-mutation": {

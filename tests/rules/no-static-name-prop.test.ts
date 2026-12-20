@@ -52,6 +52,17 @@ ruleTester("react-luau/no-static-name-prop", {
         local Root = React.createElement("Frame", { Name = "Root" })
       `,
     },
+    {
+      name: "a static Name that differs from the child key renames the instance",
+      code: dedent`
+        local function Names(props)
+          return React.createElement("Frame", {}, {
+            Icon = React.createElement("ImageLabel", { Name = "SearchIcon" }),
+            ["Label"] = React.createElement("TextLabel", { Name = "Title" }),
+          })
+        end
+      `,
+    },
   ],
   invalid: [
     {
@@ -62,7 +73,7 @@ ruleTester("react-luau/no-static-name-prop", {
         end
       `,
       errors: [
-        { line: 2, column: 88, message: "Static Name prop on a Roblox instance can be expressed as the child table key." },
+        { line: 2, column: 88, message: "Name repeats the child key First, which already names this instance" },
       ],
     },
     {

@@ -90,7 +90,7 @@ Add `react-luau/` before the names below when using them in your [config](cli.md
 | Rule                                  | Default    | What it catches                                                                         |
 | ------------------------------------- | ---------- | --------------------------------------------------------------------------------------- |
 | `no-setter-as-event-handler`          | error      | A setter is passed directly as a `React.Change` or `React.Event` handler                |
-| `no-static-name-prop`                 | warning    | A child uses a static `Name` prop instead of a child table key                          |
+| `no-static-name-prop`                 | warning    | A child sets a static `Name` prop equal to its child table key                          |
 | `no-imperative-write-to-managed-prop` | warning    | Code writes a property through a ref that the element also sets as a changing prop      |
 | `no-function-host-prop`               | error      | A host element sets a plain prop to a function                                          |
 | `no-instance-as-event-value`          | error      | A handler uses the Instance as the event value                                          |
