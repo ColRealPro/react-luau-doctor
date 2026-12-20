@@ -151,13 +151,15 @@ function expandLocalFunctionCaptures(
   available: Set<string>,
   stableVariables: Set<string>,
   externallyMutableRoots: Set<string>,
+  dependencies: Set<string>,
   context: RuleContext,
 ): Set<string> {
   const result = new Set<string>();
   const visiting = new Set<string>();
 
   const addCapture = (capture: string): void => {
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(capture)) {
+    // A listed helper is a new function on each render, so the hook already runs again with it
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(capture) || dependencies.has(capture)) {
       result.add(capture);
       return;
     }
@@ -597,20 +599,21 @@ export const exhaustiveDeps: RuleDefinition = {
         stableVariablesByOwner.set(ownerKey, stableVariables);
       }
       const externallyMutableRoots = context.model.externalMutableVariablesByFunction.get(ownerKey) ?? new Set<string>();
-      const functionExpandedCaptures = expandLocalFunctionCaptures(
-        capturedDependencyPaths(callback, available, stableVariables, externallyMutableRoots, context),
-        owner,
-        available,
-        stableVariables,
-        externallyMutableRoots,
-        context,
-      );
       let transparentAliases = transparentAliasesByOwner.get(ownerKey);
       if (!transparentAliases) {
         transparentAliases = immutableTransparentAliases(owner, context);
         transparentAliasesByOwner.set(ownerKey, transparentAliases);
       }
       const dependencies = new Set(tables.flatMap((table) => [...dependencyPathsWithAliases(table, transparentAliases)]));
+      const functionExpandedCaptures = expandLocalFunctionCaptures(
+        capturedDependencyPaths(callback, available, stableVariables, externallyMutableRoots, context),
+        owner,
+        available,
+        stableVariables,
+        externallyMutableRoots,
+        dependencies,
+        context,
+      );
       let derivedDependencies = derivedDependenciesByOwner.get(ownerKey);
       if (!derivedDependencies) {
         derivedDependencies = derivedLocalDependencies(owner, available, stableVariables, externallyMutableRoots, context);

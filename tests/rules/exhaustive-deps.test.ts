@@ -357,6 +357,17 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
     },
+    {
+      name: "a listed local function covers what it captures, since it changes on every render",
+      code: dedent`
+        local function Component(props)
+          local function show() print(props.value) end
+          React.useEffect(function() show() end, { show })
+        end
+      `,
+    },
+  ],
+  invalid: [
   ],
   invalid: [
     {
