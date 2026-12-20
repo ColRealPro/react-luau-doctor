@@ -367,6 +367,20 @@ ruleTester("react-luau/rules-of-hooks", {
       `,
     },
     {
+      name: "rules of hooks treats module locals assigned while the module loads as invariant",
+      code: dedent`
+        local FFlagChosen = false
+        if game:GetEngineFeature("Feature") then
+          FFlagChosen = game:GetFastFlag("Chosen")
+        end
+        local function getMode() return 1 end
+        local function Component(props)
+          if FFlagChosen then React.useState(0) end
+          if getMode then React.useState(1) end
+        end
+      `,
+    },
+    {
       name: "rules of hooks accepts equivalent built-in hook topology across branches",
       code: dedent`
         local function Component(props)

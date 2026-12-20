@@ -437,18 +437,22 @@ function moduleInvariantVariables(context: RuleContext): Set<string> {
   const reassigned = new Set<string>();
 
   for (const node of context.walk(context.root)) {
+    const owner = context.nearestFunction(node);
+
     if (
-      node.type === "variable_declaration" &&
-      !context.nearestFunction(node)
+      (node.type === "variable_declaration" || node.type === "function_declaration") &&
+      !owner
     ) {
-      for (const name of declarationNames(node)) declarations.set(name, node);
+      for (const name of moduleDeclarationNames(node)) declarations.set(name, node);
 
       continue;
     }
 
+    // Assignments while the module loads finish before any render reads the value
     if (
       node.type !== "assignment_statement" ||
-      node.parent?.type === "variable_declaration"
+      node.parent?.type === "variable_declaration" ||
+      !owner
     )
       continue;
 
