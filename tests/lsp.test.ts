@@ -60,7 +60,7 @@ function finding(line: number): Diagnostic {
   return {
     id: "finding",
     rule: "react-luau/no-prop-mutation",
-    category: "Correctness",
+    category: "State",
     severity: "error",
     message: "Props are immutable",
     file: "Component.luau",

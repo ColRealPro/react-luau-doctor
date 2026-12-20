@@ -177,7 +177,7 @@ const help = "Key each child by something stable about its item, such as childre
 
 export const noArrayIndexAsKey: RuleDefinition = {
   id: "react-luau/no-array-index-as-key",
-  category: "Correctness",
+  category: "Components",
   severity: "warning",
   description: "Catch children keyed by position in a list that gets filtered, sorted, or shifted",
   run(context) {

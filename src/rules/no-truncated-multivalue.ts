@@ -47,7 +47,7 @@ function label(node: SyntaxNode): string {
 
 export const noTruncatedMultivalue: RuleDefinition = {
   id: "react-luau/no-truncated-multivalue",
-  category: "Correctness",
+  category: "Luau",
   severity: "warning",
   description: "unpack(...) and ... keep only their first value unless they are the last item of a table or argument list",
 

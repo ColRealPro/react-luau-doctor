@@ -353,7 +353,7 @@ function callbackLifetime(
 
 export const rerenderFunctionalSetstate: RuleDefinition = {
   id: "react-luau/rerender-functional-setstate",
-  category: "Performance",
+  category: "State",
   severity: "warning",
 
   description:
@@ -579,7 +579,7 @@ end)`,
 
 export const noDirectStateMutation: RuleDefinition = {
   id: "react-luau/no-direct-state-mutation",
-  category: "Correctness",
+  category: "State",
   severity: "warning",
   description: "Do not mutate table state in place.",
 

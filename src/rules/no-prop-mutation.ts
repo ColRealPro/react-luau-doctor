@@ -195,7 +195,7 @@ end, { instance })`,
 
 export const noPropMutation: RuleDefinition = {
   id: "react-luau/no-prop-mutation",
-  category: "Correctness",
+  category: "State",
   severity: "error",
   description: "Component props should be treated as immutable inputs.",
   run(context) {

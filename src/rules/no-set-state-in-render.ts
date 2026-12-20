@@ -5,7 +5,7 @@ import { callNameNode, isUnconditionallyExecutedInFunction } from "./helpers";
 
 export const noSetStateInRender: RuleDefinition = {
   id: "react-luau/no-set-state-in-render",
-  category: "Correctness",
+  category: "Render",
   severity: "warning",
 
   description:

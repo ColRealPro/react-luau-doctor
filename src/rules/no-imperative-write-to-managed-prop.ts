@@ -122,7 +122,7 @@ function mirrorsIntoState(context: RuleContext, writer: FunctionInfo, propValue:
 
 export const noImperativeWriteToManagedProp: RuleDefinition = {
   id: "react-luau/no-imperative-write-to-managed-prop",
-  category: "Correctness",
+  category: "Roblox",
   severity: "warning",
   description: "Code writes a property through a ref that the element also sets as a changing prop",
 

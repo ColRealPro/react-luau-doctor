@@ -147,7 +147,7 @@ function isHookInitializer(context: RuleContext, call: SyntaxNode): boolean {
 
 export const noCreateBindingInRender: RuleDefinition = {
   id: "react-luau/no-create-binding-in-render",
-  category: "Correctness",
+  category: "Bindings",
   severity: "warning",
   description: "Preserve binding identity across function component renders",
 
@@ -183,7 +183,7 @@ export const noCreateBindingInRender: RuleDefinition = {
 
 export const noBindingGetValueInRender: RuleDefinition = {
   id: "react-luau/no-binding-getvalue-in-render",
-  category: "Correctness",
+  category: "Bindings",
   severity: "warning",
   description:
     "Do not read binding snapshots during render except in hook initialization arguments",
@@ -307,7 +307,7 @@ function sameBinding(context: RuleContext, left: SyntaxNode, right: SyntaxNode):
 
 export const noGetValueInBindingMap: RuleDefinition = {
   id: "react-luau/no-getvalue-in-binding-map",
-  category: "Correctness",
+  category: "Bindings",
   severity: "warning",
   description: "Do not read another binding with getValue inside a binding map",
 
@@ -395,7 +395,7 @@ function plainUse(context: RuleContext, node: SyntaxNode): string | null {
 
 export const noBindingAsValue: RuleDefinition = {
   id: "react-luau/no-binding-as-value",
-  category: "Correctness",
+  category: "Bindings",
   severity: "warning",
   description: "Do not use a binding as if it were its current value",
 

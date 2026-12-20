@@ -36,7 +36,7 @@ function refTarget(context: RuleContext, expression: SyntaxNode, seen = new Set<
 
 export const noRefOnFunctionComponent: RuleDefinition = {
   id: "react-luau/no-ref-on-function-component",
-  category: "Correctness",
+  category: "Components",
   severity: "error",
   description: "Refs passed to function components are dropped unless the component uses React.forwardRef",
 

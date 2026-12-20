@@ -32,7 +32,7 @@ function canBeNil(operand: SyntaxNode): boolean {
 
 export const orDefaultAfterArithmetic: RuleDefinition = {
   id: "react-luau/or-default-after-arithmetic",
-  category: "Correctness",
+  category: "Luau",
   severity: "warning",
   description: "A default after `or` never applies to an arithmetic or concatenation result",
 

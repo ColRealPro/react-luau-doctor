@@ -39,7 +39,7 @@ function componentNameNode(context: RuleContext, candidate: FunctionInfo): Funct
 
 export const noNestedComponentDefinition: RuleDefinition = {
   id: "react-luau/no-nested-component-definition",
-  category: "Architecture",
+  category: "Components",
   severity: "warning",
   description: "Do not define rendered component types inside another component.",
   run(context) {

@@ -146,7 +146,7 @@ function isLatestValueMirror(node: SyntaxNode, owner: FunctionInfo, refName: str
 
 export const noRefCurrentInRender: RuleDefinition = {
   id: "react-luau/no-ref-current-in-render",
-  category: "Correctness",
+  category: "Render",
   severity: "warning",
   description: "Avoid mutating ref.current during render except for predictable initialization or deliberate latest-value mirrors.",
   run(context) {

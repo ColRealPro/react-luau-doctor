@@ -3,7 +3,7 @@ import { callNameNode } from "./helpers";
 
 export const noCreateRootInRender: RuleDefinition = {
   id: "react-luau/no-create-root-in-render",
-  category: "Roblox",
+  category: "Render",
   severity: "error",
   description: "Do not create ReactRoblox roots during component render.",
   run(context) {

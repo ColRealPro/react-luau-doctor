@@ -417,7 +417,7 @@ function fixPreview(
 
 export const noDerivedStateInUpdater: RuleDefinition = {
   id: "react-luau/no-derived-state-in-updater",
-  category: "Correctness",
+  category: "State",
   severity: "warning",
 
   description:

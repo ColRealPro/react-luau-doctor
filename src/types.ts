@@ -3,12 +3,15 @@ import type { SyntaxNode, SyntaxTree } from "./syntax";
 export type Severity = "error" | "warning" | "suggestion";
 
 export type Category =
-  | "Correctness"
   | "Hooks"
+  | "Render"
   | "Effects"
-  | "Performance"
+  | "State"
+  | "Components"
+  | "Bindings"
   | "Roblox"
-  | "Architecture";
+  | "Luau"
+  | "Performance";
 
 export type ScanScope = "full" | "files" | "changed" | "lines";
 export type BlockingLevel = "error" | "warning" | "none";

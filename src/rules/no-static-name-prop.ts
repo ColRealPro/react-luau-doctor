@@ -37,7 +37,7 @@ function isNamedChild(call: SyntaxNode, context: RuleContext): boolean {
 
 export const noStaticNameProp: RuleDefinition = {
   id: "react-luau/no-static-name-prop",
-  category: "Correctness",
+  category: "Roblox",
   severity: "warning",
   description: "Name Roblox instance children through their table keys instead of a static Name prop.",
   run(context) {

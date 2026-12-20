@@ -654,7 +654,7 @@ function hasNestedKnownRenderSideEffect(
 
 export const noYieldInRender: RuleDefinition = {
   id: "react-luau/no-yield-in-render",
-  category: "Correctness",
+  category: "Render",
   severity: "error",
   description: "React render functions must not yield.",
 
@@ -695,7 +695,7 @@ export const noYieldInRender: RuleDefinition = {
 
 export const noTaskSpawnInRender: RuleDefinition = {
   id: "react-luau/no-task-spawn-in-render",
-  category: "Correctness",
+  category: "Render",
   severity: "error",
   description: "Do not schedule asynchronous work during render.",
 
@@ -741,7 +741,7 @@ export const noTaskSpawnInRender: RuleDefinition = {
 
 export const noSideEffectsInRender: RuleDefinition = {
   id: "react-luau/no-side-effects-in-render",
-  category: "Correctness",
+  category: "Render",
   severity: "error",
 
   description:

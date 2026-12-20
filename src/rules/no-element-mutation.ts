@@ -108,7 +108,7 @@ function isElement(context: RuleContext, expression: SyntaxNode, at: SyntaxNode,
 
 export const noElementMutation: RuleDefinition = {
   id: "react-luau/no-element-mutation",
-  category: "Correctness",
+  category: "Components",
   severity: "error",
   description: "Do not change the props of an existing React element",
 

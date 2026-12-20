@@ -47,7 +47,7 @@ export function isStateOrBindingSetter(context: RuleContext, value: SyntaxNode):
 
 export const noSetterAsEventHandler: RuleDefinition = {
   id: "react-luau/no-setter-as-event-handler",
-  category: "Correctness",
+  category: "Roblox",
   severity: "error",
   description: "State and binding setters should not be passed directly as React.Change or React.Event handlers",
 

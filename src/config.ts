@@ -24,12 +24,15 @@ const SCOPES = new Set<ScanScope>(["full", "files", "changed", "lines"]);
 const BLOCKING_LEVELS = new Set<BlockingLevel>(["error", "warning", "none"]);
 
 export const CATEGORIES = new Set<Category>([
-  "Correctness",
   "Hooks",
+  "Render",
   "Effects",
-  "Performance",
+  "State",
+  "Components",
+  "Bindings",
   "Roblox",
-  "Architecture",
+  "Luau",
+  "Performance",
 ]);
 
 export function configSchema() {

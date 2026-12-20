@@ -4,7 +4,7 @@ import { callNameNode } from "./helpers";
 
 export const useMemoMustReturn: RuleDefinition = {
   id: "react-luau/usememo-must-return",
-  category: "Correctness",
+  category: "Hooks",
   severity: "warning",
   description: "Memo calculations must return their computed value",
 

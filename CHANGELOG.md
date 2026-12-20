@@ -34,6 +34,7 @@
 
 ### Changed
 
+- Rules are regrouped so no category is a catch-all. Correctness is split into Render, State, Components, Bindings and Luau, Architecture is folded into Components, and Roblox-specific rules moved to Roblox. If your config `categories` or `--category` used Correctness or Architecture, switch to the new names
 - `rules list` groups rules under a heading for each category, shows whether each severity comes from the defaults or your project config, and keeps each description to one line
 - If several findings come from the same mistake, the score only counts it once. You still see every finding, and the summary tells you how many were grouped
 - Scanning a folder now skips hidden folders like `.worktrees`

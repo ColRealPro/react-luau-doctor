@@ -33,7 +33,7 @@ function isCreateElementCall(node: SyntaxNode | null, context: RuleContext): boo
 
 export const noRandomKey: RuleDefinition = {
   id: "react-luau/no-random-key",
-  category: "Correctness",
+  category: "Components",
   severity: "error",
   description: "React child keys must not be regenerated on each render.",
   run(context) {

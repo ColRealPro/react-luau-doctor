@@ -2,7 +2,7 @@ import type { RuleDefinition } from "../types";
 
 export const parseErrors: RuleDefinition = {
   id: "react-luau/parse-error",
-  category: "Correctness",
+  category: "Luau",
   severity: "error",
   lspEnabled: false,
   description: "Report Luau syntax errors that keep the file from forming a complete syntax tree",

@@ -159,7 +159,7 @@ function componentLabel(call: SyntaxNode, component: FunctionInfo): string {
 
 export const memoComparatorMissingProp: RuleDefinition = {
   id: "react-luau/memo-comparator-missing-prop",
-  category: "Correctness",
+  category: "Components",
   severity: "warning",
   description: "A React.memo comparator should compare every prop the component renders from",
 

@@ -53,7 +53,7 @@ function reachesPreviousThroughLoop(context: RuleContext, expression: SyntaxNode
 
 export const noMutatingStateUpdater: RuleDefinition = {
   id: "react-luau/no-mutating-state-updater",
-  category: "Correctness",
+  category: "State",
   severity: "error",
   description: "Do not mutate previous state inside a state updater",
 

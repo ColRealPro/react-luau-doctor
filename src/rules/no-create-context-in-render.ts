@@ -3,7 +3,7 @@ import { callNameNode } from "./helpers";
 
 export const noCreateContextInRender: RuleDefinition = {
   id: "react-luau/no-create-context-in-render",
-  category: "Correctness",
+  category: "Render",
   severity: "error",
   description: "React contexts must have stable identity and should not be created during render.",
   run(context) {

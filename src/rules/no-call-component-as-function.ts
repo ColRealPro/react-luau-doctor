@@ -8,7 +8,7 @@ import { callNameNode } from "./helpers";
 
 export const noCallComponentAsFunction: RuleDefinition = {
   id: "react-luau/no-call-component-as-function",
-  category: "Correctness",
+  category: "Components",
   severity: "warning",
 
   description:

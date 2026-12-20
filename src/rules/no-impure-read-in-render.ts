@@ -104,7 +104,7 @@ function rerendersOnClock(context: RuleContext, component: FunctionInfo): boolea
 
 export const noImpureReadInRender: RuleDefinition = {
   id: "react-luau/no-impure-read-in-render",
-  category: "Correctness",
+  category: "Render",
   severity: "warning",
   description: "Render must not read the clock or live input directly.",
 

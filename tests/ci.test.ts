@@ -88,7 +88,7 @@ function diagnostic(
     id: `${file}:${line}`,
     file,
     rule: "example-rule",
-    category: "Correctness",
+    category: "Render",
     severity,
     message,
     help: "Diagnostic help",
