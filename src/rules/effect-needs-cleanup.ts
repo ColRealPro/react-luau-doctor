@@ -497,7 +497,7 @@ function cleanupHelp(resources: Resource[], details: string[]): string {
     action = "Unmount the root in cleanup.";
   } else if (labels.size === 1 && labels.has("subscription")) {
     action = "Keep the function the subscription returns and call it in returned cleanup.";
-  } else if (labels.size === 1 && labels.has("tween on a shared Instance")) {
+  } else if ([...labels].every((label) => label === "tween on a shared Instance" || label === "looping tween")) {
     action = "Keep the tween and Cancel it in returned cleanup.";
   } else if (labels.size === 1 && labels.has("parented Instance")) {
     action = "Destroy the Instance in returned cleanup, or a copy is left behind each time the effect runs again and after unmount.";
@@ -590,6 +590,21 @@ return function()
 	copy:Destroy()
 end`,
       note: "Destroy what the effect parents so it does not pile up when the effect runs again",
+    };
+  }
+
+  if ([...labels].every((label) => label === "tween on a shared Instance" || label === "looping tween")) {
+    return {
+      kind: "pattern",
+      before: `local tween = TweenService:Create(instance, tweenInfo, goal)
+tween:Play()`,
+      after: `local tween = TweenService:Create(instance, tweenInfo, goal)
+tween:Play()
+
+return function()
+	tween:Cancel()
+end`,
+      note: "Cancel the tween when the effect runs again or unmounts",
     };
   }
 
@@ -694,9 +709,34 @@ function sharedInstanceName(node: SyntaxNode | undefined, context: RuleContext, 
   return null;
 }
 
+// `TweenInfo.new(time, style, direction, repeatCount)` with a negative repeat count never finishes
+function repeatsForever(info: SyntaxNode | undefined, context: RuleContext): boolean {
+  if (!info) return false;
+  const value = unwrapExpression(resolveLocalValue(context, info)?.value ?? info);
+  if (value.type !== "function_call" || context.getCallPath(value) !== "TweenInfo.new") return false;
+  const count = context.callArguments(value)[3]?.text.replace(/\s+/g, "");
+  return Boolean(count && /^-\d+(?:\.\d+)?$/.test(count) && Number(count) < 0);
+}
+
+// The component's host Instances in refs and the Instances it makes go away with it
+function ownInstance(node: SyntaxNode, callback: FunctionInfo, context: RuleContext): boolean {
+  const value = unwrapExpression(resolveLocalValue(context, node)?.value ?? node);
+  const ref = value.text.replace(/\s+/g, "").match(/^([A-Za-z_][A-Za-z0-9_]*\.current)(?:$|[.[:])/)?.[1];
+  if (ref && isRefPath(ref, context.nearestFunction(callback.node), context)) return true;
+  return [...context.walk(value)].some((candidate) => {
+    if (candidate.type !== "function_call") return false;
+    const path = context.resolveCallPath(context.getCallPath(candidate) ?? "");
+    return path === "Instance.new" || /:Clone$/.test(path);
+  });
+}
+
 function tweenResource(call: SyntaxNode, variable: string | null, context: RuleContext, callback: FunctionInfo): Resource | null {
-  const target = sharedInstanceName(context.callArguments(call)[0], context);
-  if (!target) return null;
+  const [targetNode, info] = context.callArguments(call);
+  const shared = sharedInstanceName(targetNode, context);
+  // A tween that repeats forever never lets go of an Instance the component does not own
+  const looping = !shared && Boolean(targetNode && repeatsForever(info, context) && !ownInstance(targetNode, callback, context));
+  if (!shared && !looping) return null;
+  const target = shared ?? targetNode!.text.replace(/\s+/g, "");
 
   const chained = call.parent?.type === "method_index_expression" && call.parent.namedChildren[1]?.text === "Play";
   const local = variable && /^[A-Za-z_][A-Za-z0-9_]*$/.test(variable) ? variable : null;
@@ -710,10 +750,12 @@ function tweenResource(call: SyntaxNode, variable: string | null, context: RuleC
 
   return {
     call,
-    label: "tween on a shared Instance",
+    label: looping ? "looping tween" : "tween on a shared Instance",
     variable: local,
-    detail: `The tween keeps changing ${target} after the effect runs again or unmounts, fighting any other code that sets the same properties.`,
-    severity: "suggestion",
+    detail: looping
+      ? `The tween repeats forever, so it keeps changing ${target} after the effect runs again or unmounts.`
+      : `The tween keeps changing ${target} after the effect runs again or unmounts, fighting any other code that sets the same properties.`,
+    severity: looping ? "warning" : "suggestion",
     cleanupMatches(text, name) {
       return Boolean(name && (cancelsTween(text, name) || cleanupIteratesAndReleases(text, name, cancelsTween)));
     },

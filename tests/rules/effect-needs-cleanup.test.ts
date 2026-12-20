@@ -1178,5 +1178,34 @@ ruleTester("react-luau/effect-needs-cleanup", {
         { line: 3, column: 5, message: "Effect creates yielding spawned task without matching returned cleanup.", severity: "warning" },
       ],
     },
+    {
+      name: "a tween that repeats forever on an Instance the component does not own",
+      code: dedent`
+        local TweenService = game:GetService("TweenService")
+        local function Pulse(props)
+          local ref = React.useRef(nil)
+          React.useEffect(function()
+            local tween = TweenService:Create(props.part, TweenInfo.new(1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 1 })
+            tween:Play()
+          end, { props.part })
+          React.useEffect(function()
+            TweenService:Create(ref.current, TweenInfo.new(1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1), { Rotation = 360 }):Play()
+          end, { props.speed })
+          React.useEffect(function()
+            TweenService:Create(props.part, TweenInfo.new(1), { Transparency = 1 }):Play()
+          end, { props.part })
+          return React.createElement("Frame", { ref = ref })
+        end
+      `,
+      errors: [
+        {
+          line: 5,
+          column: 19,
+          message: "Effect creates looping tween without matching returned cleanup.",
+          severity: "warning",
+          help: "The tween repeats forever, so it keeps changing props.part after the effect runs again or unmounts. Keep the tween and Cancel it in returned cleanup.",
+        },
+      ],
+    },
   ],
 });
