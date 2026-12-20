@@ -843,12 +843,17 @@ function expressionIsInvariant(
   );
 }
 
+interface BranchHook {
+  path: string;
+  rawPath: string;
+}
+
 function branchHookSequence(
   branch: SyntaxNode,
   fn: FunctionInfo,
   context: RuleContext,
-): string[] | null {
-  const hooks: string[] = [];
+): BranchHook[] | null {
+  const hooks: BranchHook[] = [];
 
   for (const node of context.walk(branch)) {
     if (node.type !== "function_call") continue;
@@ -874,16 +879,17 @@ function branchHookSequence(
 
     if (nestedControl || conditionallyContains(branch, node)) return null;
 
-    hooks.push(path);
+    hooks.push({ path, rawPath });
   }
 
   return hooks;
 }
 
-function ifBranchesHaveEquivalentBuiltInTopology(
+function ifBranchesHaveEquivalentHookTopology(
   controlFlow: SyntaxNode,
   fn: FunctionInfo,
   context: RuleContext,
+  modeHooks: (rawPath: string) => boolean,
 ): boolean {
   const isStatement = controlFlow.type === "if_statement";
   if (!isStatement && controlFlow.type !== "if_expression")
@@ -926,15 +932,14 @@ function ifBranchesHaveEquivalentBuiltInTopology(
     !sequences.every((sequence) =>
       sequence &&
       sequence.length === first.length &&
-      sequence.every((path, index) => path === first[index]),
+      sequence.every((hook, index) => hook.path === first[index].path),
     )
   )
     return false;
 
-  // Built-in React hooks have topology that is independent of their arguments.
-  // For custom hooks, identical call names can still select different internal
-  // hooks based on different arguments, so keep those conservative.
-  return first.every((path) => path.startsWith("React."));
+  // A custom hook keeps its own hook order whatever its arguments, unless it is
+  // known to pick its hooks from an argument
+  return first.every((hook) => !modeHooks(hook.rawPath));
 }
 
 function stateModeStability(
@@ -1583,6 +1588,8 @@ export const rulesOfHooks: RuleDefinition = {
     const callbacks = callbackFunctions(context);
     const reachableReturns = new Map<number, SyntaxNode[]>();
     const typeAliases = localTypeAliases(context);
+    const isModeHook = (rawPath: string) =>
+      modeImports.has(rawPath) || currentModeSummary?.name === rawPath;
 
     for (const call of context.findCalls()) {
       const rawPath = context.getCallPath(call);
@@ -1736,7 +1743,7 @@ export const rulesOfHooks: RuleDefinition = {
         )
           return false;
 
-        if (ifBranchesHaveEquivalentBuiltInTopology(node, fn, context))
+        if (ifBranchesHaveEquivalentHookTopology(node, fn, context, isModeHook))
           return false;
 
         if (

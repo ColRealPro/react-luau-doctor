@@ -394,6 +394,24 @@ ruleTester("react-luau/rules-of-hooks", {
       `,
     },
     {
+      name: "rules of hooks accepts the same custom hooks in the same order across branches",
+      code: dedent`
+        local React = require(script.Parent.React)
+        local useDelay = require(script.Parent.useDelay)
+        local function Component(props)
+          local value, setValue
+          if props.secondary then
+            value, setValue = useDelay(0.1, 0.2)
+            Hooks.useTracker(props.id)
+          else
+            value, setValue = useDelay(0.6, 0.7)
+            Hooks.useTracker(nil)
+          end
+          local label = if props.short then useDelay(1) else useDelay(2)
+        end
+      `,
+    },
+    {
       name: "rules of hooks does not propagate topology sensitivity when both custom-hook branches use the same built-in hooks",
       files: {
         "Component.luau": dedent`
@@ -1203,6 +1221,39 @@ ruleTester("react-luau/rules-of-hooks", {
         { line: 10, column: 34 },
         { line: 11, column: 24 },
         { line: 12, column: 38 },
+      ],
+    },
+    {
+      name: "rules of hooks reports branches that call a hook which picks its hooks from an argument",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local useScale = require(script.Parent.useScale)
+          local function Component(props)
+            local scale
+            if props.animated then
+              scale = useScale(1, true)
+            else
+              scale = useScale(1, false)
+            end
+            local order = if props.first then useOther() else useScale(1, true)
+          end
+        `,
+        "useScale.luau": dedent`
+          return function(scale: number?, useBinding: boolean?)
+            local value = scale or 1
+            if useBinding then
+              value = React.useBinding(value)
+            end
+            return value
+          end
+        `,
+      },
+      errors: [
+        { line: 6, column: 13, file: "Component.luau" },
+        { line: 8, column: 13, file: "Component.luau" },
+        { line: 10, column: 37, file: "Component.luau" },
+        { line: 10, column: 53, file: "Component.luau" },
       ],
     },
     {
