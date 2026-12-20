@@ -18,6 +18,17 @@ ruleTester("react-luau/no-create-root-in-render", {
         end
       `,
     },
+    {
+      name: "a PascalCase function that mounts elements into a root and returns nothing is not a component",
+      code: dedent`
+        local ReactRoblox = require(script.Parent.ReactRoblox)
+        local function MountHint(container, text)
+          local root = ReactRoblox.createRoot(container)
+          root:render(React.createElement("TextLabel", { Text = text }))
+        end
+        return MountHint
+      `,
+    },
   ],
   invalid: [
     {

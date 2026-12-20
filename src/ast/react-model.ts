@@ -184,6 +184,70 @@ function isNestedFunction(node: SyntaxNode): boolean {
   return false;
 }
 
+// The path a value is stored under, such as `this.Page` for `this.Page = value`
+// or `Components.Toggle` for a field of `local Components = { Toggle = value }`
+function storedValuePath(value: SyntaxNode): { path: string; target: SyntaxNode } | null {
+  const parent = value.parent;
+
+  if (parent?.type === "field") {
+    const key = parent.namedChildren[0];
+    if (parent.text.trimStart().startsWith("[") || key?.type !== "identifier" || parent.namedChildren[1]?.id !== value.id) return null;
+    const table = parent.parent;
+    const owner = table?.type === "table_constructor" ? storedValuePath(table) : null;
+    return { path: owner ? `${owner.path}.${key.text}` : key.text, target: key };
+  }
+
+  const statement = parent?.type === "expression_list" ? parent.parent : null;
+  if (statement?.type !== "assignment_statement") return null;
+  const index = parent!.namedChildren.findIndex((child) => child.id === value.id);
+  const target = variableListTargets(statement.namedChildren.find((child) => child.type === "variable_list"))[index];
+  if (target?.type !== "identifier" && target?.type !== "dot_index_expression") return null;
+  return { path: normalizeExpressionText(target.text), target };
+}
+
+function hasValueReturn(body: SyntaxNode): boolean {
+  const pending = [...body.namedChildren];
+  while (pending.length > 0) {
+    const node = pending.pop()!;
+    if (node.type === "function_definition" || node.type === "function_declaration") continue;
+    if (node.type !== "return_statement") {
+      pending.push(...node.namedChildren);
+      continue;
+    }
+    const values = node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren ?? [];
+    if (values.some((value) => value.type !== "nil")) return true;
+  }
+  return false;
+}
+
+function isMemberOrKeyName(identifier: SyntaxNode): boolean {
+  const parent = identifier.parent;
+  if (parent?.type === "dot_index_expression" || parent?.type === "method_index_expression")
+    return parent.namedChildren[0]?.id !== identifier.id;
+  return parent?.type === "field"
+    && parent.namedChildren.length === 2
+    && parent.namedChildren[0]?.id === identifier.id
+    && !parent.text.trimStart().startsWith("[");
+}
+
+// True when the file only ever calls the function by its name, as a helper or a
+// factory is used, and never hands the function itself to anything
+function isOnlyCalledDirectly(path: string, declaredAt: SyntaxNode, allNodes: SyntaxNode[]): boolean {
+  const referenceType = path.includes(".") ? "dot_index_expression" : "identifier";
+  let called = false;
+
+  for (const node of allNodes) {
+    if (node.type !== referenceType || node.id === declaredAt.id || normalizeExpressionText(node.text) !== path) continue;
+    const parent = node.parent;
+    // `x.Name` and `{ Name = ... }` use the same identifier text without referring to the function
+    if (referenceType === "identifier" && isMemberOrKeyName(node)) continue;
+    if (parent?.type !== "function_call" || parent.childForFieldName("name")?.id !== node.id) return false;
+    called = true;
+  }
+
+  return called;
+}
+
 function isModuleReturnedFunction(node: SyntaxNode): boolean {
   const expressionList = node.parent;
   const returnStatement = expressionList?.type === "expression_list" ? expressionList.parent : null;
@@ -445,9 +509,18 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
     }
   }
 
+  const functionPaths = new Map<FunctionInfo, { path: string; declaredAt: SyntaxNode | null }>();
+  for (const info of functions) {
+    const path = info.name;
+    if (!path) continue;
+    const declaredAt = info.node.type === "function_declaration" ? info.node.childForFieldName("name") : storedValuePath(info.node)?.target ?? null;
+    functionPaths.set(info, { path, declaredAt });
+  }
+
   for (const info of functions) {
     if (!isReactFile || !info.body || info.isHook) continue;
-    const simplePascalName = Boolean(info.name && /^[A-Z][A-Za-z0-9_]*$/.test(info.name));
+    const named = functionPaths.get(info);
+    const pascalName = Boolean(named && /^[A-Z][A-Za-z0-9_]*$/.test(named.path));
     const hasHooks = hasDirectHookCall(
       info.body,
       aliases,
@@ -459,8 +532,14 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
     // A callback nested in another function, such as an event handler or task,
     // is not a component just because it calls a hook. Named and returned
     // functions can still be local or factory-made components
-    const hookEvidence = hasHooks && (simplePascalName || isReturnedFunction(info.node) || !isNestedFunction(info.node));
-    if (hookEvidence || isMemoWrappedFunction(info.node, aliases, reactNamespaces) || (simplePascalName && renders)) {
+    const hookEvidence = hasHooks && (pascalName || isReturnedFunction(info.node) || !isNestedFunction(info.node));
+    // Without hooks, building elements only marks a component when the function
+    // returns something and is not just called as a helper or factory
+    const rendersAsComponent = pascalName
+      && renders
+      && hasValueReturn(info.body)
+      && !(named?.declaredAt && isOnlyCalledDirectly(named.path, named.declaredAt, allNodes));
+    if (hookEvidence || isMemoWrappedFunction(info.node, aliases, reactNamespaces) || rendersAsComponent) {
       info.isComponent = true;
     } else if (
       !info.name

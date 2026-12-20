@@ -3,6 +3,20 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-side-effects-in-render", {
   valid: [
     {
+      name: "a PascalCase factory that builds elements but is only called directly is not a component",
+      code: dedent`
+        local function CreateMenu(parent)
+          local menu = {}
+          menu.Frame = Instance.new("Frame")
+          menu.Frame.Parent = parent
+          menu.element = React.createElement("TextLabel", { Text = "Menu" })
+          return menu
+        end
+        local menu = CreateMenu(game:GetService("CoreGui"))
+        return menu
+      `,
+    },
+    {
       name: "handles large-codebase React-Luau patterns without known false positives",
       code: dedent`
         local RunService = game:GetService("RunService")
