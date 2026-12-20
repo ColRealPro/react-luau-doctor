@@ -145,6 +145,12 @@ export function fieldValue(node: SyntaxNode): SyntaxNode | null {
   return node.childForFieldName("value");
 }
 
+// The name in `{ name = value }` is a key, not a read. A `[name] = value` key is a read
+export function isTableKeyName(node: SyntaxNode): boolean {
+  const parent = node.parent;
+  return parent?.type === "field" && sameNode(parent.childForFieldName("name"), node) && !parent.text.trimStart().startsWith("[");
+}
+
 export function containsIdentifier(node: SyntaxNode | null | undefined, name: string, context: RuleContext): boolean {
   if (!node) return false;
   for (const child of context.walk(node)) {
@@ -152,6 +158,7 @@ export function containsIdentifier(node: SyntaxNode | null | undefined, name: st
     const parent = child.parent;
     if (parent?.type === "dot_index_expression" && sameNode(parent.childForFieldName("field"), child)) continue;
     if (parent?.type === "method_index_expression" && (sameNode(parent.childForFieldName("method"), child) || sameNode(parent.namedChildren.at(-1), child))) continue;
+    if (isTableKeyName(child)) continue;
     return true;
   }
   return false;
@@ -286,6 +293,7 @@ export function containsUnshadowedIdentifier(
     const parent = child.parent;
     if (parent?.type === "dot_index_expression" && sameNode(parent.childForFieldName("field"), child)) continue;
     if (parent?.type === "method_index_expression" && (sameNode(parent.childForFieldName("method"), child) || sameNode(parent.namedChildren.at(-1), child))) continue;
+    if (isTableKeyName(child)) continue;
     if (isNameShadowedBetween(child, boundary, name)) continue;
     return true;
   }

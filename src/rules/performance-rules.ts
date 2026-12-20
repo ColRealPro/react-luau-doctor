@@ -29,6 +29,7 @@ import {
   fieldNameNode,
   fieldValue,
   isBindingShadowedBetween,
+  isTableKeyName,
   stateBindingsFor,
 } from "./helpers";
 
@@ -97,7 +98,7 @@ function identifierReferences(
     )
       continue;
 
-    if (isIdentifierPropertyName(node)) continue;
+    if (isIdentifierPropertyName(node) || isTableKeyName(node)) continue;
 
     if (isBindingShadowedBetween(node, owner, name, declaration)) continue;
 

@@ -16,6 +16,7 @@ import {
   containsUnshadowedIdentifier,
   identifierNode,
   isBindingShadowedBetween,
+  isTableKeyName,
   stateBindingsFor,
 } from "./helpers";
 
@@ -108,7 +109,7 @@ function isIdentifierRead(node: SyntaxNode, name: string): boolean {
   )
     return false;
 
-  return true;
+  return !isTableKeyName(node);
 }
 
 function renderReachableNestedFunctions(

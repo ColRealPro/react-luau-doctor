@@ -75,5 +75,20 @@ ruleTester("react-luau/rerender-unnecessary-usecallback", {
         { file: "Component.luau", line: 5, column: 17, message: "reset is wrapped in useCallback, but its identity is never observed.", severity: "warning" },
       ],
     },
+    {
+      name: "a table key with the callback's name is not a reference to it",
+      code: dedent`
+        local function Component(props)
+          local remove = React.useCallback(function() props.onRemove() end, { props.onRemove })
+          return React.createElement("TextButton", {
+            [React.Event.Activated] = function() remove() end,
+            remove = props.id,
+          })
+        end
+      `,
+      errors: [
+        { line: 2, column: 18, message: "remove is wrapped in useCallback, but its identity is never observed." },
+      ],
+    },
   ],
 });
