@@ -39,6 +39,20 @@ ruleTester("react-luau/rerender-state-only-in-handlers", {
         end
       `,
     },
+    {
+      name: "state read inside a render-prop callback",
+      code: dedent`
+        local function Component(props)
+          local width, setWidth = React.useState(0)
+          return Style.withStyle(function(style)
+            return React.createElement("Frame", {
+              Size = UDim2.fromOffset(width, 0),
+              [React.Change.AbsoluteSize] = function(rbx) setWidth(rbx.AbsoluteSize.X) end,
+            })
+          end)
+        end
+      `,
+    },
   ],
   invalid: [
     {

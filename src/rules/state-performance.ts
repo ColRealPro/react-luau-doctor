@@ -9,6 +9,7 @@ import type {
 } from "../types";
 
 import { sameNode } from "../ast/walk";
+import { unwrapExpression } from "../ast/local-values";
 
 import {
   assignmentTargetNode,
@@ -112,6 +113,62 @@ function isIdentifierRead(node: SyntaxNode, name: string): boolean {
   return !isTableKeyName(node);
 }
 
+function isElementExpression(
+  context: RuleContext,
+  expression: SyntaxNode | null | undefined,
+): boolean {
+  if (!expression) return false;
+
+  const node = unwrapExpression(expression);
+
+  if (node.type === "function_call")
+    return (
+      context.resolveCallPath(context.getCallPath(node) ?? "") ===
+      "React.createElement"
+    );
+
+  if (node.type === "binary_expression")
+    return (
+      isElementExpression(context, node.childForFieldName("left")) ||
+      isElementExpression(context, node.childForFieldName("right"))
+    );
+
+  if (node.type === "if_expression")
+    return [
+      node,
+      ...node.namedChildren.filter((child) =>
+        ["elseif_clause", "else_clause"].includes(child.type),
+      ),
+    ].some((branch) =>
+      isElementExpression(context, branch.childForFieldName("consequence")),
+    );
+
+  return false;
+}
+
+// Render props such as withStyle(function(style) ... end) or a function passed as children
+// return elements, so React calls them while rendering
+function returnsElement(context: RuleContext, fn: FunctionInfo): boolean {
+  if (!fn.body) return false;
+
+  for (const statement of context.walk(fn.body)) {
+    if (
+      statement.type !== "return_statement" ||
+      context.nearestFunction(statement) !== fn
+    )
+      continue;
+
+    const values = statement.namedChildren.find(
+      (child) => child.type === "expression_list",
+    )?.namedChildren;
+
+    if (values?.some((value) => isElementExpression(context, value)))
+      return true;
+  }
+
+  return false;
+}
+
 function renderReachableNestedFunctions(
   context: RuleContext,
   owner: FunctionInfo,
@@ -152,6 +209,19 @@ function renderReachableNestedFunctions(
     reachable.add(fn);
     pending.push(fn);
   };
+
+  for (const fn of context.model.functions) {
+    if (
+      fn !== owner &&
+      !reachable.has(fn) &&
+      fn.node.startIndex >= owner.body.startIndex &&
+      fn.node.endIndex <= owner.body.endIndex &&
+      returnsElement(context, fn)
+    ) {
+      reachable.add(fn);
+      pending.push(fn);
+    }
+  }
 
   for (const call of context.walk(owner.body)) {
     if (
