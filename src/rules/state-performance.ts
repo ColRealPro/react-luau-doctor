@@ -8,13 +8,14 @@ import type {
   StateBinding,
 } from "../types";
 
-import { sameNode } from "../ast/walk";
+import { rootIdentifier, sameNode } from "../ast/walk";
 import { unwrapExpression } from "../ast/local-values";
 
 import {
   assignmentTargetNode,
   callNameNode,
   containsUnshadowedIdentifier,
+  fieldValue,
   identifierNode,
   isBindingShadowedBetween,
   isTableKeyName,
@@ -369,6 +370,7 @@ function callbackLifetime(
   context: RuleContext,
   call: SyntaxNode,
   owner: FunctionInfo,
+  valueName: string,
 ): CallbackLifetime {
   const callback = context.nearestFunction(call);
 
@@ -401,6 +403,17 @@ function callbackLifetime(
       if (path === "React.createElement") return "render-handler";
 
       const final = path.split(/[.:]/).at(-1) ?? "";
+
+      // A useCallback whose dependencies leave out the state keeps reading its first value
+      if (path === "React.useCallback") {
+        const deps = context.callArguments(current)[1];
+        const listsValue = deps?.type !== "table_constructor"
+          || deps.namedChildren.some((field) => rootIdentifier(fieldValue(field)?.text ?? "") === valueName);
+        return listsValue ? "unknown" : "long-lived";
+      }
+
+      // React's other hooks hand the callback back to render, like a local function
+      if (path.startsWith("React.")) return "unknown";
 
       if (/^use[A-Z0-9_]/.test(final)) return "custom-hook";
     }
@@ -461,7 +474,7 @@ export const rerenderFunctionalSetstate: RuleDefinition = {
         )
           continue;
 
-        const lifetime = callbackLifetime(context, call, owner);
+        const lifetime = callbackLifetime(context, call, owner, binding.valueName);
 
         if (lifetime === "render-handler" || lifetime === "unknown") continue;
 
