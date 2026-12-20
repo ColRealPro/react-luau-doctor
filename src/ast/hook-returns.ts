@@ -380,6 +380,13 @@ function returnedHookFields(root: SyntaxNode, declarations: Map<string, Declarat
   return fields;
 }
 
+function returnedFunction(root: SyntaxNode): SyntaxNode | null {
+  const returned = [...root.namedChildren].reverse().find((node) => node.type === "return_statement");
+  const values = returned?.namedChildren.find((child) => child.type === "expression_list")?.namedChildren ?? [];
+  const value = values.length === 1 ? unwrapExpression(values[0]) : null;
+  return value?.type === "function_definition" ? value : null;
+}
+
 export function exportedHookReturn(
   root: SyntaxNode,
   exportName: string | null,
@@ -404,6 +411,13 @@ export function exportedHookReturn(
 
   if (exportName && HOOK_NAME.test(exportName)) {
     const hook = model.functions.find((candidate) => candidate.name === exportName);
+    return hook ? summarizeHookReturn(hook, model, requiredHookValue) ?? undefined : undefined;
+  }
+
+  // `return function(...)` leaves the hook its name where it is required
+  const anonymous = returnedFunction(root);
+  if (anonymous) {
+    const hook = model.functionByNode.get(nodeKey(anonymous));
     return hook ? summarizeHookReturn(hook, model, requiredHookValue) ?? undefined : undefined;
   }
 

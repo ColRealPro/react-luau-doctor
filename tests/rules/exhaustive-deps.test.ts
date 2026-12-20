@@ -820,5 +820,33 @@ ruleTester("react-luau/exhaustive-deps", {
         { line: 4, column: 71 },
       ],
     },
+    {
+      name: "a module that returns an unnamed hook function is followed like a named one",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local useLatch = require(script.Parent.useLatch)
+          local function Component(props)
+            local active, toggle, bump = useLatch()
+            React.useEffect(function()
+              toggle(true)
+              bump()
+            end, {})
+            return React.createElement("Frame", { Visible = active })
+          end
+          return Component
+        `,
+        "useLatch.luau": dedent`
+          local React = require(script.Parent.React)
+          return function()
+            local active, setActive = React.useState(false)
+            local toggle = React.useCallback(function(value) setActive(value) end, { setActive })
+            local function bump() setActive(not active) end
+            return active, toggle, bump
+          end
+        `,
+      },
+      errors: [{ line: 8, file: "Component.luau", message: /uses bump, which useLatch rebuilds from render values/ }],
+    },
   ],
 });
