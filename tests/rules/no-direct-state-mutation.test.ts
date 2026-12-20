@@ -51,6 +51,19 @@ ruleTester("react-luau/no-direct-state-mutation", {
         end
       `,
     },
+    {
+      name: "state from a prop that is changed in place without being set again may be a mutable object",
+      code: dedent`
+        local function Component(props)
+          local controller, setController = React.useState(props.controller)
+          local function onActivated()
+            controller.active = true
+            table.insert(controller.queue, 1)
+          end
+          return React.createElement("TextButton", { [React.Event.Activated] = onActivated })
+        end
+      `,
+    },
   ],
   invalid: [
     {
@@ -103,6 +116,29 @@ ruleTester("react-luau/no-direct-state-mutation", {
       },
       errors: [
         { line: 5, column: 3, message: "state is React state backed by a table and is mutated in place.", file: "Component.luau" },
+      ],
+    },
+    {
+      name: "lazy initializers, table library copies and props read back through the setter are table state",
+      code: dedent`
+        local function Component(props)
+          local items, setItems = React.useState(function() return {} end)
+          local points, setPoints = React.useState(Cryo.List.join({}, props.initialPoints))
+          local selected, setSelected = React.useState(props.defaultSelected)
+          local function onActivated(id)
+            table.insert(items, id)
+            setItems(items)
+            table.insert(points, id)
+            selected[id] = not selected[id]
+            setSelected(table.clone(selected))
+          end
+          return React.createElement("TextButton", { [React.Event.Activated] = onActivated })
+        end
+      `,
+      errors: [
+        { line: 6, column: 5, message: "items is React state backed by a table and is mutated in place." },
+        { line: 8, column: 5, message: "points is React state backed by a table and is mutated in place." },
+        { line: 9, column: 5, message: "selected is React state backed by a table and is mutated in place." },
       ],
     },
   ],

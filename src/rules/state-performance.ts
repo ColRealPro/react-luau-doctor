@@ -344,23 +344,37 @@ function readsInRenderBindingMap(
   return false;
 }
 
+// Copy helpers from common table libraries, such as Cryo.List.join, always return new plain tables
+const TABLE_LIBRARY_CALL = /^(?:Cryo|Sift|Llama)\.\w+\.\w+$/;
+
+function isPlainTableExpression(expression: SyntaxNode, context: RuleContext): boolean {
+  if (expression.type === "table_constructor") return true;
+
+  if (expression.type === "function_definition") {
+    const body = expression.childForFieldName("body");
+    const returns = body
+      ? [...context.walk(body)].filter((node) => node.type === "return_statement" && context.nearestFunction(node)?.node.id === expression.id)
+      : [];
+    return returns.length > 0 && returns.every((node) => {
+      const value = node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0];
+      return Boolean(value && isPlainTableExpression(value, context));
+    });
+  }
+
+  if (expression.type !== "function_call") return false;
+
+  const path = context.getCallPath(expression) ?? "";
+
+  return (
+    path === "table.clone" || path === "table.create" || path === "table.pack" || TABLE_LIBRARY_CALL.test(path)
+  );
+}
+
 function isPlainTableState(
   binding: StateBinding,
   context: RuleContext,
 ): boolean {
-  const initializer = binding.initializer;
-
-  if (!initializer) return true;
-
-  if (initializer.type === "table_constructor") return true;
-
-  if (initializer.type !== "function_call") return false;
-
-  const path = context.getCallPath(initializer) ?? "";
-
-  return (
-    path === "table.clone" || path === "table.create" || path === "table.pack"
-  );
+  return !binding.initializer || isPlainTableExpression(binding.initializer, context);
 }
 
 type CallbackLifetime =
@@ -661,6 +675,23 @@ end)`,
   },
 };
 
+// State from another source, such as a prop, may be an object meant to change in place. Passing the value
+// or a shallow copy of it back to the setter after changing it shows it is treated as plain table state
+function functionsSettingStateToItself(context: RuleContext, binding: StateBinding, body: SyntaxNode): Set<number> {
+  const result = new Set<number>();
+  for (const call of context.walk(body)) {
+    if (call.type !== "function_call" || context.getCallPath(call) !== binding.setterName) continue;
+    const argument = context.callArguments(call)[0];
+    const copied = argument?.type === "function_call" && context.getCallPath(argument) === "table.clone"
+      ? context.callArguments(argument)[0]
+      : argument;
+    if (copied?.type !== "identifier" || copied.text !== binding.valueName) continue;
+    const fn = context.nearestFunction(call);
+    if (fn && fn !== binding.owner) result.add(fn.node.id);
+  }
+  return result;
+}
+
 export const noDirectStateMutation: RuleDefinition = {
   id: "react-luau/no-direct-state-mutation",
   category: "State",
@@ -674,7 +705,11 @@ export const noDirectStateMutation: RuleDefinition = {
     for (const binding of context.model.stateBindings) {
       const owner = binding.owner;
 
-      if (!owner?.body || !isPlainTableState(binding, context)) continue;
+      if (!owner?.body) continue;
+
+      const plain = isPlainTableState(binding, context);
+      const settingFunctions = plain ? null : functionsSettingStateToItself(context, binding, owner.body);
+      if (settingFunctions?.size === 0) continue;
 
       const escaped = binding.valueName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -724,6 +759,7 @@ export const noDirectStateMutation: RuleDefinition = {
 
         if (
           !mutates ||
+          (settingFunctions && !settingFunctions.has(context.nearestFunction(node)?.node.id ?? -1)) ||
           isBindingShadowedBetween(
             node,
             owner,
