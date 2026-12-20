@@ -20,6 +20,19 @@ ruleTester("react-luau/no-create-binding-in-render", {
       `,
     },
     {
+      name: "binding creation in a compound lazy ref initialization through locals",
+      code: dedent`
+        local function Component(props)
+          local measurement = React.useRef(nil)
+          if props.measure and measurement.current == nil then
+            local height, setHeight = React.createBinding(0)
+            measurement.current = { height = height, setHeight = setHeight }
+          end
+          return React.createElement("Frame")
+        end
+      `,
+    },
+    {
       name: "binding creation in an effect",
       code: dedent`
         local createBinding = React.createBinding
@@ -68,6 +81,25 @@ ruleTester("react-luau/no-create-binding-in-render", {
       errors: [
         { line: 4, column: 17, message: "React.createBinding creates a new binding on every render" },
       ],
+    },
+    {
+      name: "binding creation guarded by a ref the block does not fill",
+      code: dedent`
+        local function Component(props)
+          local measurement = React.useRef(nil)
+          if props.measure or measurement.current == nil then
+            measurement.current = React.createBinding(0)
+          end
+          if measurement.current == nil then
+            local height = React.createBinding(0)
+            if props.ready then
+              measurement.current = height
+            end
+          end
+          return React.createElement("Frame")
+        end
+      `,
+      errors: [{ line: 4, column: 27 }, { line: 7, column: 20 }],
     },
   ],
 });

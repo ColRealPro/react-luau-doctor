@@ -41,6 +41,22 @@ export function isBinding(
   );
 }
 
+// Identifiers of refs whose `ref.current == nil` check must hold for the condition to pass,
+// including each side of an `and`
+function nilCheckedRefs(condition: SyntaxNode): SyntaxNode[] {
+  const node = unwrapExpression(condition);
+  if (node.type === "binary_expression" && node.children.some((child) => child.type === "and")) {
+    return node.namedChildren.flatMap(nilCheckedRefs);
+  }
+  const text = normalizeExpressionText(node.text);
+  if (!/^(?:[A-Za-z_]\w*\.current==nil|nil==[A-Za-z_]\w*\.current)$/.test(text)) return [];
+  const ref = node.namedChildren
+    .map((side) => unwrapExpression(side))
+    .find((side) => side.type === "dot_index_expression")
+    ?.namedChildren[0];
+  return ref?.type === "identifier" ? [ref] : [];
+}
+
 function isLazyRefInitialization(
   context: RuleContext,
   call: SyntaxNode,
@@ -53,52 +69,31 @@ function isLazyRefInitialization(
   ) {
     if (node.type === "if_statement") {
       const condition = node.childForFieldName("condition");
-      const text = condition && normalizeExpressionText(condition.text);
-
-      const match = text?.match(
-        /^(?:([A-Za-z_]\w*)\.current==nil|nil==([A-Za-z_]\w*)\.current)$/,
+      const thenBlock = node.namedChildren.find(
+        (child) => child.type === "block",
       );
-
-      if (!match) return false;
-
-      const refName = match[1] ?? match[2];
-
-      const ref =
-        condition &&
-        [...context.walk(condition)].find(
-          (child) => child.type === "identifier" && child.text === refName,
-        );
-
-      const resolved = ref && resolveLocalValue(context, ref);
-
-      if (!resolved || reactApiPath(context, resolved.value) !== "React.useRef")
+      if (
+        !condition ||
+        !thenBlock ||
+        call.startIndex < thenBlock.startIndex ||
+        call.endIndex > thenBlock.endIndex
+      )
         return false;
 
-      let assignment = call.parent;
+      const refs = nilCheckedRefs(condition).filter((ref) => {
+        const resolved = resolveLocalValue(context, ref);
+        return resolved && reactApiPath(context, resolved.value) === "React.useRef";
+      });
 
-      while (assignment && assignment.id !== node.id) {
-        if (assignment.type === "assignment_statement") {
-          const target = assignment.namedChildren.find(
-            (child) => child.type === "variable_list",
-          )?.namedChildren[0];
-
-          const thenBlock = node.namedChildren.find(
-            (child) => child.type === "block",
-          );
-
-          return Boolean(
-            target &&
-            normalizeExpressionText(target.text) === `${refName}.current` &&
-            thenBlock &&
-            call.startIndex >= thenBlock.startIndex &&
-            call.endIndex <= thenBlock.endIndex,
-          );
-        }
-
-        assignment = assignment.parent;
-      }
-
-      return false;
+      // The block fills the ref, so later renders skip it whether the binding is stored directly or through a local
+      return thenBlock.namedChildren.some((statement) => {
+        if (statement.type !== "assignment_statement") return false;
+        const target = statement.namedChildren.find(
+          (child) => child.type === "variable_list",
+        )?.namedChildren[0];
+        const written = target && normalizeExpressionText(target.text);
+        return refs.some((ref) => written === `${ref.text}.current`);
+      });
     }
 
     node = node.parent;
