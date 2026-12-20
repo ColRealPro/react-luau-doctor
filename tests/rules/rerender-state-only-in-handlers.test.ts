@@ -23,6 +23,22 @@ ruleTester("react-luau/rerender-state-only-in-handlers", {
         end
       `,
     },
+    {
+      name: "state declared inside a branch is read later in that branch",
+      code: dedent`
+        local function Component(props)
+          if props.compact then
+            return React.createElement("Frame")
+          else
+            local hovered, setHovered = React.useState(false)
+            return React.createElement("TextButton", {
+              BackgroundTransparency = if hovered then 0 else 1,
+              [React.Event.MouseEnter] = function() setHovered(true) end,
+            })
+          end
+        end
+      `,
+    },
   ],
   invalid: [
     {

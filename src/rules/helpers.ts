@@ -181,18 +181,18 @@ function parameterNames(node: SyntaxNode | null): Set<string> {
   return names;
 }
 
-function blockBindingsBefore(block: SyntaxNode, beforeIndex: number): Set<string> {
-  const names = new Set<string>();
+// The last statement of the block that binds name before the index. A local is in scope only after its
+// declaration ends, while a local function can already see itself in its own body
+function lastBlockBinding(block: SyntaxNode, beforeIndex: number, name: string): SyntaxNode | null {
+  let found: SyntaxNode | null = null;
   for (const child of block.namedChildren) {
-    if (child.startIndex >= beforeIndex) continue;
     if (child.type === "variable_declaration") {
-      for (const name of declarationNames(child)) names.add(name);
+      if (child.endIndex <= beforeIndex && declarationNames(child).includes(name)) found = child;
     } else if (child.type === "function_declaration") {
-      const name = child.childForFieldName("name")?.text;
-      if (name && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) names.add(name);
+      if (child.startIndex < beforeIndex && child.childForFieldName("name")?.text === name) found = child;
     }
   }
-  return names;
+  return found;
 }
 
 function loopBindings(loop: SyntaxNode): Set<string> {
@@ -210,13 +210,23 @@ function loopBindings(loop: SyntaxNode): Set<string> {
   return names;
 }
 
-export function isNameShadowedBetween(node: SyntaxNode, boundary: FunctionInfo, name: string): boolean {
+// With a declaration, a nested block that binds name through that same declaration resolves the
+// reference to it instead of shadowing it
+export function isNameShadowedBetween(
+  node: SyntaxNode,
+  boundary: FunctionInfo,
+  name: string,
+  declaration: SyntaxNode | null = null,
+): boolean {
   let current: SyntaxNode | null = node.parent;
   while (current && !sameNode(current, boundary.node)) {
     if (current.type === "function_definition" || current.type === "function_declaration") {
       if (parameterNames(current.childForFieldName("parameters")).has(name)) return true;
     }
-    if (current.type === "block" && !sameNode(current.parent, boundary.node) && blockBindingsBefore(current, node.startIndex).has(name)) return true;
+    if (current.type === "block" && !sameNode(current.parent, boundary.node)) {
+      const binding = lastBlockBinding(current, node.startIndex, name);
+      if (binding) return !sameNode(binding, declaration);
+    }
     if (current.type === "for_statement" && loopBindings(current).has(name)) return true;
     current = current.parent;
   }
@@ -255,7 +265,7 @@ export function isBindingShadowedBetween(
   name: string,
   declaration: SyntaxNode | null = null,
 ): boolean {
-  if (isNameShadowedBetween(node, boundary, name)) return true;
+  if (isNameShadowedBetween(node, boundary, name, declaration)) return true;
   if (!boundary.body) return false;
 
   const afterIndex = declaration?.endIndex ?? boundary.body.startIndex - 1;
