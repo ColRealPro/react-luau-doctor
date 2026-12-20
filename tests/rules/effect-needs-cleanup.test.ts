@@ -1207,5 +1207,31 @@ ruleTester("react-luau/effect-needs-cleanup", {
         },
       ],
     },
+    {
+      name: "a helper that returns a connection hands it to the effect",
+      code: dedent`
+        local UserInputService = game:GetService("UserInputService")
+        local function bindInput(callback)
+          return UserInputService.InputBegan:Connect(callback)
+        end
+        local function Input(props)
+          local function subscribe()
+            return UserInputService.InputEnded:Connect(function() props.onEnd() end)
+          end
+          React.useEffect(function()
+            subscribe()
+            bindInput(function() props.onInput() end)
+          end, { props.onInput })
+          React.useEffect(function()
+            local connection = bindInput(function() props.onInput() end)
+            return function() connection:Disconnect() end
+          end, { props.onInput })
+          return nil
+        end
+      `,
+      errors: [
+        { line: 10, column: 5, message: "Effect creates connection/subscription without matching returned cleanup." },
+      ],
+    },
   ],
 });

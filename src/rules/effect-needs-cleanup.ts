@@ -428,6 +428,22 @@ function connectionResource(call: SyntaxNode, variable: string | null, label = "
   };
 }
 
+// `local function listen() return signal:Connect(fn) end` hands each caller a new connection
+function returnsConnection(call: SyntaxNode, context: RuleContext): boolean {
+  const callee = call.childForFieldName("name");
+  if (callee?.type !== "identifier") return false;
+  const fn = resolveLocalValue(context, callee)?.value;
+  const info = fn && (fn.type === "function_declaration" || fn.type === "function_definition") ? functionInfoForNode(context, fn) : null;
+  if (!info?.body) return false;
+
+  const returned = [...context.walk(info.body)]
+    .filter((node) => node.type === "return_statement" && context.nearestFunction(node) === info)
+    .map((node) => node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0])
+    .filter((value) => value && value.type !== "nil");
+  return returned.length > 0
+    && returned.every((value) => value!.type === "function_call" && /:(?:[Cc]onnect|Once)$/.test(context.getCallPath(value!) ?? ""));
+}
+
 function numericTaskDelay(call: SyntaxNode, context: RuleContext): number | null {
   const first = context.callArguments(call)[0]?.text.trim();
   if (!first || !/^-?\d+(?:\.\d+)?$/.test(first)) return null;
@@ -866,6 +882,7 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
   }
 
   if (isSubscriptionCall(call, context)) return subscriptionResource(call, variable);
+  if (returnsConnection(call, context)) return connectionResource(call, variable, "connection/subscription");
 
   if (CONNECTION_RETURNING_METHODS.has(finalMember)) {
     return connectionResource(call, variable, `${finalMember} connection`);
