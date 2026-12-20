@@ -648,15 +648,13 @@ function singleReturnExpression(
   return expressionList.namedChildren[0] ?? null;
 }
 
+// A memo that can return a new table or function keeps its identity stable, which is never trivial
 function isTrivialMemoExpression(
   expression: SyntaxNode,
   context: RuleContext,
+  owner: FunctionInfo,
 ): boolean {
-  if (
-    expression.type === "table_constructor" ||
-    expression.type === "function_definition"
-  )
-    return false;
+  if (freshValueKind(context, expression, owner)) return false;
 
   let calls = 0;
 
@@ -760,7 +758,7 @@ export const rerenderUnnecessaryUseMemo: RuleDefinition = {
         !declaration ||
         !name ||
         !expression ||
-        !isTrivialMemoExpression(expression, context)
+        !isTrivialMemoExpression(expression, context, owner)
       )
         continue;
 

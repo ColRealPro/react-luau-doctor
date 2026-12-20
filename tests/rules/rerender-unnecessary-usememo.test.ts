@@ -40,6 +40,19 @@ ruleTester("react-luau/rerender-unnecessary-usememo", {
         end
       `,
     },
+    {
+      name: "a table behind a cast, parentheses or an if-expression keeps a stable identity",
+      code: dedent`
+        local function Component(props)
+          local ease = React.useMemo(function() return { duration = props.duration } :: any end, { props.duration })
+          local wrapped = React.useMemo(function() return ({ size = props.size }) end, { props.size })
+          local style = React.useMemo(function()
+            return if props.hidden then { Transparency = 1 } else props.style
+          end, { props.hidden, props.style })
+          return React.createElement(props.Child, { ease = ease, wrapped = wrapped, style = style })
+        end
+      `,
+    },
   ],
   invalid: [
     {
