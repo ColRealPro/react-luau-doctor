@@ -131,45 +131,52 @@ function renderIndentedWrapped(value: string, colorized: boolean, width: number,
 
 export function renderRulesList(
   ruleDefinitions: RuleDefinition[],
-  terminalWidth = 120,
+  width: number | undefined,
   severityOverrides: ReadonlyMap<string, string> = new Map(),
   colorized = false,
+  projectRules: ReadonlySet<string> = new Set(),
 ): string {
   const title = colorized ? paint("React-Luau Doctor Rules", ANSI.bold, ANSI.magenta) : "React-Luau Doctor Rules";
   if (ruleDefinitions.length === 0) return `${title}\n0 rules`;
 
-  const ruleWidth = Math.max("Rule ID".length, ...ruleDefinitions.map((rule) => rule.id.length));
-  const severityWidth = Math.max(
-    "Severity".length,
-    ...ruleDefinitions.map((rule) => (severityOverrides.get(rule.id) ?? rule.severity).length),
-  );
-  const categoryWidth = Math.max("Category".length, ...ruleDefinitions.map((rule) => rule.category.length));
+  const severityOf = (rule: RuleDefinition) => severityOverrides.get(rule.id) ?? rule.severity;
+  const sourceOf = (rule: RuleDefinition) => (projectRules.has(rule.id) ? "(project)" : "(default)");
+  const indent = "    ";
   const gap = "  ";
-  const fixedWidth = ruleWidth + severityWidth + categoryWidth + gap.length * 3;
-  const tableWidth = Math.max(96, Math.min(160, terminalWidth || 120));
-  const descriptionWidth = Math.max(28, tableWidth - fixedWidth);
-  const descriptionIndent = " ".repeat(fixedWidth);
+  const severityWidth = Math.max(...ruleDefinitions.map((rule) => severityOf(rule).length));
+  const ruleWidth = Math.max(...ruleDefinitions.map((rule) => rule.id.length));
+  const sourceWidth = Math.max(...ruleDefinitions.map((rule) => sourceOf(rule).length));
+  const descriptionStart = indent.length + severityWidth + gap.length + ruleWidth + 1 + sourceWidth + gap.length;
+  const dim = (value: string) => (colorized ? paint(value, ANSI.dim) : value);
+  const lines: string[] = [title, dim(`${ruleDefinitions.length} rules`)];
 
-  const header = `${"Rule ID".padEnd(ruleWidth)}${gap}${"Severity".padEnd(severityWidth)}${gap}${"Category".padEnd(categoryWidth)}${gap}Description`;
-  const separator = `${"-".repeat(ruleWidth)}${gap}${"-".repeat(severityWidth)}${gap}${"-".repeat(categoryWidth)}${gap}${"-".repeat(descriptionWidth)}`;
-  const lines: string[] = [title, `${ruleDefinitions.length} rules`, "", colorized ? paint(header, ANSI.bold) : header, colorized ? paint(separator, ANSI.dim) : separator];
+  for (const [category, categoryRules] of Map.groupBy(ruleDefinitions, (rule) => rule.category)) {
+    lines.push("", `${colorized ? paint(category, ANSI.bold) : category} ${dim(`(${categoryRules.length})`)}`);
 
-  for (const rule of ruleDefinitions) {
-    const severity = severityOverrides.get(rule.id) ?? rule.severity;
-    const descriptionLines = wrapWords(rule.description, descriptionWidth);
-    const ruleCell = rule.id.padEnd(ruleWidth);
-    const severityCell = severity.padEnd(severityWidth);
-    const categoryCell = rule.category.padEnd(categoryWidth);
-    const firstLine = colorized
-      ? `${paint(ruleCell, ANSI.bold)}${gap}${severity === "off" ? paint(severityCell, ANSI.dim) : severityPaint(severity as Severity, severityCell)}${gap}${paint(categoryCell, ANSI.dim)}${gap}${descriptionLines[0]}`
-      : `${ruleCell}${gap}${severityCell}${gap}${categoryCell}${gap}${descriptionLines[0]}`;
-    lines.push(firstLine);
-    for (const continuation of descriptionLines.slice(1)) {
-      lines.push(colorized ? `${descriptionIndent}${paint(continuation, ANSI.dim)}` : `${descriptionIndent}${continuation}`);
+    for (const rule of categoryRules) {
+      const severity = severityOf(rule);
+      const severityCell = severity.padEnd(severityWidth);
+      const description = fitDescription(rule.description, width ? width - descriptionStart : undefined);
+      const cells = [
+        severity === "off" || !colorized ? dim(severityCell) : severityPaint(severity as Severity, severityCell),
+        gap,
+        colorized ? paint(rule.id.padEnd(ruleWidth), ANSI.bold) : rule.id.padEnd(ruleWidth),
+        " ",
+        dim(sourceOf(rule).padEnd(sourceWidth)),
+        description ? `${gap}${dim(description)}` : "",
+      ];
+      lines.push(`${indent}${cells.join("")}`.trimEnd());
     }
   }
 
   return lines.join("\n");
+}
+
+function fitDescription(description: string, room: number | undefined): string {
+  const text = description.trim().replace(/\s+/g, " ").replace(/\.$/, "");
+  if (room === undefined || text.length <= room) return text;
+  if (room < 16) return "";
+  return `${text.slice(0, room - 1).trimEnd()}…`;
 }
 
 function renderCounts(report: ScanReport, colorized: boolean): string {

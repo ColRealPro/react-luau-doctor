@@ -160,6 +160,18 @@ test("rules list JSON and rules configuration commands operate on project config
   }]);
 });
 
+test("rules list groups rules by category and sorts them by id", () => {
+  const listed = run(["rules", "list", "--json"]);
+  expect(listed.status, listed.stderr).toBe(0);
+  const rows = JSON.parse(listed.stdout) as Array<{ id: string; category: string }>;
+  const categories = [...new Set(rows.map((row) => row.category))];
+  expect(rows.filter((row, index) => row.category !== rows[index - 1]?.category).length).toBe(categories.length);
+  for (const category of categories) {
+    const ids = rows.filter((row) => row.category === category).map((row) => row.id);
+    expect(ids).toEqual(ids.toSorted((a, b) => a.localeCompare(b)));
+  }
+});
+
 test("skill install writes and refreshes the agent skill", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "react-luau-doctor-skill-"));
   onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));

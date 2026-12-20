@@ -23,7 +23,7 @@ const SEVERITIES = new Set<RuleSetting>([
 const SCOPES = new Set<ScanScope>(["full", "files", "changed", "lines"]);
 const BLOCKING_LEVELS = new Set<BlockingLevel>(["error", "warning", "none"]);
 
-const CATEGORIES = new Set<Category>([
+export const CATEGORIES = new Set<Category>([
   "Correctness",
   "Hooks",
   "Effects",

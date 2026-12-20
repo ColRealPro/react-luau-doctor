@@ -34,6 +34,7 @@
 
 ### Changed
 
+- `rules list` groups rules under a heading for each category, shows whether each severity comes from the defaults or your project config, and keeps each description to one line
 - If several findings come from the same mistake, the score only counts it once. You still see every finding, and the summary tells you how many were grouped
 - Scanning a folder now skips hidden folders like `.worktrees`
 - `no-array-index-as-key` is now a warning that only reports position keys in lists your code filters, sorts, shuffles, or shifts with inserts and removals, including state lists changed by their setters and children added with `table.insert`. It no longer reports fixed slots, lists that never change order, dictionaries, or children that only render their props, and it points at the line that moves the items

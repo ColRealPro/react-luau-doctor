@@ -6,6 +6,7 @@ import path from "node:path";
 import packageJson from "../package.json";
 
 import {
+  CATEGORIES,
   effectiveSeverity,
   loadConfigWithSource,
   normalizeCategory,
@@ -812,14 +813,22 @@ function runRulesCommand(argv: string[]): void {
     }
 
     const severityMap = ruleSeverityMap(config);
+    const projectRules = new Set(rules.filter((rule) => config.rules?.[rule.id] !== undefined).map((rule) => rule.id));
 
-    const filtered = rules.filter((rule) => {
-      if (category && rule.category !== category) return false;
+    const categoryOrder = [...CATEGORIES];
+    const filtered = rules
+      .filter((rule) => {
+        if (category && rule.category !== category) return false;
 
-      if (configured && config.rules?.[rule.id] === undefined) return false;
+        if (configured && config.rules?.[rule.id] === undefined) return false;
 
-      return true;
-    });
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          categoryOrder.indexOf(a.category) - categoryOrder.indexOf(b.category) ||
+          a.id.localeCompare(b.id),
+      );
 
     if (json) {
       process.stdout.write(
@@ -837,7 +846,7 @@ function runRulesCommand(argv: string[]): void {
       );
     } else
       process.stdout.write(
-        `${renderRulesList(filtered, process.stdout.columns ?? 120, severityMap, shouldUseColor(noColor))}\n`,
+        `${renderRulesList(filtered, process.stdout.columns, severityMap, shouldUseColor(noColor), projectRules)}\n`,
       );
 
     return;
