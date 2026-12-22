@@ -49,7 +49,8 @@ try {
   }
   assert.ok([...files].every(file => !/^(skills|src|tests|node_modules)\//.test(String(file))), "Unexpected development or removed files in package");
 
-  run(["tar", "-xzf", path.join(temporary, entry.filename)]);
+  // GNU tar reads the drive letter of an absolute Windows path as a remote host
+  run(["tar", "-xzf", entry.filename]);
   const installed = path.join(temporary, "package");
   run([process.execPath, "install", "--production"], installed);
   const cli = path.join(installed, "dist/cli.js");
