@@ -27,6 +27,102 @@ const store = dedent`
 ruleTester("react-luau/effect-needs-cleanup", {
   valid: [
     {
+      name: "every way to loop over connections releases them",
+      code: dedent`
+        local function Component()
+          React.useEffect(function()
+            local connections = {}
+            table.insert(connections, workspace.ChildAdded:Connect(print))
+            return function() for i = 1, #connections do connections[i]:Disconnect() end end
+          end, {})
+          React.useEffect(function()
+            local connections = {}
+            table.insert(connections, workspace.ChildAdded:Connect(print))
+            return function() for _, connection: RBXScriptConnection in connections do (connection :: any):Disconnect() end end
+          end, {})
+          React.useEffect(function()
+            local connections = {}
+            table.insert(connections, workspace.ChildAdded:Connect(print))
+            return function() for _, connection in next, connections do if connection.Connected then print(connection) end connection:Disconnect() end end
+          end, {})
+          React.useEffect(function()
+            local connections = {}
+            table.insert(connections, workspace.ChildAdded:Connect(print))
+            return function() while #connections > 0 do table.remove(connections):Disconnect() end end
+          end, {})
+        end
+      `,
+    },
+    {
+      name: "stale guards in a table field or a counter",
+      code: dedent`
+        local function Component(props)
+          local run = React.useRef(0)
+          React.useEffect(function()
+            local state = { alive = true }
+            task.delay(1, function() if state.alive then props.onDone() end end)
+            return function() state.alive = false end
+          end, { props.onDone })
+          React.useEffect(function()
+            local current = run.current
+            task.delay(1, function() if run.current == current then props.onDone() end end)
+            return function() run.current += 1 end
+          end, { props.onDone })
+        end
+      `,
+    },
+    {
+      name: "Instances that destroy themselves and connections of a cancelled tween",
+      code: dedent`
+        local TweenService = game:GetService("TweenService")
+        local function Component(props)
+          React.useEffect(function()
+            local sound = Instance.new("Sound")
+            sound.Parent = workspace
+            sound.Ended:Connect(function() sound:Destroy() end)
+            sound:Play()
+          end, {})
+          React.useEffect(function()
+            local tween = TweenService:Create(props.frame, TweenInfo.new(1), { Transparency = 1 })
+            tween.Completed:Connect(print)
+            tween:Play()
+            return function() tween:Cancel() end
+          end, { props.frame })
+        end
+      `,
+    },
+    {
+      name: "an owner kept in a ref",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local Bag = require(script.Parent.Bag)
+          local function Component()
+            local bagRef = React.useRef(nil)
+            if not bagRef.current then bagRef.current = Bag.new() end
+            React.useEffect(function()
+              local bag = bagRef.current
+              bag:Add(workspace.ChildAdded:Connect(print))
+              return function() bagRef.current:Clean() end
+            end, {})
+            React.useEffect(function()
+              bagRef.current:Add(workspace.ChildRemoved:Connect(print))
+            end, {})
+            return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "Bag.luau": dedent`
+          local Bag = {}
+          Bag.__index = Bag
+          function Bag.new() return setmetatable({ items = {} }, Bag) end
+          function Bag:Add(item) table.insert(self.items, item) end
+          function Bag:Clean() for _, item in self.items do item:Disconnect() end end
+          return Bag
+        `,
+      },
+    },
+    {
       name: "cleanup through a class and a subscribe function declared next to the component",
       code: dedent`
         local Bag = {}
@@ -806,6 +902,54 @@ ruleTester("react-luau/effect-needs-cleanup", {
     },
   ],
   invalid: [
+    {
+      name: "cleanup that looks similar but releases nothing",
+      code: dedent`
+        local function Component()
+          React.useEffect(function()
+            local connections = {}
+            table.insert(connections, workspace.ChildAdded:Connect(print))
+            return function() for i = 1, #connections do print(connections[i]) end end
+          end, {})
+          React.useEffect(function()
+            local state = { alive = true }
+            task.delay(1, function() print("done") end)
+            return function() state.alive = false end
+          end, {})
+        end
+      `,
+      errors: [{ line: 4 }, { line: 9 }],
+    },
+    {
+      name: "an owner kept in a ref that is cleaned only on unmount while the effect runs again",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local Bag = require(script.Parent.Bag)
+          local function Component(props)
+            local bagRef = React.useRef(nil)
+            if not bagRef.current then bagRef.current = Bag.new() end
+            React.useEffect(function()
+              bagRef.current:Add(props.signal:Connect(print))
+            end, { props.signal })
+            React.useEffect(function()
+              return function() bagRef.current:Clean() end
+            end, {})
+            return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "Bag.luau": dedent`
+          local Bag = {}
+          Bag.__index = Bag
+          function Bag.new() return setmetatable({ items = {} }, Bag) end
+          function Bag:Add(item) table.insert(self.items, item) end
+          function Bag:Clean() for _, item in self.items do item:Disconnect() end end
+          return Bag
+        `,
+      },
+      errors: [{ line: 7, file: "Component.luau" }],
+    },
     {
       name: "an effect passed through a custom hook",
       code: dedent`

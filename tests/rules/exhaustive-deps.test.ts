@@ -482,6 +482,30 @@ ruleTester("react-luau/exhaustive-deps", {
   ],
   invalid: [
     {
+      name: "writing a property needs its object, not the property",
+      code: dedent`
+        local function Component(props)
+          local gui = props.gui
+          React.useEffect(function()
+            gui.Enabled = props.open
+          end, { props.open })
+        end
+      `,
+      errors: [{ line: 5, message: "React.useEffect dependency table is missing gui" }],
+    },
+    {
+      name: "hooks aliased several at a time",
+      code: dedent`
+        local React = require(script.Parent.React)
+        local useEffect, useState = React.useEffect, React.useState
+        local function Component(props)
+          local count = useState(0)
+          useEffect(function() print(props.name, count) end, {})
+        end
+      `,
+      errors: [{ line: 5 }],
+    },
+    {
       name: "a named callback is checked like an inline one",
       code: dedent`
         local function Component(props)

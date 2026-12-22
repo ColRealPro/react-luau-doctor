@@ -77,6 +77,10 @@ function normalizeCapturedPath(
   return normalized;
 }
 
+function isWritten(node: SyntaxNode): boolean {
+  return node.parent?.type === "variable_list" && node.parent.parent?.type === "assignment_statement" && node.namedChildren[1]?.text !== "current";
+}
+
 function capturedDependencyPaths(
   callback: SyntaxNode,
   available: Set<string>,
@@ -106,7 +110,12 @@ function capturedDependencyPaths(
       const rootNode = rootIdentifierNode(node, root);
       if (!rootNode || isLocallyBoundOccurrence(rootNode, callback, root)) continue;
       if (!isRenderBinding(rootNode)) continue;
-      const capture = normalizeCapturedPath(pathBeforeFirstCall(node).text, stableVariables, externallyMutableRoots);
+      // Writing `gui.Enabled` reads `gui`, not the property
+      const path = pathBeforeFirstCall(node);
+      const written = path.id === node.id && isWritten(node);
+      const read = written ? node.namedChildren[0]! : path;
+      if (written && read.text === owner?.parameters[0]) continue;
+      const capture = normalizeCapturedPath(read.text, stableVariables, externallyMutableRoots);
       if (capture) captured.add(capture);
       continue;
     }

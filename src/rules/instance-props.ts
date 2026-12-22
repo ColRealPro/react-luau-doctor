@@ -124,9 +124,10 @@ export function instanceProps(context: RuleContext, component: FunctionInfo, pro
   const annotation = parameter?.type === "parameter" ? parameter.namedChildren[1] : undefined;
 
   for (const node of context.walk(component.node)) {
+    // Plain tables have no methods, so a call like `props.sound:Play()` shows an Instance or another object that owns its state
     if (node.type === "method_index_expression") {
       const [base, method] = node.namedChildren;
-      const name = method && INSTANCE_METHODS.has(method.text) ? member(base) : null;
+      const name = method && /^[A-Z]/.test(method.text) ? member(base) : null;
       if (name) result.add(name);
       continue;
     }

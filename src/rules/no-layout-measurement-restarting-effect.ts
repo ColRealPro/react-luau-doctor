@@ -215,8 +215,26 @@ function accumulates(context: RuleContext, effect: FunctionInfo, callback: Synta
   });
 }
 
+// Tweening to the measured size has to start again when the size changes, or it ends in the wrong place
+function tweensToMeasurement(context: RuleContext, effect: FunctionInfo, measured: Set<string>): boolean {
+  const names = new Set(measured);
+  const mentions = (node: SyntaxNode) => [...context.walk(node)].some((child) => child.type === "identifier" && names.has(child.text));
+
+  for (const node of ownNodes(context, effect)) {
+    if (node.type === "variable_declaration") {
+      if (mentions(node)) declarationNames(node).forEach((name) => names.add(name));
+      continue;
+    }
+    if (node.type !== "function_call" || !/:Create$/.test(context.getCallPath(node) ?? "")) continue;
+    const goal = context.callArguments(node)[2];
+    if (goal && mentions(goal)) return true;
+  }
+
+  return false;
+}
+
 // Work the effect starts that loses its progress when the effect restarts
-function startedAnimation(context: RuleContext, effect: FunctionInfo): string | null {
+function startedAnimation(context: RuleContext, effect: FunctionInfo, measured: Set<string>): string | null {
   for (const node of context.walk(effect.body!)) {
     if ((node.type === "while_statement" || node.type === "repeat_statement") && yields(context, node)) return "loop";
     if (node.type !== "function_call") continue;
@@ -225,7 +243,7 @@ function startedAnimation(context: RuleContext, effect: FunctionInfo): string | 
     const args = context.callArguments(node);
     const task = args.find((argument) => argument.type === "function_definition");
 
-    if (/:Play$/.test(path)) return "tween";
+    if (/:Play$/.test(path) && !tweensToMeasurement(context, effect, measured)) return "tween";
     if (path === "task.delay" || path === "delay") {
       if (args[0] && !/^0*(?:\.0*)?$/.test(args[0].text.trim())) return "timer";
     }
@@ -274,7 +292,7 @@ export const noLayoutMeasurementRestartingEffect: RuleDefinition = {
 
       if (measuredDeps.length === 0 || !returnsCleanup(context, effect)) continue;
 
-      const animation = startedAnimation(context, effect);
+      const animation = startedAnimation(context, effect, new Set(measuredDeps.map((dependency) => rootIdentifier(dependency.text)!)));
       if (!animation) continue;
 
       const names = [...new Set(measuredDeps.map((dependency) => dependency.sourceText))];

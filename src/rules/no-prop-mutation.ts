@@ -52,8 +52,8 @@ export const noPropMutation: RuleDefinition = {
           const path = propsPath(context, target, component, propsName);
           if (!path?.length) continue;
 
-          // A ref object passed in props is a mutable box the parent hands over to be written
-          if (path.length >= 2 && path.at(-1) === "current") continue;
+          // A ref passed in props is a mutable box the parent hands over, and what it holds is not props either
+          if (path.indexOf("current") >= 1) continue;
 
           let instances = instancePropsByComponent.get(component.node.id);
           if (!instances) {
@@ -64,9 +64,17 @@ export const noPropMutation: RuleDefinition = {
           // Setting properties on an Instance passed in props is imperative Roblox work, not a props change
           if (path.length >= 2 && instances.has(path[0])) continue;
 
+          // Only a type can tell `props.humanoid.WalkSpeed` on an Instance from the same field on a table
+          const mayBeInstance = path.length >= 2 && /^[A-Z]/.test(path.at(-1)!) && target.type === "dot_index_expression";
+          const owner = mayBeInstance ? target.namedChildren[0]!.sourceText : "";
+
           diagnostics.push({
             node: target,
             message: `This changes ${propsName}, which belong to the parent`,
+            ...(mayBeInstance ? {
+              severity: "warning" as const,
+              help: `Clone ${owner} before you change it. If it is an Instance, give the prop its type, such as ${path[0]}: Frame, and Doctor allows this`,
+            } : {}),
           });
         }
         continue;

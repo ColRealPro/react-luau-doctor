@@ -16,7 +16,7 @@ import type {
 } from "../types";
 
 import { nodeKey } from "../ast/walk";
-import { reactApiPath, resolveLocalFunction, unwrapExpression } from "../ast/local-values";
+import { reactApiPath, resolveLocalFunction, resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { moduleScope } from "../ast/called-code";
 import { guardConditions, isFixedValue, moduleInvariantVariables, moduleNameIsUnshadowed } from "./fixed-values";
 
@@ -86,6 +86,27 @@ function hookModuleImports(context: RuleContext): {
   }
 
   return { ignored, capitalized };
+}
+
+// `props.useItem(id)` is a callback from the parent, as in React's own rule, and
+// `Inventory:useItem(id)` is an action when the required module calls no hooks
+function isPlainMember(context: RuleContext, call: SyntaxNode): boolean {
+  const callee = call.namedChildren[0];
+  if (callee?.type !== "dot_index_expression" && callee?.type !== "method_index_expression") return false;
+
+  const object = callee.namedChildren[0];
+  if (object?.type !== "identifier") return false;
+
+  const value = resolveLocalValue(context, object)?.value;
+  if (value) {
+    const target = value.type === "function_call" && context.getCallPath(value) === "require" ? context.callArguments(value)[0] : null;
+    return Boolean(target) && resolveModuleReference(normalizeRequireTarget(target!.text, context), context.project.reactHookModules) === false;
+  }
+
+  for (let fn = context.nearestFunction(call); fn; fn = context.nearestFunction(fn.node)) {
+    if (fn.parameters.includes(object.text)) return fn.isComponent && fn.parameters[0] === object.text;
+  }
+  return false;
 }
 
 // A local function named like a hook that calls no hooks, even through other
@@ -1260,7 +1281,7 @@ export const rulesOfHooks: RuleDefinition = {
     const reachableReturns = new Map<number, SyntaxNode[]>();
     const typeAliases = localTypeAliases(context);
     const isHookCall = (rawPath: string, call: SyntaxNode): boolean => {
-      if (hookImports.ignored.has(rawPath)) return false;
+      if (hookImports.ignored.has(rawPath) || isPlainMember(context, call)) return false;
       if (isHookPath(context.resolveCallPath(rawPath))) return true;
 
       const fn = context.nearestFunction(call);

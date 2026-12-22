@@ -1561,6 +1561,14 @@ function calledRequiredModules(
   return result;
 }
 
+// Game code names plain actions like Inventory:useItem, which are no hooks when the module that
+// defines them never mentions another function named like a hook
+function definesOnlyActions(source: string): boolean {
+  const definition = /\bfunction\s+(?:[A-Za-z_]\w*\s*[.:]\s*)*use[A-Z0-9_]\w*|\buse[A-Z0-9_]\w*\s*=\s*function\b/g;
+
+  return !/\buse[A-Z0-9_]\w*/.test(source.replace(definition, "function"));
+}
+
 function findReactHookModules(records: SourceRecord[]): Map<string, boolean> {
   const hookRecords = records.filter((record) =>
     exportedUseFunctionName(record.source),
@@ -1592,6 +1600,9 @@ function findReactHookModules(records: SourceRecord[]): Map<string, boolean> {
   }
 
   const result = new Map<string, boolean>();
+
+  for (const record of records)
+    if (definesOnlyActions(record.source)) result.set(record.id, false);
 
   for (const record of hookRecords)
     result.set(record.id, provenReact.has(record.id));

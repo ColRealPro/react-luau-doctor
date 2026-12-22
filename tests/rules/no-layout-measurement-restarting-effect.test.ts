@@ -22,6 +22,25 @@ const measureHook = dedent`
 ruleTester("react-luau/no-layout-measurement-restarting-effect", {
   valid: [
     {
+      name: "a tween to the measured size",
+      code: dedent`
+        local TweenService = game:GetService("TweenService")
+        local function Component()
+          local ref = React.useRef(nil)
+          local height, setHeight = React.useState(0)
+          React.useEffect(function()
+            local size = UDim2.fromOffset(100, height)
+            local tween = TweenService:Create(ref.current, TweenInfo.new(1), { Size = size })
+            tween:Play()
+            return function() tween:Cancel() end
+          end, { height })
+          return React.createElement("Frame", { ref = ref }, {
+            Content = React.createElement("Frame", { [React.Change.AbsoluteSize] = function(rbx) setHeight(rbx.AbsoluteSize.Y) end }),
+          })
+        end
+      `,
+    },
+    {
       name: "a one-off recompute can restart on resize",
       code: dedent`
         local function Grid(props)

@@ -3,6 +3,37 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/rules-of-hooks", {
   valid: [
     {
+      name: "actions named like hooks in modules without hooks, and callbacks from props",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local Inventory = require(script.Parent.Inventory)
+          local useAbility = require(script.Parent.useAbility)
+          local function run(abilities)
+            for _, ability in abilities do useAbility(ability) end
+          end
+          local function Component(props)
+            return React.createElement("TextButton", {
+              [React.Event.Activated] = function()
+                Inventory:useItem(props.id)
+                props.useItem(props.id)
+                run(props.abilities)
+              end,
+            })
+          end
+          return Component
+        `,
+        "Inventory.luau": dedent`
+          local Inventory = {}
+          function Inventory:useItem(id) print(id) end
+          return Inventory
+        `,
+        "useAbility.luau": dedent`
+          return function(ability) print(ability) end
+        `,
+      },
+    },
+    {
       name: "anonymous callbacks outside a component decide their own caller, as renderHook does",
       code: dedent`
         local result = renderHook(function()
@@ -689,6 +720,28 @@ ruleTester("react-luau/rules-of-hooks", {
     },
   ],
   invalid: [
+    {
+      name: "a hook on a table of hooks called in a handler",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local Hooks = require(script.Parent.Hooks)
+          local function Component()
+            return React.createElement("TextButton", {
+              [React.Event.Activated] = function() Hooks.useCount() end,
+            })
+          end
+          return Component
+        `,
+        "Hooks.luau": dedent`
+          local React = require(script.Parent.React)
+          local Hooks = {}
+          function Hooks.useCount() return React.useState(0) end
+          return Hooks
+        `,
+      },
+      errors: [{ line: 5, file: "Component.luau" }],
+    },
     {
       name: "a hook stored on a table follows the rules too",
       code: dedent`

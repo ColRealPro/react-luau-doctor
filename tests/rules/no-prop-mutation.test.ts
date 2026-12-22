@@ -3,6 +3,19 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-prop-mutation", {
   valid: [
     {
+      name: "writing to what a ref from props holds, or to an object with methods",
+      code: dedent`
+        local function Component(props)
+          React.useEffect(function()
+            props.buttonRef.current.Visible = false
+            props.sound.Volume = 1
+            props.sound:Play()
+          end, { props.sound })
+          return React.createElement("Frame")
+        end
+      `,
+    },
+    {
       name: "source effects follow returned parameters, fresh reassignments, and casts",
       files: {
         "bump.luau": dedent`

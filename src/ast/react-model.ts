@@ -2,6 +2,7 @@ import { normalizeRequireTarget, requireTargetSegments, resolveModuleReference, 
 import type { SyntaxNode } from "../syntax";
 import type { FunctionInfo, ProjectModel, ReactModel, StateBinding } from "../types";
 import { loopBindingNames } from "./captures";
+import { unwrapExpression } from "./local-values";
 import { nodeKey, normalizeExpressionText, parameterBindingNames, sameNode, variableListTargets, walk } from "./walk";
 
 const REACT_HOOKS = new Set([
@@ -425,6 +426,16 @@ function importedHookKinds(
   return result;
 }
 
+// Pairs each name of `local a, b = x, y` with its value
+function declaredValues(declaration: SyntaxNode): Array<{ name: string; value: SyntaxNode }> {
+  const assignment = declaration.namedChildren.find((child) => child.type === "assignment_statement");
+  const values = assignment?.namedChildren.find((child) => child.type === "expression_list")?.namedChildren ?? [];
+
+  return variableListTargets(assignment?.namedChildren.find((child) => child.type === "variable_list"))
+    .slice(0, values.length)
+    .map((target, index) => ({ name: target.text, value: unwrapExpression(values[index]!) }));
+}
+
 export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin?: RequireOrigin): ReactModel {
   const reactNamespaces = new Set<string>();
   const reactRobloxNamespaces = new Set<string>();
@@ -445,16 +456,18 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
   const projectHookKinds = importedHookKinds(declarations, project, origin);
   let isReactFile = false;
 
-  for (const declaration of declarations) {
-    const text = declaration.text;
-    const requireMatch = text.match(/^\s*local\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*require\s*\((.*?)\)\s*$/s);
-    if (!requireMatch) continue;
-    const [, localName, target] = requireMatch;
+  const locals = declarations.flatMap(declaredValues);
+
+  for (const { name, value } of locals) {
+    const target = value.type === "function_call" && value.namedChildren[0]?.text === "require"
+      ? value.namedChildren.find((child) => child.type === "arguments")?.namedChildren[0]?.text
+      : undefined;
+    if (!target) continue;
     if (requireTargetContainsModule(target, "ReactRoblox")) {
-      reactRobloxNamespaces.add(localName);
+      reactRobloxNamespaces.add(name);
       isReactFile = true;
     } else if (requireTargetIsReact(target)) {
-      reactNamespaces.add(localName);
+      reactNamespaces.add(name);
       isReactFile = true;
     }
   }
@@ -474,14 +487,12 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
     }
   }
 
-  for (const declaration of declarations) {
-    const text = declaration.text;
-    const aliasMatch = text.match(/^\s*local\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*$/s);
-    if (!aliasMatch) continue;
-    const [, localName, namespace, member] = aliasMatch;
-    if (reactNamespaces.has(namespace) && REACT_MEMBERS.has(member)) aliases.set(localName, `React.${member}`);
+  for (const { name, value } of locals) {
+    const [namespace, member] = value.type === "dot_index_expression" ? value.namedChildren.map((child) => child.text) : [];
+    if (!namespace || !member) continue;
+    if (reactNamespaces.has(namespace) && REACT_MEMBERS.has(member)) aliases.set(name, `React.${member}`);
     if (reactRobloxNamespaces.has(namespace) && ["createRoot", "createPortal"].includes(member)) {
-      aliases.set(localName, `ReactRoblox.${member}`);
+      aliases.set(name, `ReactRoblox.${member}`);
     }
   }
 
