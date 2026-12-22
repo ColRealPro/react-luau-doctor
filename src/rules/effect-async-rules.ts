@@ -1,5 +1,6 @@
 import type { SyntaxNode } from "../syntax";
 import type { FixPreview, DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
+import { globalPath, isService, moduleScope } from "../ast/called-code";
 import { resolveLocalFunction, unwrapExpression } from "../ast/local-values";
 import { parameterBindingNames, variableListTargets } from "../ast/walk";
 import { knownYieldReason } from "../roblox-semantics";
@@ -276,13 +277,36 @@ function isGuardCondition(context: RuleContext, condition: SyntaxNode, local: Se
   });
 }
 
-function endsByLeaving(block: SyntaxNode | null): boolean {
-  const last = block?.namedChildren.at(-1);
+function leavesWhenOutdated(context: RuleContext, statement: SyntaxNode, local: Set<string>, exits = ["return_statement", "break_statement"]): boolean {
+  if (statement.type !== "if_statement") return false;
 
-  return last?.type === "return_statement" || last?.type === "break_statement";
+  const condition = statement.childForFieldName("condition");
+  const exit = statement.childForFieldName("consequence")?.namedChildren.at(-1)?.type ?? "";
+
+  return Boolean(condition && exits.includes(exit) && isGuardCondition(context, condition, local));
 }
 
-function isGuarded(context: RuleContext, setter: SyntaxNode, fn: FunctionInfo, local: Set<string>): boolean {
+// `for ... do task.wait() if cancelled then return end end` is still current once the loop ends
+function loopEndsWithCheck(context: RuleContext, loop: SyntaxNode, local: Set<string>, waits: ReachedCall[]): boolean {
+  if (!["for_statement", "while_statement", "repeat_statement"].includes(loop.type)) return false;
+
+  const last = loop.namedChildren.filter((child) => child.type === "block").at(-1)?.namedChildren.at(-1);
+  const waitsBefore = waits.some((entry) => (entry.via[0] ?? entry.call).endIndex <= loop.startIndex);
+
+  return Boolean(last && !waitsBefore && leavesWhenOutdated(context, last, local, ["return_statement"]));
+}
+
+// Reading a property of the world after the wait gives its value now, not an old one
+function readsLiveProperty(context: RuleContext, setter: SyntaxNode): boolean {
+  const [value] = context.callArguments(setter);
+  let root = value && unwrapExpression(value);
+  if (root?.type !== "dot_index_expression") return false;
+
+  while (root?.type === "dot_index_expression") root = root.namedChildren[0];
+  return Boolean(root && (globalPath(root, moduleScope(context)) === "workspace" || isService(root, "Workspace", context)));
+}
+
+function isGuarded(context: RuleContext, setter: SyntaxNode, fn: FunctionInfo, local: Set<string>, waits: ReachedCall[]): boolean {
   for (let current = setter; current.parent && current.id !== fn.node.id; current = current.parent) {
     const parent = current.parent;
 
@@ -302,11 +326,7 @@ function isGuarded(context: RuleContext, setter: SyntaxNode, fn: FunctionInfo, l
 
     for (const sibling of parent.namedChildren) {
       if (sibling.startIndex >= current.startIndex) break;
-      if (sibling.type !== "if_statement" || !endsByLeaving(sibling.childForFieldName("consequence"))) continue;
-
-      const condition = sibling.childForFieldName("condition");
-
-      if (condition && isGuardCondition(context, condition, local)) return true;
+      if (leavesWhenOutdated(context, sibling, local) || loopEndsWithCheck(context, sibling, local, waits)) return true;
     }
   }
 
@@ -360,7 +380,7 @@ export const noUnguardedAsyncSetState: RuleDefinition = {
 
           const wait = waits.find((entry) => (entry.via[0] ?? entry.call).endIndex <= node.startIndex);
 
-          if (!wait || isGuarded(context, node, fn, local)) continue;
+          if (!wait || isGuarded(context, node, fn, local, waits) || readsLiveProperty(context, node)) continue;
 
           reported.add(node.id);
 

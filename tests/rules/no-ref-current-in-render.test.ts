@@ -3,6 +3,21 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-ref-current-in-render", {
   valid: [
     {
+      name: "refs filled together behind the check of one of them",
+      code: dedent`
+        local function useOffset()
+          local bindingRef = React.useRef(nil)
+          local setterRef = React.useRef(nil)
+          if bindingRef.current == nil then
+            local binding, setter = React.createBinding(0)
+            bindingRef.current = binding
+            setterRef.current = setter
+          end
+          return bindingRef.current, setterRef.current
+        end
+      `,
+    },
+    {
       name: "guarded lazy ref initialization is allowed",
       code: dedent`
         local function AdvancedValid(props)

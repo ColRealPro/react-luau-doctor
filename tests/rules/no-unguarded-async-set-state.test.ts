@@ -3,6 +3,47 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-unguarded-async-set-state", {
   valid: [
     {
+      name: "a check at the end of every loop turn also covers the code after the loop",
+      code: dedent`
+        local function Component(props)
+          local flash, setFlash = React.useState(false)
+          React.useEffect(function()
+            local cancelled = false
+            task.spawn(function()
+              for index = 1, 3 do
+                setFlash(index % 2 == 1)
+                task.wait(0.1)
+                if cancelled then
+                  return
+                end
+              end
+              setFlash(false)
+            end)
+            return function()
+              cancelled = true
+            end
+          end, { props.id })
+          return React.createElement("Frame", { Visible = flash })
+        end
+      `,
+    },
+    {
+      name: "a live engine property read after the wait is not an old result",
+      code: dedent`
+        local function useSize()
+          local size, setSize = React.useState(nil)
+          React.useEffect(function()
+            local connection = workspace.CurrentCamera.Changed:Connect(function()
+              task.wait()
+              setSize(workspace.CurrentCamera.ViewportSize)
+            end)
+            return function() connection:Disconnect() end
+          end, {})
+          return size
+        end
+      `,
+    },
+    {
       name: "results checked against a cleanup flag or a counter, or threads cancelled in cleanup",
       code: dedent`
         local function useTarget(store, id)

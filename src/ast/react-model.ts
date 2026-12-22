@@ -597,7 +597,10 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
     const rawPath = call.childForFieldName("name")?.text ?? "";
     const path = resolvePath(rawPath, aliases, reactNamespaces, reactRobloxNamespaces);
     if (path !== "React.createElement") continue;
-    const element = normalizeExpressionText(call.childForFieldName("arguments")?.namedChildren[0]?.text ?? "");
+    const component = call.childForFieldName("arguments")?.namedChildren[0];
+    const inline = component?.type === "function_definition" && functionByNode.get(nodeKey(component));
+    if (inline) inline.isComponent = true;
+    const element = normalizeExpressionText(component?.text ?? "");
     if (!/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(element)) continue;
     for (const info of functionsByPath.get(element) ?? []) info.isComponent = true;
   }

@@ -320,6 +320,10 @@ function dependencyPathsWithAliases(
 
 const PURE_DERIVED_CALL = /^(?:math\.(?!random(?:seed)?$)[A-Za-z_][A-Za-z0-9_]*|string\.[A-Za-z_][A-Za-z0-9_]*|table\.(?:find|concat|clone|create|isfrozen|pack)|(?:Color3|Vector2|Vector3|UDim|UDim2|CFrame|BrickColor|Rect|NumberRange|NumberSequence|ColorSequence|TweenInfo|Font|Ray|Region3|PhysicalProperties)\.[A-Za-z_][A-Za-z0-9_]*|[^:]+:(?:ToHSV|Lerp|Dot|Cross|FuzzyEq|Inverse|ToObjectSpace|ToWorldSpace))$/;
 
+// Calls that give a new table each time, and calls that give a value which compares by content
+const FRESH_TABLE_CALL = /^(?:table\.(?:clone|create|pack)|string\.split)$/;
+const PLAIN_VALUE_CALL = /^(?:tostring|tonumber|type|typeof|select)$/;
+
 /** Engine and library calls that only compute a value from their arguments */
 export function isPureCallPath(path: string): boolean {
   return PURE_DERIVED_CALL.test(path);
@@ -786,7 +790,8 @@ export const exhaustiveDeps: RuleDefinition = {
           if (/^(?:table\.)?unpack$/.test(normalizeExpressionText(called.text))) continue;
 
           const calledPath = normalizeExpressionText(called.text);
-          if (isPureCallPath(context.resolveCallPath(calledPath))) continue;
+          const resolvedPath = context.resolveCallPath(calledPath);
+          if (PLAIN_VALUE_CALL.test(resolvedPath) || (isPureCallPath(resolvedPath) && !FRESH_TABLE_CALL.test(resolvedPath))) continue;
 
           if (expression.type === "function_call" && callNameNode(expression).type !== "method_index_expression") {
             reportedAsCalls.add(resolveAliasPath(calledPath, transparentAliases));

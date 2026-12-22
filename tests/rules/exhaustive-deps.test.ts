@@ -4,6 +4,16 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/exhaustive-deps", {
   valid: [
     {
+      name: "a call that gives plain text or a number can be listed",
+      code: dedent`
+        local function Component(props)
+          React.useEffect(function()
+            print(props.level)
+          end, { props.level, tostring(props.level), tonumber(props.level) })
+        end
+      `,
+    },
+    {
       name: "recognizes aliases, assigned custom hooks, and memo-wrapped components",
       code: dedent`
         local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -481,6 +491,17 @@ ruleTester("react-luau/exhaustive-deps", {
     },
   ],
   invalid: [
+    {
+      name: "a listed copy of a table is new on every render",
+      code: dedent`
+        local function Component(props)
+          React.useEffect(function()
+            print(props.items)
+          end, { props.items, table.clone(props.items) })
+        end
+      `,
+      errors: [{ line: 4, column: 23 }],
+    },
     {
       name: "writing a property needs its object, not the property",
       code: dedent`

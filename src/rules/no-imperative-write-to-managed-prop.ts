@@ -10,6 +10,9 @@ interface ManagedElement {
   props: Map<string, SyntaxNode>;
 }
 
+// The player changes these too, so the prop cannot tell what they hold, and only a write can set them back
+const PLAYER_EDITED = new Set(["TextBox.Text", "ScrollingFrame.CanvasPosition"]);
+
 const STABLE_HOOKS = new Set(["React.useRef", "React.useBinding"]);
 
 function contains(outer: SyntaxNode, inner: SyntaxNode): boolean {
@@ -157,6 +160,7 @@ export const noImperativeWriteToManagedProp: RuleDefinition = {
         for (const element of managed.get(owner.ref.id) ?? []) {
           const field = element.props.get(property.text);
           const value = field && fieldValue(field);
+          if (PLAYER_EDITED.has(`${element.className}.${property.text}`)) continue;
           if (!field || !value || isBinding(context, value) || !changesBetweenRenders(context, value, component)) continue;
 
           const written = values[index];

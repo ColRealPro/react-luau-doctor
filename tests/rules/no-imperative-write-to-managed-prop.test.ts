@@ -3,6 +3,21 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-imperative-write-to-managed-prop", {
   valid: [
     {
+      name: "text the player edits has to be set back by hand",
+      code: dedent`
+        local function Component(props)
+          local box = React.useRef(nil)
+          return React.createElement("TextBox", {
+            ref = box,
+            Text = props.text,
+            [React.Event.FocusLost] = function()
+              box.current.Text = ""
+            end,
+          })
+        end
+      `,
+    },
+    {
       name: "constant and binding props, and properties the element leaves alone",
       code: dedent`
         local START = UDim2.fromScale(0, 0)

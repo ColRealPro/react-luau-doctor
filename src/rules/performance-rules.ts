@@ -31,6 +31,7 @@ import { isHighFrequencyRunServiceCall } from "../roblox-semantics";
 import { perFrameLoop } from "../ast/binding-returns";
 import { knownBinding } from "./binding-rules";
 import { isBooleanExpression } from "./forwarding-effects";
+import { operatorOf } from "./or-default-after-arithmetic";
 import { resolveLocalFunction } from "../ast/local-values";
 
 import {
@@ -597,12 +598,18 @@ function rarelyChanges(context: RuleContext, setterCall: SyntaxNode): boolean {
   const argument = context.callArguments(setterCall)[0];
   if (!argument) return true;
 
-  const value = unwrapExpression(argument);
+  const value = resolveValue(argument, moduleScope(context))?.node ?? unwrapExpression(argument);
   if (["string", "number", "nil"].includes(value.type) || isBooleanExpression(value)) return true;
 
-  return value.type === "function_call" &&
-    /^math\.(?:ceil|floor|round)$/.test(context.getCallPath(value) ?? "") &&
-    readsClock(value, moduleScope(context));
+  return isRounded(value, context) && readsClock(value, moduleScope(context));
+}
+
+// `math.floor(x)`, also after adding a whole number to it
+function isRounded(value: SyntaxNode, context: RuleContext): boolean {
+  if (value.type === "binary_expression" && /^[+-]$/.test(operatorOf(value) ?? ""))
+    return value.namedChildren.every((side) => /^\d+$/.test(side.text) || isRounded(unwrapExpression(side), context));
+
+  return value.type === "function_call" && /^math\.(?:ceil|floor|round)$/.test(context.getCallPath(value) ?? "");
 }
 
 export const rerenderHighFrequencyState: RuleDefinition = {

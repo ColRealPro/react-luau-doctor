@@ -26,6 +26,7 @@ import {
   CONDITIONAL_TYPES,
   containsNode,
   declarationNames,
+  fieldName,
   findAncestorBetween,
   isHookPath,
   isNestedInsideFunction,
@@ -479,7 +480,8 @@ function staticModuleTables(context: RuleContext): Set<string> {
       }
       declarations.add(name);
       const expression = expressions[index];
-      if (expression && tableConstructorHasStableArity(expression))
+      // A table a call returned while the module loaded, which the uses below only ever read
+      if (expression && (tableConstructorHasStableArity(expression) || unwrapExpression(expression).type === "function_call"))
         candidates.add(name);
     });
   }
@@ -896,6 +898,11 @@ function loopIterationIsProvablyStable(
         .every((value) => /^-?\d+(?:\.\d+)?$/.test(value!.trim()))
     )
       return true;
+
+    // The first name is the counter, the rest are the bounds
+    const values = numeric.namedChildren.slice(1);
+    if (values.length > 1 && values.every((value) => isFixedValue(value, owner, moduleScope(context))))
+      return true;
   }
 
   const clause = loop.namedChildren.find(
@@ -1240,6 +1247,11 @@ function callbackReceiver(context: RuleContext, fnNode: SyntaxNode): string | nu
   return reactApiPath(context, call) ?? (rawPath ? context.resolveCallPath(rawPath) : null);
 }
 
+function isUncalledTableFunction(context: RuleContext, fnNode: SyntaxNode): boolean {
+  const field = fnNode.parent?.type === "field" ? fieldName(fnNode.parent) : null;
+  return Boolean(field) && !context.findCalls().some((call) => context.getCallPath(call)?.split(/[.:]/).at(-1) === field);
+}
+
 function nestedCallbackDiagnostic(
   context: RuleContext,
   call: SyntaxNode,
@@ -1340,6 +1352,8 @@ export const rulesOfHooks: RuleDefinition = {
         // does, so it only breaks the rules when a component or hook encloses it
         const owner = fn && enclosingComponentOrHook(fn, context);
         if (fn && fn.node.parent?.type === "arguments" && !owner) continue;
+        // The same goes for a function in a table, such as a story, that this file never calls
+        if (fn && !owner && isUncalledTableFunction(context, fn.node)) continue;
 
         const protectedCall = fn && protectedCallOf(context, fn.node);
 

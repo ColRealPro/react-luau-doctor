@@ -3,6 +3,54 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/rules-of-hooks", {
   valid: [
     {
+      name: "a component written inline in createElement can use hooks",
+      code: dedent`
+        local children = {
+          Input = React.createElement(function()
+            local value, setValue = React.useState("")
+            return React.createElement("TextBox", { Text = value, PlaceholderText = setValue })
+          end),
+        }
+        return function()
+          return React.createElement("Frame", {}, children)
+        end
+      `,
+    },
+    {
+      name: "a loop over values fixed while the module loads runs the same hooks every render",
+      code: dedent`
+        local Definitions = require(script.Parent.Definitions)
+        local KEYS = Definitions.list()
+        local slots = 0
+        for _, size in { 2, 4 } do
+          slots = math.max(slots, size)
+        end
+        local function Component(props)
+          for index = 1, slots do
+            React.useMemo(function() return props.items[index] end, { props.items, index })
+          end
+          for _, key in KEYS do
+            React.useMemo(function() return props.items[key] end, { props.items, key })
+          end
+          return nil
+        end
+      `,
+    },
+    {
+      name: "a table function nothing here calls may be rendered by whoever reads the table",
+      code: dedent`
+        return function(controls)
+          return {
+            controls = controls,
+            story = function(props)
+              local value = React.useMemo(function() return props.value end, { props.value })
+              return value
+            end,
+          }
+        end
+      `,
+    },
+    {
       name: "actions named like hooks in modules without hooks, and callbacks from props",
       files: {
         "Component.luau": dedent`
@@ -732,6 +780,37 @@ ruleTester("react-luau/rules-of-hooks", {
     },
   ],
   invalid: [
+    {
+      name: "a loop over a module table that a function changes",
+      code: dedent`
+        local KEYS = require(script.Parent.Definitions).list()
+        local function add(key)
+          table.insert(KEYS, key)
+        end
+        local function Component(props)
+          for _, key in KEYS do
+            React.useMemo(function() return props.items[key] end, { props.items, key })
+          end
+          return React.createElement("Frame", { onClick = add })
+        end
+      `,
+      errors: [{ line: 7, column: 5 }],
+    },
+    {
+      name: "a table function called as a helper",
+      code: dedent`
+        local function build()
+          local helpers = {
+            read = function()
+              return React.useState(0)
+            end,
+          }
+          return helpers.read()
+        end
+        return build
+      `,
+      errors: [{ line: 4, column: 14 }],
+    },
     {
       name: "a hook on a table of hooks called in a handler",
       files: {

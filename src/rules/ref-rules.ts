@@ -22,6 +22,16 @@ function isNilGuard(condition: SyntaxNode, refName: string): boolean {
   return text === `${target}==nil` || text === `nil==${target}` || text === `not${target}`;
 }
 
+// Refs filled together, such as a binding and its setter, share the check of one of them
+function fillsGuardedRef(block: SyntaxNode, condition: SyntaxNode): boolean {
+  return andOperands(condition).some((operand) => block.namedChildren.some((statement) => {
+    const name = statement.type === "assignment_statement"
+      ? normalizeExpressionText(assignmentLeft(statement.text)).match(/^([A-Za-z_][A-Za-z0-9_]*)\.current$/)?.[1]
+      : undefined;
+    return Boolean(name && isNilGuard(operand, name));
+  }));
+}
+
 function isNilGuardedLazyInit(node: SyntaxNode, refName: string): boolean {
   let current = node.parent;
   let previous = node;
@@ -31,6 +41,7 @@ function isNilGuardedLazyInit(node: SyntaxNode, refName: string): boolean {
       ? current.childForFieldName("condition")
       : null;
     if (condition && andOperands(condition).some((operand) => isNilGuard(operand, refName))) return true;
+    if (condition && previous.type === "block" && fillsGuardedRef(previous, condition)) return true;
     if (current.type === "function_definition" || current.type === "function_declaration") return false;
     previous = current;
     current = current.parent;

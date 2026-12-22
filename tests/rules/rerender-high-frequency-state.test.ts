@@ -3,6 +3,26 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/rerender-high-frequency-state", {
   valid: [
     {
+      name: "a named constant or a whole number of the clock changes rarely",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local Mode = { Idle = 0, Moving = 1 }
+        local function Component()
+          local mode, setMode = React.useState(Mode.Idle)
+          local step, setStep = React.useState(1)
+          React.useEffect(function()
+            local connection = RunService.Heartbeat:Connect(function()
+              local current = math.floor(os.clock() % 4) + 1
+              setMode(Mode.Moving)
+              setStep(current)
+            end)
+            return function() connection:Disconnect() end
+          end, {})
+          return React.createElement("Frame", { LayoutOrder = mode + step })
+        end
+      `,
+    },
+    {
       name: "high-frequency state ignores a provable one-shot guard",
       code: dedent`
         local RunService = game:GetService("RunService")

@@ -27,6 +27,88 @@ const store = dedent`
 ruleTester("react-luau/effect-needs-cleanup", {
   valid: [
     {
+      name: "a connection kept in a ref or a table in a ref is released through it",
+      code: dedent`
+        local function Component(props)
+          local connection = React.useRef(nil)
+          local watched = React.useRef(nil)
+          React.useEffect(function()
+            local changed = props.item.Changed:Connect(props.onChange)
+            connection.current = changed
+            return function()
+              connection.current:Disconnect()
+            end
+          end, { props.item, props.onChange })
+          React.useEffect(function()
+            watched.current = { connection = props.item.Removed:Connect(props.onRemove) }
+          end, {})
+          React.useEffect(function()
+            return function()
+              watched.current.connection:Disconnect()
+            end
+          end, {})
+        end
+      `,
+    },
+    {
+      name: "destroying the objects an effect made releases their connections",
+      code: dedent`
+        local function Component(props)
+          React.useEffect(function()
+            local actions = {}
+            for _, name in props.names do
+              local action = props.menu:AddAction(name)
+              action.Triggered:Connect(props.onTriggered)
+              table.insert(actions, action)
+            end
+            return function()
+              for _, action in actions do
+                action:Destroy()
+              end
+            end :: any
+          end, { props.names, props.menu, props.onTriggered })
+        end
+      `,
+    },
+    {
+      name: "a flag kept in a list stops the task",
+      code: dedent`
+        local function Component(props)
+          React.useEffect(function()
+            local live = { true }
+            task.delay(1, function()
+              if live[1] then
+                props.onDone()
+              end
+            end)
+            return function()
+              live[1] = false
+            end
+          end, { props.onDone })
+        end
+      `,
+    },
+    {
+      name: "a mounted flag set by another effect stops a task that starts once",
+      code: dedent`
+        local function Component(props)
+          local mounted = React.useRef(true)
+          React.useEffect(function()
+            return function()
+              mounted.current = false
+            end
+          end, {})
+          React.useEffect(function()
+            task.delay(1, function()
+              if mounted.current then
+                props.onDone()
+              end
+            end)
+          end, {})
+        end
+      `,
+    },
+    {
       name: "a class from a package that is not installed",
       code: dedent`
         local React = require(script.Parent.React)
@@ -916,6 +998,28 @@ ruleTester("react-luau/effect-needs-cleanup", {
     },
   ],
   invalid: [
+    {
+      name: "a mounted flag set by another effect does not stop the task of an earlier run",
+      code: dedent`
+        local function Component(props)
+          local mounted = React.useRef(true)
+          React.useEffect(function()
+            return function()
+              mounted.current = false
+            end
+          end, {})
+          React.useEffect(function()
+            task.spawn(function()
+              while mounted.current do
+                task.wait(1)
+                props.onTick()
+              end
+            end)
+          end, { props.onTick })
+        end
+      `,
+      errors: [{ line: 9, column: 5 }],
+    },
     {
       name: "cleanup that looks similar but releases nothing",
       code: dedent`
