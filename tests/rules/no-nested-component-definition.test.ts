@@ -32,7 +32,7 @@ ruleTester("react-luau/no-nested-component-definition", {
           return React.createElement("Frame", nil, rows)
         end
       `,
-      errors: [{ line: 2, message: "Row is defined inside List and rendered as a component type" }],
+      errors: [{ line: 2, message: "Row is defined inside List" }],
     },
     {
       name: "child component declared inside render",
@@ -45,7 +45,7 @@ ruleTester("react-luau/no-nested-component-definition", {
         end
       `,
       errors: [
-        { line: 2, column: 18, message: "NestedCard is defined inside Component and rendered as a component type" },
+        { line: 2, column: 18, message: "NestedCard is defined inside Component" },
       ],
     },
   ],

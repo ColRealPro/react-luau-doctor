@@ -82,7 +82,7 @@ ruleTester("react-luau/no-unguarded-async-set-state", {
         {
           line: 6,
           column: 7,
-          message: "setTarget runs after store.waitFor(id):expect yields in an event handler, so an outdated result can land after newer state",
+          message: "setTarget can overwrite newer state with an old result from store.waitFor(id):expect",
           severity: "warning",
           highlights: [{ line: 5, column: 22, endLine: 5, endColumn: 46 }],
         },
@@ -103,7 +103,7 @@ ruleTester("react-luau/no-unguarded-async-set-state", {
         end
       `,
       errors: [
-        { line: 6, column: 7, message: "setHumanoid runs after player.CharacterAdded:Wait yields in a thread the effect never cancels, so an outdated result can land after newer state" },
+        { line: 6, column: 7, message: "setHumanoid can overwrite newer state with an old result from player.CharacterAdded:Wait" },
       ],
     },
   ],

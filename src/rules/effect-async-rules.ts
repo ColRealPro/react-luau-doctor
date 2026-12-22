@@ -59,7 +59,7 @@ function yieldsIn(context: RuleContext, fn: FunctionInfo): ReachedCall[] {
 }
 
 const YIELD_EXPLANATION =
-  "React runs effects one at a time, so while this one waits, the rest of your UI stops updating. Its cleanup also does not exist until the wait is over";
+  "In dev mode React-Luau throws an error when an effect yields. In a live game nothing stops it, and because React does one thing at a time, no part of your UI can update until the wait is over";
 
 export const noYieldInEffect: RuleDefinition = {
   id: "react-luau/no-yield-in-effect",
@@ -69,7 +69,7 @@ export const noYieldInEffect: RuleDefinition = {
 
   guidance: {
     explanation: YIELD_EXPLANATION,
-    help: "Move the waiting code into task.spawn and cancel that thread in the effect's cleanup",
+    help: "Move the waiting code into task.spawn, and cancel the thread in the effect's cleanup",
   },
 
   run(context) {
@@ -92,12 +92,12 @@ export const noYieldInEffect: RuleDefinition = {
           ? {
               node: reportedCallNode(context, site),
               highlights: entries.map((entry) => callNameNode(entry.call)),
-              message: `${calledLocalName(context, site)} runs inside an effect and calls ${path}, which can yield`,
-              explanation: `${describeReach(context, first)}. ${YIELD_EXPLANATION}`,
+              message: `${calledLocalName(context, site)} calls ${path} inside an effect, which yields`,
+              explanation: `${YIELD_EXPLANATION}\n${describeReach(context, first)}`,
             }
           : {
               node: callNameNode(first.call),
-              message: `${path} can yield inside an effect`,
+              message: `${path} yields inside an effect`,
             });
       }
     }
@@ -122,7 +122,6 @@ end, { userId })`,
 \t\ttask.cancel(thread)
 \tend
 end, { userId })`,
-  note: "Cancelling the thread stops an old request from setting state",
 };
 
 const SCHEDULERS = new Set(["task.spawn", "task.defer", "task.delay"]);
@@ -326,8 +325,8 @@ export const noUnguardedAsyncSetState: RuleDefinition = {
   description: "State set after an effect's thread or handler yields must check the effect is still current",
 
   guidance: {
-    explanation: "An old result can arrive after a newer one and replace it, so the UI ends up showing outdated data",
-    help: "Cancel spawned threads in the effect's cleanup. For event handlers, count the requests and only set state from the newest one",
+    explanation: "Requests do not always finish in the order they started. A slow old request can finish after a newer one and replace the new result with outdated data",
+    help: "Cancel the request when the effect ends. If several requests can overlap, remember which one started last and ignore the others",
   },
 
   run(context) {
@@ -369,15 +368,13 @@ export const noUnguardedAsyncSetState: RuleDefinition = {
           diagnostics.push({
             node: callNameNode(node),
             highlights: [callNameNode(wait.call)],
-            message: kind === "thread"
-              ? `${setter} runs after ${path} yields in a thread the effect never cancels, so an outdated result can land after newer state`
-              : `${setter} runs after ${path} yields in an event handler, so an outdated result can land after newer state`,
+            message: `${setter} can overwrite newer state with an old result from ${path}`,
             explanation: kind === "thread"
-              ? "If the effect runs again while this thread is waiting, both threads finish and either one can set state last. The UI can end up showing the old result"
-              : "Two events can be waiting at once, and the older one can finish last and replace the newer result. Disconnecting in cleanup does not stop a call that is already waiting",
+              ? "The effect can run again while the old request is still waiting. If the old request finishes last, it replaces the new result with outdated data"
+              : "The event can fire again while the first request is still waiting. If the first request finishes last, it replaces the new result with outdated data",
             help: kind === "thread"
-              ? "Keep the thread and cancel it in the effect's cleanup"
-              : "Count the requests and only set state when this one is still the newest",
+              ? "Cancel the thread in the effect's cleanup"
+              : "Give each request a number, and ignore every result except the one from the newest request",
             fixPreview: kind === "thread" ? CANCEL_THREAD_PREVIEW : undefined,
           });
         }

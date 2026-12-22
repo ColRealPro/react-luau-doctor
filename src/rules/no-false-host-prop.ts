@@ -188,8 +188,8 @@ export const noFalseHostProp: RuleDefinition = {
 
   guidance: {
     explanation:
-      "Without an `or` fallback, `condition and value` is false whenever the condition is false. React-Luau assigns false to the Instance as is, and Roblox throws for properties like numbers, strings and UDim2. Only nil resets a property to its default",
-    help: "Use an if expression that gives nil, like `if condition then value else nil`, or add an `or` fallback",
+      "When the condition is false, this expression gives false instead of nothing. Roblox cannot store false in this property, so React-Luau throws an error",
+    help: "Write if condition then value else nil, which leaves the property at its default",
   },
 
   run(context) {
@@ -217,12 +217,11 @@ export const noFalseHostProp: RuleDefinition = {
         diagnostics.push({
           node: fieldNameNode(field),
           highlights: [condition],
-          message: `${name} becomes false when ${conditionText} is false, and Roblox cannot assign false to a ${className}'s ${name}`,
+          message: `${name} is set to false when ${conditionText} is false`,
           fixPreview: {
             kind: "exact",
             before: `${name} = ${value.sourceText.trim()}`,
             after: `${name} = if ${conditionText} then ${resultText} else nil`,
-            note: "nil leaves the property at its default instead of erroring",
           },
         });
       }

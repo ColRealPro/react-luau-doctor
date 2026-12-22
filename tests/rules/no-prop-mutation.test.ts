@@ -396,7 +396,7 @@ ruleTester("react-luau/no-prop-mutation", {
         return Registered
       `,
       errors: [
-        { line: 2, column: 30, help: "Give the parent a callback prop that registers the value and returns a function to unregister it, then call that function from the effect cleanup", fixPreview: {"kind":"pattern","before":"React.useEffect(function()\n\ttable.insert(props.registry.current, instance)\nend, { instance })","after":"React.useEffect(function()\n\treturn props.register(instance)\nend, { instance })","note":"register adds the value in the parent and returns a function that removes it, so unmounted children leave the list"} },
+        { line: 2, column: 30, help: "Give the parent a callback that adds the value and returns a function to remove it. Return that function from the effect", fixPreview: {"kind":"pattern","before":"React.useEffect(function()\n\ttable.insert(props.registry.current, instance)\nend, { instance })","after":"React.useEffect(function()\n\treturn props.register(instance)\nend, { instance })","note":"props.register returns the function that removes the value"} },
       ],
     },
     {

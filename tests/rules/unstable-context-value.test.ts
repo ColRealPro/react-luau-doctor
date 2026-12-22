@@ -42,7 +42,7 @@ ruleTester("react-luau/unstable-context-value", {
         end
       `,
       errors: [
-        { file: "Component.luau", line: 8, column: 50, message: "This provider gets a new value every time the component renders", severity: "warning" },
+        { file: "Component.luau", line: 8, column: 50, message: "This provider gets a new value on every render", severity: "warning" },
       ],
     },
   ],

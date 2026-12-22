@@ -429,9 +429,8 @@ export const noDerivedStateEffect: RuleDefinition = {
     "Avoid copying render-known derived values into state from an effect",
 
   guidance: {
-    explanation: "The component renders with the old value first, then renders again once the effect sets the new one. That is an extra render, and the UI is briefly out of date",
-    help: "Calculate the value during render and remove the state and the effect. Wrap it in useMemo if the calculation is slow",
-    caveat: "Keep the state if the delay is on purpose, for example to debounce or animate",
+    explanation: "The component first renders with the old value, then the effect sets the state and makes it render again. Calculating the value during render gives the right result the first time",
+    help: "Calculate it during render, then delete the state and the effect. Use useMemo if the calculation is slow",
   },
 
   run(context) {
@@ -504,7 +503,7 @@ export const noDerivedStateEffect: RuleDefinition = {
             kind: "pattern" as const,
             before: setterCall.sourceText,
             after: `local ${targetState} = ${argument.sourceText}`,
-            note: `Remove the useState line for ${targetState} too, and the effect if it does nothing else`,
+            note: `Delete the useState line for ${targetState} too`,
           },
         });
       }
@@ -546,16 +545,15 @@ export const noDerivedStateEffect: RuleDefinition = {
 
         if (hidden.some((name) => !listed.has(name))) continue;
 
-        const sources = sourceNames.slice(0, 3).join(", ");
         const condition = latch.condition.sourceText.trim();
         const shown = condition.length <= 40 && !condition.includes("\n") ? `\`${condition}\`` : "its condition";
 
         diagnostics.push({
           node: callNameNode(setterCall),
           severity: "suggestion" as const,
-          message: `${setter}() copies a value derived from ${sources} into state only while ${shown} holds, so ${targetState} keeps its old value once that stops`,
-          explanation: `Nothing sets ${targetState} when ${shown} stops holding, so it no longer follows ${sources}. Keeping the last value on purpose, for example for an exit animation, is fine`,
-          help: `Calculate ${targetState} during render instead, or reset it in the effect when ${shown} stops holding`,
+          message: `${targetState} keeps its old value when ${shown} is no longer true`,
+          explanation: `${setter}() only runs while ${shown} is true, and nothing resets ${targetState} afterwards`,
+          help: `Calculate ${targetState} during render, or reset it in the effect`,
         });
       }
     }
@@ -573,8 +571,8 @@ export const noSelfUpdatingEffect: RuleDefinition = {
     "Effects should not unconditionally update state in a way that schedules themselves again",
 
   guidance: {
-    explanation: "The effect changes the value that makes it run, so it runs again and the component can keep rerendering forever",
-    help: "Move the update to the event that should cause it, or calculate the value during render. If it has to stay in the effect, only set the state when the value is really different",
+    explanation: "Setting this state causes another render, and that render runs this effect again. It repeats forever, or until the value stops changing",
+    help: "Move the update into the event that causes it, or calculate the value during render",
   },
 
   run(context) {
@@ -609,7 +607,7 @@ export const noSelfUpdatingEffect: RuleDefinition = {
 
             diagnostics.push({
               node: callNameNode(setterCall),
-              message: `${binding.setterName}() updates ${binding.valueName}, which is also in this effect's dependency table`,
+              message: `${binding.setterName}() changes ${binding.valueName}, which runs this effect again`,
             });
           }
         }
@@ -635,8 +633,8 @@ export const noSelfUpdatingEffect: RuleDefinition = {
 
           diagnostics.push({
             node: callNameNode(setterCall),
-            message: `${binding.setterName}() unconditionally changes ${binding.valueName} in an effect that runs after every render`,
-            help: "Give the effect a dependency table, or move the update to the event that should cause it",
+            message: `${binding.setterName}() changes ${binding.valueName} in an effect that runs after every render`,
+            help: "Give the effect a dependency table, or move the update into the event that causes it",
           });
         }
       }
@@ -655,8 +653,8 @@ export const noEffectWithFreshDeps: RuleDefinition = {
     "Dependency tables should not contain reference values recreated during render",
 
   guidance: {
-    explanation: "Tables and functions are only equal to themselves, so one created during render is new every time. The hook then runs on every render, as if it had no dependency table",
-    help: "Create it inside the hook and list the plain values it uses, or move it outside the component if it uses none. Use useMemo or useCallback when other code needs it too",
+    explanation: "React checks whether a table or function is the same object, not whether its contents match. One created during render is a new object every time, so the hook does its work again on every render",
+    help: "Create it inside the hook and list the plain values it uses. If other code needs it too, wrap it in useMemo or useCallback",
   },
 
   run(context) {
@@ -674,7 +672,7 @@ export const noEffectWithFreshDeps: RuleDefinition = {
 
         diagnostics.push({
           node: dependency,
-          message: `${path} depends on${label || " an inline value"} that can be a new ${kind} when the component renders`,
+          message: `${path} depends on${label || " an inline value"}, which is a new ${kind} on every render`,
         });
       }
     };
@@ -717,8 +715,8 @@ export const noMutableInDeps: RuleDefinition = {
     "Mutable ref.current values do not belong in hook dependency tables",
 
   guidance: {
-    explanation: "Changing ref.current does not cause a render, so React never compares the new value and the hook does not run again",
-    help: "Remove it from the table and read ref.current inside the hook. Keep the value in state if the hook has to run when it changes",
+    explanation: "Changing ref.current does not cause a render, and React only checks dependencies when it renders. It misses the change, or notices it much later",
+    help: "Remove it from the table and read it inside the hook. If the hook has to run when the value changes, keep the value in state instead",
   },
 
   run(context) {
@@ -754,7 +752,7 @@ export const noMutableInDeps: RuleDefinition = {
 
         diagnostics.push({
           node: dependency,
-          message: `${dependency.sourceText.trim()} can change without a render, so listing it does not make the hook run again`,
+          message: `${dependency.sourceText.trim()} is listed as a dependency`,
         });
       }
     }

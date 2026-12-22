@@ -28,10 +28,10 @@ ruleTester("react-luau/or-default-after-arithmetic", {
         {
           line: 2,
           column: 17,
-          message: "or 1 never applies because * runs first, so a nil props.size errors instead of falling back",
+          message: "or 1 never applies because * runs first",
           fixPreview: { before: "0.5 * props.size or 1", after: "0.5 * (props.size or 1)" },
         },
-        { line: 3, column: 18, message: "or 0 never applies because - runs first, so a nil props.offset errors instead of falling back" },
+        { line: 3, column: 18, message: "or 0 never applies because - runs first" },
       ],
     },
     {
@@ -41,7 +41,7 @@ ruleTester("react-luau/or-default-after-arithmetic", {
           return React.createElement("TextLabel", { Text = "Level " .. tostring(props.level) or "" })
         end
       `,
-      errors: [{ line: 2, column: 52, message: 'or "" never applies because .. runs first and its result is never nil' }],
+      errors: [{ line: 2, column: 52, message: 'or "" never applies because .. runs first' }],
     },
   ],
 });

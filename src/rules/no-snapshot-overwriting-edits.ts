@@ -315,9 +315,9 @@ export const noSnapshotOverwritingEdits: RuleDefinition = {
   description: "Effects should not copy a store snapshot into state that handlers edit, since every store change discards those edits",
 
   guidance: {
-    explanation: "The hook returns a new table on every store change, even when the fields this effect uses stay the same. The effect then runs again and replaces what the user was editing",
-    help: "List only the fields the effect uses, or select them with a hook that only changes when they do",
-    caveat: "A field dependency only changes when the store replaces that field's table. If the store mutates nested tables in place, select the field with a hook that copies it",
+    explanation: "The hook returns a new table when anything in the store changes, even fields this effect does not use. The effect then runs again and replaces what the user was editing",
+    help: "List only the store fields the effect uses, so other changes do not run it",
+    caveat: "The store has to replace a table when it changes. If it edits the table in place, React cannot see the change",
   },
 
   run(context) {
@@ -420,13 +420,13 @@ export const noSnapshotOverwritingEdits: RuleDefinition = {
         diagnostics.push({
           node: dependency,
           highlights: overwritten,
-          message: `${snapshot} is a new table after every ${hook}() store change, so this effect keeps overwriting ${stateText} and discards edits from ${editorText}`,
+          message: `This effect overwrites ${stateText} whenever anything in ${hook}() changes`,
           summary: `Unrelated store changes reset ${stateText}`,
-          explanation: `${hook}() copies its whole store each time any part of it changes. This effect depends on ${snapshot}, so it re-runs on those unrelated changes and replaces ${stateText}, which undoes changes from ${editorText}`,
+          explanation: `${hook}() returns a new table whenever anything in the store changes. This effect then runs again and replaces the changes made by ${editorText}`,
 
           help: fields
-            ? `Depend on ${listText(fields)} instead of ${snapshot}, or select ${fields.length === 1 ? "it" : "them"} with a hook that only changes when ${fields.length === 1 ? "it does" : "they do"}`
-            : `Build ${stateText} from the fields ${states.length === 1 ? "it edits" : "they edit"} and depend on those, or copy ${snapshot} only when editing starts`,
+            ? `List ${listText(fields)} instead of ${snapshot}`
+            : `Copy only the fields being edited into ${stateText}, and list those instead of ${snapshot}`,
 
           ...(narrowedDeps
             ? {
@@ -434,7 +434,6 @@ export const noSnapshotOverwritingEdits: RuleDefinition = {
                   kind: "exact" as const,
                   before: deps.sourceText,
                   after: narrowedDeps,
-                  note: "The effect then only re-runs when the fields it reads change",
                 },
               }
             : {}),

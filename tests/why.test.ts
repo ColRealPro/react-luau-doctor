@@ -18,7 +18,7 @@ test("why shows the reported line before the code it leads to", () => {
     highlights: [lineLocation(1, 1, 5)],
   };
 
-  const frame = renderWhyDiagnostic(source, diagnostic, false).split("\n\n")[2];
+  const frame = renderWhyDiagnostic(source, diagnostic, false).split("\n\n")[1];
 
   expect(frame).toMatch(/> 9 \| render\(\)\n\s+\| \^{6}\n[^]*> 1 \| load\(\)\n\s+\| \^{4}/);
   expect(frame).not.toContain("four");

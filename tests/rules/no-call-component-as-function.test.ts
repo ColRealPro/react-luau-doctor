@@ -93,7 +93,7 @@ ruleTester("react-luau/no-call-component-as-function", {
         end
       `,
       errors: [
-        { line: 9, column: 17, message: "alias is called directly instead of rendered as a component" },
+        { line: 9, column: 17, message: "alias is a component but is called like a function" },
       ],
     },
     {
@@ -107,7 +107,7 @@ ruleTester("react-luau/no-call-component-as-function", {
         end
       `,
       errors: [
-        { line: 3, column: 16, message: "PureChild is called directly instead of rendered as a component" },
+        { line: 3, column: 16, message: "PureChild is a component but is called like a function" },
       ],
     },
   ],

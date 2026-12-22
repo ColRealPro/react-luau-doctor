@@ -536,7 +536,7 @@ ruleTester("react-luau/exhaustive-deps", {
           line: 8,
           file: "Component.luau",
           message: "useSignal dependency table is missing visible",
-          help: "useSignal runs with an empty dependency table when its third argument is left out, so pass one with visible",
+          help: "Pass { visible } as the third argument of useSignal",
         },
         { line: 9, file: "Component.luau", message: "useBindingEffect dependency table is missing props.limit" },
       ],
@@ -580,7 +580,7 @@ ruleTester("react-luau/exhaustive-deps", {
           end, { onChange() })
         end
       `,
-      errors: [{ line: 5, severity: "warning", message: /dependency table calls onChange\(\)/ }],
+      errors: [{ line: 5, severity: "warning", message: /lists the result of onChange\(\)/ }],
     },
     {
       name: "calling a method in the dependency table does not list its receiver",
@@ -593,7 +593,7 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
       errors: [
-        { line: 5, message: /dependency table calls store:getVersion\(\)/ },
+        { line: 5, message: /lists the result of store:getVersion\(\)/ },
         { line: 5, message: /missing props\.store/ },
       ],
     },
@@ -630,7 +630,7 @@ ruleTester("react-luau/exhaustive-deps", {
           end
         `,
       },
-      errors: [{ line: 5, file: "Component.luau", message: "React.useEffect uses setPosition, which usePosition rebuilds from render values, so the callback can keep a stale copy" }],
+      errors: [{ line: 5, file: "Component.luau", message: "React.useEffect is missing setPosition, which usePosition creates again on every render" }],
     },
     {
       name: "results of hooks whose source is unavailable are ordinary dependencies, unless they are the updater of a pair",
@@ -688,7 +688,7 @@ ruleTester("react-luau/exhaustive-deps", {
         `,
       },
       errors: [
-        { line: 10, file: "Component.luau", message: /uses drag\.cancel, which useDrag rebuilds from render values/ },
+        { line: 10, file: "Component.luau", message: /is missing drag\.cancel, which useDrag creates again on every render/ },
         { line: 10, file: "Component.luau", message: "React.useEffect dependency table is missing drag.active" },
       ],
     },
@@ -777,7 +777,7 @@ ruleTester("react-luau/exhaustive-deps", {
           return useApi
         `,
       },
-      errors: [{ line: 5, file: "Component.luau", message: /uses api\.cancel, which useApi rebuilds from render values/ }],
+      errors: [{ line: 5, file: "Component.luau", message: /is missing api\.cancel, which useApi creates again on every render/ }],
     },
     {
       name: "a hook in the same file is followed the same way",
@@ -931,8 +931,8 @@ ruleTester("react-luau/exhaustive-deps", {
         }
       `,
       errors: [
-        { line: 2, column: 54, message: "React.useEffect builds its dependency table with unpack(...), so Doctor cannot check all of it", severity: "suggestion" },
-        { line: 10, column: 8, message: "React.useEffect captures memoized value memoizedCallback, memoizedValue without listing them directly, but their memo dependencies are already covered", severity: "suggestion" },
+        { line: 2, column: 54, message: "React.useEffect builds its dependency table with unpack(...)", severity: "suggestion" },
+        { line: 10, column: 8, message: "React.useEffect does not list memoizedCallback, memoizedValue", severity: "suggestion" },
         { line: 11, column: 56, message: "React.useEffect dependency table is missing memoizedValue", severity: "warning" },
         { line: 16, column: 53, message: "React.useEffect dependency table is missing props.total (from isComplete)", severity: "warning" },
       ],
@@ -985,7 +985,7 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
       errors: [
-        { line: 5, column: 51, message: "React.useEffect captures memoized value result without listing it directly, but its memo dependencies are already covered", severity: "suggestion" },
+        { line: 5, column: 51, message: "React.useEffect does not list result", severity: "suggestion" },
       ],
     },
     {
@@ -1040,7 +1040,7 @@ ruleTester("react-luau/exhaustive-deps", {
           end
         `,
       },
-      errors: [{ line: 8, file: "Component.luau", message: /uses bump, which useLatch rebuilds from render values/ }],
+      errors: [{ line: 8, file: "Component.luau", message: /is missing bump, which useLatch creates again on every render/ }],
     },
     {
       name: "a value reached through a derived local or a helper names that local",

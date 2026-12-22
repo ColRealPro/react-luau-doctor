@@ -127,9 +127,10 @@ export function locationText(context: RuleContext, call: SyntaxNode): string {
 export function describeReach(context: RuleContext, reached: ReachedCall): string {
   const steps = [...reached.via.slice(1), reached.call];
 
-  return reached.via
-    .map((site, index) => `${calledLocalName(context, site)} calls ${locationText(context, steps[index])}`)
-    .join(", then ");
+  return [
+    calledLocalName(context, reached.via[0]),
+    ...steps.map((call) => `${context.getCallPath(call) ?? "call"} (line ${call.startPosition.row + 1})`),
+  ].join(" → ");
 }
 
 export function calledLocalName(context: RuleContext, call: SyntaxNode): string {

@@ -48,7 +48,7 @@ ruleTester("react-luau/no-state-relay-effect", {
           return React.createElement("TextButton", { [React.Event.Activated] = function() setGoal(props.next) end })
         end
       `,
-      errors: [{ line: 2, message: "goal only exists so an effect can pass it to props.onGoal()" }],
+      errors: [{ line: 2, message: "goal only exists to pass a value to props.onGoal()" }],
     },
     {
       name: "a target set from a task only reaches the tween through an effect",
@@ -68,8 +68,8 @@ ruleTester("react-luau/no-state-relay-effect", {
         {
           line: 2,
           column: 9,
-          message: "goal only exists so an effect can pass it to setProgress()",
-          help: "Call setProgress() directly where setGoal() is called and remove goal and the effect",
+          message: "goal only exists to pass a value to setProgress()",
+          help: "Call setProgress() where you call setGoal(), then delete goal and the effect",
         },
       ],
     },

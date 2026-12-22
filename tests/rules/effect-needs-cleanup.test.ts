@@ -798,7 +798,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
         `,
         "Store.luau": store,
       },
-      errors: [{ line: 6, file: "Component.luau", message: "Effect creates subscription without matching returned cleanup", highlights: [{ line: 6, column: 3, endLine: 6, endColumn: 18 }, { line: 7, column: 3, endLine: 7, endColumn: 29 }] }],
+      errors: [{ line: 6, file: "Component.luau", message: "Effect creates subscription without cleaning it up", highlights: [{ line: 6, column: 3, endLine: 6, endColumn: 18 }, { line: 7, column: 3, endLine: 7, endColumn: 29 }] }],
     },
     {
       name: "a tween on the camera keeps running after the effect runs again or unmounts",
@@ -810,7 +810,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
           end, { props.fov })
         end
       `,
-      errors: [{ line: 4, column: 5, severity: "suggestion", message: "Effect creates tween on a shared Instance without matching returned cleanup" }],
+      errors: [{ line: 4, column: 5, severity: "suggestion", message: "Effect creates tween on a shared Instance without cleaning it up" }],
     },
     {
       name: "global settings an effect changes and never restores",
@@ -831,7 +831,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
       errors: [
         { line: 6, column: 5, severity: "suggestion", message: "Effect changes whether Enum.CoreGuiType.Backpack is shown but its cleanup never changes it back" },
         { line: 7, column: 5, severity: "suggestion", message: "Effect changes UserInputService.MouseBehavior but its cleanup never changes it back" },
-        { line: 8, column: 5, severity: "suggestion", message: "Effect creates deferred task without matching returned cleanup" },
+        { line: 8, column: 5, severity: "suggestion", message: "Effect creates deferred task without cleaning it up" },
         { line: 9, column: 7, severity: "suggestion", message: "Effect changes the gamepad cursor but its cleanup never changes it back" },
       ],
     },
@@ -846,7 +846,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
           end, { props.position })
         end
       `,
-      errors: [{ line: 3, column: 20, severity: "warning", message: "Effect creates parented Instance without matching returned cleanup" }],
+      errors: [{ line: 3, column: 20, severity: "warning", message: "Effect creates parented Instance without cleaning it up" }],
     },
     {
       name: "a new Instance kept in state or a ref and parented by the component is never destroyed",
@@ -901,7 +901,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
           line: 6,
           column: 7,
           severity: "warning",
-          message: "Effect drops a connection/subscription created in a nested function, so its cleanup cannot release it",
+          message: "Effect cleanup cannot reach the connection/subscription made in this nested function",
           highlights: [{ line: 6, column: 7, endLine: 6, endColumn: 58 }, { line: 11, column: 7, endLine: 11, endColumn: 21 }],
         },
       ],
@@ -918,7 +918,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
           end, { props.amount })
         end
       `,
-      errors: [{ line: 4, column: 7, severity: "warning", message: /Effect drops a delayed task created in a nested function/ }],
+      errors: [{ line: 4, column: 7, severity: "warning", message: /Effect cleanup cannot reach the delayed task/ }],
     },
     {
       name: "a connection handed to an object the cleanup never cleans",
@@ -1018,7 +1018,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
       errors: [
-        { line: 4, column: 24, endLine: 4, endColumn: 52, message: "Effect creates connection/subscription without matching returned cleanup", highlights: [{"line":4,"column":24,"endLine":4,"endColumn":52}] },
+        { line: 4, column: 24, endLine: 4, endColumn: 52, message: "Effect creates connection/subscription without cleaning it up", highlights: [{"line":4,"column":24,"endLine":4,"endColumn":52}] },
       ],
     },
     {
@@ -1062,7 +1062,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
       errors: [
-        { line: 3, column: 5, message: "Effect creates yielding spawned task without matching returned cleanup", severity: "warning", help: "The task can outlive the effect because it yields at task.wait. Cancel the task in returned cleanup if it must stop with the effect" },
+        { line: 3, column: 5, message: "Effect creates yielding spawned task without cleaning it up", severity: "warning", help: "The task keeps running after the effect because it yields at task.wait. Cancel the task in the effect's cleanup" },
       ],
     },
     {
@@ -1073,7 +1073,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
       errors: [
-        { line: 2, column: 30, message: "Effect creates deferred task without matching returned cleanup", severity: "suggestion", help: "The task is scheduled to run after the effect callback can finish. Cancel the task in returned cleanup if it must stop with the effect" },
+        { line: 2, column: 30, message: "Effect creates deferred task without cleaning it up", severity: "suggestion", help: "The task runs after the effect has finished. Cancel the task in the effect's cleanup" },
       ],
     },
     {
@@ -1084,7 +1084,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
       errors: [
-        { line: 2, column: 30, message: "Effect creates delayed task without matching returned cleanup", severity: "warning", help: "The task is scheduled to run after the effect callback can finish. Cancel the task in returned cleanup if it must stop with the effect" },
+        { line: 2, column: 30, message: "Effect creates delayed task without cleaning it up", severity: "warning", help: "The task runs after the effect has finished. Cancel the task in the effect's cleanup" },
       ],
     },
     {
@@ -1098,7 +1098,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
       errors: [
-        { line: 4, column: 5, message: "Effect creates ContextAction activation binding without matching returned cleanup", severity: "warning", help: "Call UnbindActivate with the same input type in cleanup" },
+        { line: 4, column: 5, message: "Effect creates ContextAction activation binding without cleaning it up", severity: "warning", help: "Call UnbindActivate with the same input type in the effect's cleanup" },
       ],
     },
     {
@@ -1110,7 +1110,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
       errors: [
-        { line: 3, column: 30, message: "Effect creates BindToSimulation connection without matching returned cleanup", severity: "warning", help: "Disconnect the returned connection in cleanup" },
+        { line: 3, column: 30, message: "Effect creates BindToSimulation connection without cleaning it up", severity: "warning", help: "Disconnect it in the effect's cleanup" },
       ],
     },
     {
@@ -1184,8 +1184,8 @@ ruleTester("react-luau/effect-needs-cleanup", {
         return { Direct = Direct, Named = Named }
       `,
       errors: [
-        { line: 3, column: 37, message: "Effect returns a connection/subscription instead of a cleanup function", severity: "error", fixPreview: {"kind":"pattern","before":"return signal:Connect(onChanged)","after":"local connection = signal:Connect(onChanged)\n\nreturn function()\n\tconnection:Disconnect()\nend","note":"React calls the returned value when the effect cleans up, so it has to be a function"} },
-        { line: 8, column: 24, severity: "error", fixPreview: {"kind":"pattern","before":"return signal:Connect(onChanged)","after":"local connection = signal:Connect(onChanged)\n\nreturn function()\n\tconnection:Disconnect()\nend","note":"React calls the returned value when the effect cleans up, so it has to be a function"} },
+        { line: 3, column: 37, message: "Effect returns a connection/subscription instead of a cleanup function", severity: "error", fixPreview: {"kind":"pattern","before":"return signal:Connect(onChanged)","after":"local connection = signal:Connect(onChanged)\n\nreturn function()\n\tconnection:Disconnect()\nend","note":"React calls the returned function on unmount and before the effect runs again"} },
+        { line: 8, column: 24, severity: "error", fixPreview: {"kind":"pattern","before":"return signal:Connect(onChanged)","after":"local connection = signal:Connect(onChanged)\n\nreturn function()\n\tconnection:Disconnect()\nend","note":"React calls the returned function on unmount and before the effect runs again"} },
       ],
     },
     {
@@ -1199,7 +1199,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
       errors: [
-        { line: 3, column: 5, message: "Effect creates connection/subscription without matching returned cleanup" },
+        { line: 3, column: 5, message: "Effect creates connection/subscription without cleaning it up" },
       ],
     },
     {
@@ -1221,7 +1221,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
       errors: [
-        { line: 4, column: 5, message: "Effect creates connection/subscription without matching returned cleanup", severity: "warning" },
+        { line: 4, column: 5, message: "Effect creates connection/subscription without cleaning it up", severity: "warning" },
         { line: 7, column: 5, severity: "suggestion" },
       ],
     },
@@ -1251,7 +1251,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
       errors: [
-        { line: 3, column: 5, message: "Effect creates yielding spawned task without matching returned cleanup", severity: "warning" },
+        { line: 3, column: 5, message: "Effect creates yielding spawned task without cleaning it up", severity: "warning" },
       ],
     },
     {
@@ -1277,9 +1277,9 @@ ruleTester("react-luau/effect-needs-cleanup", {
         {
           line: 5,
           column: 19,
-          message: "Effect creates looping tween without matching returned cleanup",
+          message: "Effect creates looping tween without cleaning it up",
           severity: "warning",
-          help: "The tween repeats forever, so it keeps changing props.part after the effect runs again or unmounts. Keep the tween and Cancel it in returned cleanup",
+          help: "The tween never stops changing props.part. Cancel the tween in the effect's cleanup",
         },
       ],
     },
@@ -1306,7 +1306,7 @@ ruleTester("react-luau/effect-needs-cleanup", {
         end
       `,
       errors: [
-        { line: 10, column: 5, message: "Effect creates connection/subscription without matching returned cleanup" },
+        { line: 10, column: 5, message: "Effect creates connection/subscription without cleaning it up" },
       ],
     },
     {
@@ -1335,11 +1335,11 @@ ruleTester("react-luau/effect-needs-cleanup", {
         {
           line: 5,
           column: 24,
-          message: "Effect returns cleanup for its connection/subscription on only some paths",
+          message: "Effect only cleans up its connection/subscription on some paths",
           severity: "warning",
-          help: "Return the cleanup on every path after the resource is made, or the runs that skip it leave the resource behind when the effect runs again or unmounts",
+          help: "Return the cleanup on every path",
         },
-        { line: 11, column: 24, message: "Effect returns cleanup for its connection/subscription on only some paths" },
+        { line: 11, column: 24, message: "Effect only cleans up its connection/subscription on some paths" },
       ],
     },
   ],

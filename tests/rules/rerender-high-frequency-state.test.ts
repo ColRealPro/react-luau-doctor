@@ -106,7 +106,7 @@ ruleTester("react-luau/rerender-high-frequency-state", {
         end
       `,
       errors: [
-        { line: 3, column: 39, message: "setCurrentTime runs every frame, so the component can rerender every frame while currentTime changes", category: "Performance" },
+        { line: 3, column: 39, message: "setCurrentTime() runs every frame", category: "Performance" },
       ],
     },
     {
@@ -145,8 +145,8 @@ ruleTester("react-luau/rerender-high-frequency-state", {
         end
       `,
       errors: [
-        { line: 3, message: "setProgress runs in a loop that waits one frame, so the component can rerender every frame while progress changes" },
-        { line: 4, message: /^setAngle runs in a loop that waits one frame/ },
+        { line: 3, message: "setProgress() runs every frame" },
+        { line: 4, message: /^setAngle\(\) runs every frame/ },
       ],
     },
   ],

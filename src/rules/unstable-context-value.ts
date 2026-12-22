@@ -11,8 +11,8 @@ export const unstableContextValue: RuleDefinition = {
     "Avoid recreating context reference values during render when identity matters",
 
   guidance: {
-    explanation: "A table created during render is new every time, so every component that reads this context rerenders even when nothing in it changed",
-    help: "Wrap the value in React.useMemo and list the values it is made from",
+    explanation: "React compares the context value by identity. A table created during render is new every time, so every component that reads this context rerenders, even when nothing inside the table changed",
+    help: "Wrap the value in React.useMemo, and list the values it is made from as dependencies",
   },
 
   run(context) {
@@ -52,7 +52,7 @@ export const unstableContextValue: RuleDefinition = {
       diagnostics.push({
         node: fieldNameNode(valueField),
         message:
-          "This provider gets a new value every time the component renders",
+          "This provider gets a new value on every render",
       });
     }
 

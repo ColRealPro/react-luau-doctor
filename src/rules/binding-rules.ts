@@ -147,9 +147,9 @@ export const noCreateBindingInRender: RuleDefinition = {
   description: "Preserve binding identity across function component renders",
 
   guidance: {
-    explanation: "Each render makes a new binding that starts over at its first value, and anything still using the old one stops updating",
+    explanation: "The component makes a brand new binding on every render, so the value goes back to the start. Code that still updates the old binding no longer changes the UI",
 
-    help: "Use React.useBinding, which returns the same binding on every render",
+    help: "Use React.useBinding, which keeps the same binding between renders",
   },
 
   run(context) {
@@ -182,10 +182,9 @@ export const noBindingGetValueInRender: RuleDefinition = {
     "Do not read binding snapshots during render except in hook initialization arguments",
 
   guidance: {
-    explanation: "getValue reads the binding once. The binding can change later without a render, so the UI keeps showing the old value",
+    explanation: "A binding can change without causing a render. Reading it here copies the value once, so the UI does not follow the binding when it changes",
 
-    help: "Pass the binding straight to the prop, or use binding:map(function(value) ... end) to calculate from it",
-    caveat: "getValue is fine in the first argument of useState, useRef and useBinding, and the second argument of useReducer, since only the first render uses it",
+    help: "Pass the binding straight to the property, or use binding:map(...) if you need to calculate something from it",
   },
 
   run(context) {
@@ -208,7 +207,7 @@ export const noBindingGetValueInRender: RuleDefinition = {
       return [
         {
           node: name,
-          message: `${receiver.sourceText}:getValue() reads the binding only once, during render`,
+          message: `${receiver.sourceText}:getValue() is called during render`,
         },
       ];
     });
@@ -302,9 +301,9 @@ export const noGetValueInBindingMap: RuleDefinition = {
   description: "Do not read another binding with getValue inside a binding map",
 
   guidance: {
-    explanation: "A mapped binding only updates when the binding it maps changes. Reading another binding with getValue does not follow that one, so the result stays outdated until something else changes",
+    explanation: "A map only runs again when the binding it was called on changes. When the other binding changes by itself, the property keeps showing the old result",
 
-    help: "Combine the bindings with React.joinBindings and read both from the joined values",
+    help: "Combine both bindings with React.joinBindings, so a change to either one updates the property",
   },
 
   run(context) {
@@ -326,10 +325,10 @@ export const noGetValueInBindingMap: RuleDefinition = {
       diagnostics.push({
         node: name!,
         severity: everyFrame ? "suggestion" : "warning",
-        message: `${receiver.sourceText}:getValue() reads a snapshot inside a binding map, so the mapped value does not update when ${receiver.sourceText} changes`,
+        message: `${receiver.sourceText}:getValue() is called inside a binding map`,
         help: everyFrame
-          ? `A binding this map joins updates every frame, so the snapshot only goes stale when those updates stop. Add ${receiver.sourceText} to React.joinBindings to keep it current either way`
-          : `Add ${receiver.sourceText} to React.joinBindings with the other bindings and read its value from the joined values`,
+          ? `Add ${receiver.sourceText} to React.joinBindings. Right now this only looks correct because the other binding updates every frame`
+          : `Add ${receiver.sourceText} to React.joinBindings and use its joined value`,
       });
     }
 
@@ -389,9 +388,9 @@ export const noBindingAsValue: RuleDefinition = {
   description: "Do not use a binding as if it were its current value",
 
   guidance: {
-    explanation: "A binding is an object that holds a value, not the value itself. Math, comparisons and constructors like UDim2.new need the value, so they error or give the wrong result",
+    explanation: "A binding is an object that holds a value, not the value itself. Math, field access and constructors like UDim2.new do not see the value inside it, so the code throws an error or gives the wrong result",
 
-    help: "Map the binding with binding:map(function(value) ... end), or join it with React.joinBindings when the value is needed inside another map",
+    help: "Use binding:map(function(value) ... end), which gives you the real value and runs again whenever it changes",
   },
 
   run(context) {
@@ -404,13 +403,16 @@ export const noBindingAsValue: RuleDefinition = {
       if (!use || !isBindingName(context, node)) continue;
 
       const insideMap = enclosingMapCallback(context, node) !== null;
+      const isWrite = node.parent?.parent?.type === "variable_list";
 
       diagnostics.push({
         node,
         message: `${node.text} is a binding, so this ${use} instead of its value`,
-        help: insideMap
-          ? `Add ${node.text} to React.joinBindings with the mapped bindings and use its value from the joined values`
-          : `Use ${node.text}:map(function(value) ... end) to compute from its value`,
+        help: isWrite
+          ? `Change the value with the setter that came with ${node.text}`
+          : insideMap
+          ? `Add ${node.text} to React.joinBindings and use its joined value`
+          : `Use ${node.text}:map(function(value) ... end)`,
       });
     }
 

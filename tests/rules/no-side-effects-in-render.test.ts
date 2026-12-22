@@ -357,7 +357,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
           return React.createElement("BillboardGui", { Adornee = attachment })
         end
       `,
-      errors: [{ line: 3 }, { line: 7, message: /FireServer performs/ }, { line: 8 }, { line: 9 }],
+      errors: [{ line: 3 }, { line: 7, message: /FireServer is a side effect/ }, { line: 8 }, { line: 9 }],
     },
     {
       name: "functions stored on table fields and rendered by their path are components",
@@ -382,8 +382,8 @@ ruleTester("react-luau/no-side-effects-in-render", {
         return createPage
       `,
       errors: [
-        { line: 4, column: 5, message: "RunService.Heartbeat:Connect performs a side effect directly during component render" },
-        { line: 11, column: 20, message: "Instance.new performs a side effect directly during component render" },
+        { line: 4, column: 5, message: "RunService.Heartbeat:Connect is a side effect, but it runs during render" },
+        { line: 11, column: 20, message: "Instance.new is a side effect, but it runs during render" },
       ],
     },
     {
@@ -396,7 +396,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
       errors: [
-        { line: 3, column: 3, message: "RunService.RenderStepped:Connect performs a side effect directly during component render" },
+        { line: 3, column: 3, message: "RunService.RenderStepped:Connect is a side effect, but it runs during render" },
       ],
     },
     {
@@ -433,9 +433,9 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
       errors: [
-        { line: 21, column: 5, message: "animate runs during render and calls TweenService:Create, which performs a side effect", explanation: "animate calls TweenService:Create at line 12. React can run a render more than once or throw it away, so this can happen twice, or for a component that never shows up", highlights: [{ line: 12, column: 5, endLine: 12, endColumn: 24 }, { line: 4, column: 18, endLine: 4, endColumn: 30 }] },
-        { line: 23, column: 9, message: "animate runs during render and calls TweenService:Create, which performs a side effect" },
-        { line: 25, column: 5, message: "animate runs during render and calls TweenService:Create, which performs a side effect" },
+        { line: 21, column: 5, message: "animate calls TweenService:Create during render, which is a side effect", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown\nanimate → TweenService:Create (line 12)", highlights: [{ line: 12, column: 5, endLine: 12, endColumn: 24 }, { line: 4, column: 18, endLine: 4, endColumn: 30 }] },
+        { line: 23, column: 9, message: "animate calls TweenService:Create during render, which is a side effect" },
+        { line: 25, column: 5, message: "animate calls TweenService:Create during render, which is a side effect" },
       ],
     },
     {
@@ -447,7 +447,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
       errors: [
-        { line: 2, column: 3, message: "Instance.new performs a side effect directly during component render" },
+        { line: 2, column: 3, message: "Instance.new is a side effect, but it runs during render" },
       ],
     },
     {
@@ -460,7 +460,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
       errors: [
-        { line: 3, column: 17, message: "TweenService:Create performs a side effect directly during component render" },
+        { line: 3, column: 17, message: "TweenService:Create is a side effect, but it runs during render" },
       ],
     },
     {
@@ -474,7 +474,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
       errors: [
-        { line: 4, column: 3, message: "fade:Play performs a side effect directly during component render" },
+        { line: 4, column: 3, message: "fade:Play is a side effect, but it runs during render" },
       ],
     },
     {
@@ -503,7 +503,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { line: 4, column: 3, message: "instance:flushAll runs during render and changes something outside this component", file: "Component.luau" },
+        { line: 4, column: 3, message: "instance:flushAll changes something outside this component during render", file: "Component.luau" },
       ],
     },
     {
@@ -533,7 +533,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { line: 4, column: 3, message: "performWork runs during render and changes something outside this component", file: "Component.luau" },
+        { line: 4, column: 3, message: "performWork changes something outside this component during render", file: "Component.luau" },
       ],
     },
     {
@@ -566,7 +566,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { line: 5, column: 3, message: "useImpureValue runs during render and changes something outside this component", file: "Component.luau" },
+        { line: 5, column: 3, message: "useImpureValue changes something outside this component during render", file: "Component.luau" },
       ],
     },
     {
@@ -581,7 +581,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
       errors: [
-        { line: 2, column: 50, message: "Instance.new performs a side effect inside a useMemo callback, which runs during render" },
+        { line: 2, column: 50, message: "Instance.new is a side effect, but it runs inside useMemo" },
       ],
     },
     {
@@ -641,7 +641,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { line: 5, column: 17, message: "Lookup.count runs during render and changes something outside this component", file: "Component.luau" },
+        { line: 5, column: 17, message: "Lookup.count changes something outside this component during render", file: "Component.luau" },
       ],
     },
     {
@@ -718,8 +718,8 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { line: 5, column: 20, message: "Registry.recentFor runs during render and changes something outside this component", file: "Component.luau" },
-        { line: 6, column: 5, message: "Registry.markSeen runs during render and changes something outside this component", file: "Component.luau" },
+        { line: 5, column: 20, message: "Registry.recentFor changes something outside this component inside useMemo", file: "Component.luau" },
+        { line: 6, column: 5, message: "Registry.markSeen changes something outside this component inside useMemo", file: "Component.luau" },
       ],
     },
     {
@@ -798,9 +798,9 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { file: "Component.luau", line: 9, column: 3, message: "Lib.mountLabel runs during render and changes something outside this component", severity: "error", explanation: "Lib.mountLabel makes the change at Lib.luau:37 (`label.Parent = parent`). React can run a render more than once or throw it away, so this can happen twice, or for a component that never shows up" },
-        { file: "Component.luau", line: 10, column: 3, message: "Lib.create runs during render and changes something outside this component", severity: "error", explanation: "Lib.create makes the change at Lib.luau:43 (`object[key] = value`). React can run a render more than once or throw it away, so this can happen twice, or for a component that never shows up" },
-        { file: "Component.luau", line: 11, column: 3, message: "Lib.renameTarget runs during render and changes something outside this component", severity: "error", explanation: "Lib.renameTarget calls renameWorld at Lib.luau:52, then renameWorld makes the change at Lib.luau:49 (`target.Name = \"Renamed\"`). React can run a render more than once or throw it away, so this can happen twice, or for a component that never shows up" },
+        { file: "Component.luau", line: 9, column: 3, message: "Lib.mountLabel changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown\nLib.mountLabel → label.Parent = parent (Lib.luau:37)" },
+        { file: "Component.luau", line: 10, column: 3, message: "Lib.create changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown\nLib.create → object[key] = value (Lib.luau:43)" },
+        { file: "Component.luau", line: 11, column: 3, message: "Lib.renameTarget changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown\nLib.renameTarget → renameWorld (Lib.luau:52) → target.Name = \"Renamed\" (Lib.luau:49)" },
       ],
     },
     {
@@ -866,7 +866,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { file: "Component.luau", line: 7, column: 58, message: "bump runs during render and changes something outside this component", severity: "error" },
+        { file: "Component.luau", line: 7, column: 58, message: "bump changes something outside this component during render", severity: "error" },
       ],
     },
   ],

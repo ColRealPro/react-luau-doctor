@@ -65,7 +65,7 @@ test("comments and Luau's parse error limit don't change analysis of surrounding
       file: "Parent.luau",
       line: 4,
       column: 39,
-      message: "React.memo cannot skip Child when value is created during render",
+      message: "value is new on every render, so React.memo cannot skip Child",
       severity: "warning"
     }
   ]);
@@ -102,7 +102,7 @@ test("specific Binding warning supersedes generic high-frequency state warning",
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "position updates very often and only sets properties, so every update rerenders the component for no reason",
+      message: "position only sets properties, so it can be a binding",
       severity: "warning"
     }
   ]);
@@ -141,7 +141,7 @@ test("high-frequency state warning remains when React reconciliation is required
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "setPosition runs every frame, so the component can rerender every frame while position changes",
+      message: "setPosition() runs every frame",
       severity: "warning"
     }
   ]);
@@ -190,7 +190,7 @@ test("mixed high-frequency state keeps generic warning and Binding candidate", a
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "setPosition runs every frame, so the component can rerender every frame while position changes",
+      message: "setPosition() runs every frame",
       severity: "warning"
     },
     {
@@ -198,7 +198,7 @@ test("mixed high-frequency state keeps generic warning and Binding candidate", a
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "Some uses of position only set properties, but others need the component to rerender",
+      message: "Some uses of position only set properties and can use a binding",
       severity: "suggestion"
     }
   ]);
@@ -242,7 +242,7 @@ test("a lower-severity Binding diagnostic does not hide a stronger high-frequenc
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "setPosition runs every frame, so the component can rerender every frame while position changes",
+      message: "setPosition() runs every frame",
       severity: "warning"
     },
     {
@@ -250,7 +250,7 @@ test("a lower-severity Binding diagnostic does not hide a stronger high-frequenc
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "position updates very often and only sets properties, so every update rerenders the component for no reason",
+      message: "position only sets properties, so it can be a binding",
       severity: "suggestion"
     }
   ]);
@@ -294,7 +294,7 @@ test("disabling the specific Binding rule preserves the high-frequency warning",
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "setPosition runs every frame, so the component can rerender every frame while position changes",
+      message: "setPosition() runs every frame",
       severity: "warning"
     }
   ]);
@@ -431,7 +431,7 @@ test("scans of part of a project keep transitive effects without caching a parti
         file: `${area}/${area}Component.luau`,
         line: 4,
         column: 3,
-        message: "performWork runs during render and changes something outside this component",
+        message: "performWork changes something outside this component during render",
       }]);
   }
 });

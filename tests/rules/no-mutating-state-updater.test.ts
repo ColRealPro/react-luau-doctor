@@ -110,7 +110,7 @@ ruleTester("react-luau/no-mutating-state-updater", {
         `,
       },
       errors: [
-        { line: 7, column: 5, message: "This updater changes the current state table through alias", file: "Component.luau" },
+        { line: 7, column: 5, message: "This updater changes the old state through alias", file: "Component.luau" },
       ],
     },
     {
@@ -132,7 +132,7 @@ ruleTester("react-luau/no-mutating-state-updater", {
         `,
       },
       errors: [
-        { line: 5, column: 5, message: "This updater changes the current state table through previous.enabled", file: "Component.luau" },
+        { line: 5, column: 5, message: "This updater changes the old state through previous.enabled", file: "Component.luau" },
       ],
     },
     {
@@ -156,7 +156,7 @@ ruleTester("react-luau/no-mutating-state-updater", {
         `,
       },
       errors: [
-        { line: 7, column: 5, message: "This updater changes the current state table through previous.items", file: "Component.luau" },
+        { line: 7, column: 5, message: "This updater changes the old state through previous.items", file: "Component.luau" },
       ],
     },
     {
@@ -178,7 +178,7 @@ ruleTester("react-luau/no-mutating-state-updater", {
         `,
       },
       errors: [
-        { line: 4, column: 5, message: "This updater changes the current state table through previous", file: "Component.luau" },
+        { line: 4, column: 5, message: "This updater changes the old state through previous", file: "Component.luau" },
       ],
     },
     {
@@ -202,7 +202,7 @@ ruleTester("react-luau/no-mutating-state-updater", {
         `,
       },
       errors: [
-        { line: 5, column: 5, message: "This updater changes the current state table through copy.items", file: "Component.luau" },
+        { line: 5, column: 5, message: "This updater changes the old state through copy.items", file: "Component.luau" },
       ],
     },
     {
@@ -226,8 +226,8 @@ ruleTester("react-luau/no-mutating-state-updater", {
         end
       `,
       errors: [
-        { line: 6, column: 7, message: "This updater changes the current state table through item.props.index" },
-        { line: 10, column: 9, message: "This updater changes the current state table through entry.tags" },
+        { line: 6, column: 7, message: "This updater changes the old state through item.props.index" },
+        { line: 10, column: 9, message: "This updater changes the old state through entry.tags" },
       ],
     },
   ],

@@ -14,8 +14,8 @@ export const noMemoWithoutDeps: RuleDefinition = {
   description: "useMemo and useCallback need a dependency table to keep their result between renders",
 
   guidance: {
-    explanation: "Without a dependency table React cannot tell when the result is still good, so it makes a new one on every render",
-    help: "Add a dependency table with the values the callback uses, or remove the hook if nothing needs a stable result",
+    explanation: "The dependency table tells React when it can reuse the last result. Without one, React does the work again on every render and the hook has no effect",
+    help: "Add a dependency table that lists the values the callback uses",
   },
 
   run(context) {

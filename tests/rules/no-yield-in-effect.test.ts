@@ -39,8 +39,8 @@ ruleTester("react-luau/no-yield-in-effect", {
         end
       `,
       errors: [
-        { line: 4, column: 43, message: "player.CharacterAdded:Wait can yield inside an effect", severity: "error" },
-        { line: 5, column: 17, message: "character:WaitForChild can yield inside an effect" },
+        { line: 4, column: 43, message: "player.CharacterAdded:Wait yields inside an effect", severity: "error" },
+        { line: 5, column: 17, message: "character:WaitForChild yields inside an effect" },
       ],
     },
     {
@@ -71,8 +71,8 @@ ruleTester("react-luau/no-yield-in-effect", {
         {
           line: 12,
           column: 7,
-          message: "onCharacter runs inside an effect and calls character:WaitForChild, which can yield",
-          explanation: "onCharacter calls build at line 9, then build calls character:WaitForChild at line 2. React runs effects one at a time, so while this one waits, the rest of your UI stops updating. Its cleanup also does not exist until the wait is over",
+          message: "onCharacter calls character:WaitForChild inside an effect, which yields",
+          explanation: "In dev mode React-Luau throws an error when an effect yields. In a live game nothing stops it, and because React does one thing at a time, no part of your UI can update until the wait is over\nonCharacter → build (line 9) → character:WaitForChild (line 2)",
           highlights: [{ line: 2, column: 16, endLine: 2, endColumn: 38 }],
         },
       ],

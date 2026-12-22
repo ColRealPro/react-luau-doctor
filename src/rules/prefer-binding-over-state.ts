@@ -2041,10 +2041,9 @@ export const preferBindingOverState: RuleDefinition = {
     "Prefer React.useBinding when proven external presentation streams do not need React reconciliation",
 
   guidance: {
-    explanation: "Every state change rerenders this component and its children. A binding sends the new value straight to the property without a render",
+    explanation: "Changing state makes React render the component again just to update a property. A binding updates the property directly, without a render",
 
-    caveat: "Keep the state if a change has to add, remove or swap components, or make an effect run",
-    help: "Use React.useBinding instead of useState, and binding:map(...) where the value is used in a calculation",
+    help: "Replace useState with React.useBinding, and use binding:map(...) for calculations",
   },
 
   run(context) {
@@ -2094,28 +2093,12 @@ export const preferBindingOverState: RuleDefinition = {
       seen.add(key);
 
       const hasBindingMode = hasExplicitBindingMode(summary);
-      const observedProperty = observedPropertyForCall(summary, call, context);
 
-      const hostFeedback =
-        summary.sourceKind === "instance-property" &&
-        isStrongHostFeedbackProperty(observedProperty);
-
-      const likelyContinuousProperty =
-        summary.sourceKind === "instance-property" &&
-        Boolean(
-          observedProperty &&
-          LIKELY_CONTINUOUS_PROPERTIES.has(observedProperty),
-        );
-
-      const message = hostFeedback
-        ? `${path} keeps ${observedProperty} in state and it only sets properties here, so every change rerenders this component for no reason`
-        : likelyContinuousProperty
-          ? `${path} keeps ${observedProperty} in state, and ${localName} only sets properties here, so every change rerenders this component for no reason`
-          : `${path} updates its state very often, and ${localName} only sets properties here, so every update rerenders this component for no reason`;
+      const message = `${localName} only sets properties, so ${path} can return a binding`;
 
       const help = hasBindingMode
-        ? `Get a binding from the hook instead${summary.bindingModeParameterName ? ` by passing ${summary.bindingWhenTruthy ? "true" : "false"} for ${summary.bindingModeParameterName}` : ""}, and use binding:map(...) where the value is used in a calculation`
-        : "Have the hook return a binding, or add a version that does";
+        ? `Get a binding from the hook${summary.bindingModeParameterName ? ` by passing ${summary.bindingWhenTruthy ? "true" : "false"} for ${summary.bindingModeParameterName}` : ""}, and use binding:map(...) for calculations`
+        : "Return a binding from the hook, or add a version that does";
 
       diagnostics.push({
         node: callNameNode(call),
@@ -2182,58 +2165,17 @@ export const preferBindingOverState: RuleDefinition = {
       seen.add(key);
 
       if (owner.isHook && hookCompatible) {
-        const properties = likelyContinuousProperty
-          ? [...update.hostFeedbackProperties].sort().join(", ")
-          : "";
-
         diagnostics.push({
           node: callNameNode(binding.call),
 
-          message:
-            likelyContinuousProperty && !update.highFrequency
-              ? `${binding.valueName} follows ${properties}, and every component that uses this hook only sets properties with it`
-              : `${binding.valueName} updates very often, and every component that uses this hook only sets properties with it`,
+          message: `${binding.valueName} only sets properties, so this hook can return a binding`,
 
-          help: "Return a binding from this hook, or add a version that does, so updates do not rerender every component that uses it",
-        });
-      } else if (strongHostFeedback && !update.highFrequency) {
-        const properties = [...update.hostFeedbackProperties].sort().join(", ");
-
-        diagnostics.push({
-          node: callNameNode(binding.call),
-          message: `${binding.valueName} follows ${properties} and only sets properties, so every change rerenders the component for no reason`,
-
-          fixPreview: allReadsDirectlyBindingSubstitutable(
-            binding.valueName,
-            owner,
-            binding.declaration,
-            context,
-            compatibleComponentProps,
-          )
-            ? useBindingFixPreview(binding.call)
-            : undefined,
-        });
-      } else if (likelyContinuousProperty && !update.highFrequency) {
-        const properties = [...update.hostFeedbackProperties].sort().join(", ");
-
-        diagnostics.push({
-          node: callNameNode(binding.call),
-          message: `${binding.valueName} follows ${properties} and only sets properties, so every change rerenders the component for no reason`,
-
-          fixPreview: allReadsDirectlyBindingSubstitutable(
-            binding.valueName,
-            owner,
-            binding.declaration,
-            context,
-            compatibleComponentProps,
-          )
-            ? useBindingFixPreview(binding.call)
-            : undefined,
+          help: "Return a binding from this hook, or add a version that does",
         });
       } else {
         diagnostics.push({
           node: callNameNode(binding.call),
-          message: `${binding.valueName} updates very often and only sets properties, so every update rerenders the component for no reason`,
+          message: `${binding.valueName} only sets properties, so it can be a binding`,
 
           fixPreview: allReadsDirectlyBindingSubstitutable(
             binding.valueName,
@@ -2261,10 +2203,10 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
     "Surface lower-confidence state-to-Binding opportunities that need developer review",
 
   guidance: {
-    explanation: "A binding can update properties without rerendering the component. Doctor cannot tell how often this value changes, or if everything that uses it can take a binding",
+    explanation: "Changing state makes React render the component again just to update a property. A binding updates the property directly, without a render",
 
-    caveat: "Keep the state if the value rarely changes, decides which components show, or makes an effect run",
-    help: "Use React.useBinding if this changes often and only sets properties",
+    caveat: "Keep the state if it decides what renders or makes an effect run",
+    help: "Use React.useBinding if this value changes often",
   },
 
   run(context) {
@@ -2345,28 +2287,23 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
       let help: string;
 
       if (presentationOnly && hasBindingMode) {
-        message = `${path} can return a binding, and ${localName} only sets properties here`;
+        message = `${localName} only sets properties, so ${path} can return a binding`;
 
         help =
           "Get a binding from the hook if this value changes often";
-      } else if (presentationOnly && strongHostFeedback) {
-        message = `${path} keeps ${observedProperty} in state, and it only sets properties here`;
-
-        help =
-          "Add a version of the hook that returns a binding if this changes often";
-      } else if (presentationOnly && mirrorsExternalValue) {
-        message = `${path} keeps an outside value in state, and ${localName} only sets properties here`;
+      } else if (presentationOnly && (strongHostFeedback || mirrorsExternalValue)) {
+        message = `${localName} only sets properties, so ${path} can return a binding`;
 
         help =
           "Add a version of the hook that returns a binding if this changes often";
       } else if (visualEffectBridge) {
-        message = `${path} keeps ${observedProperty} in state, and the effect that uses ${localName} only works out other visual values from it`;
+        message = `The effect only calculates other visual values from ${localName}, so ${path} can return a binding`;
 
         help = hasBindingMode
           ? "Get a binding from the hook, and replace the effect with binding:map(...) or React.joinBindings"
           : "Add a version of the hook that returns a binding if this changes often, and replace the effect with binding:map(...)";
       } else {
-        message = `Some uses of ${localName} from ${path} only set properties, but others may need the component to rerender`;
+        message = `Some uses of ${localName} only set properties and can use a binding`;
 
         help =
           "Use a binding for the properties, and keep state for the part that decides what renders or makes effects run";
@@ -2442,7 +2379,7 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(call),
-        message: `${localName} only sets properties here, and ${bindingAlternative} can give it to you as a binding instead of state`,
+        message: `${localName} only sets properties, so ${bindingAlternative} can replace ${path}`,
         help: `Use ${bindingAlternative} if this value changes often`,
 
         fixPreview: allReadsDirectlyBindingSubstitutable(
@@ -2506,11 +2443,9 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
 
         seen.add(key);
 
-        const source = strongHostFeedback ? "a measurement" : "an outside value";
-
         diagnostics.push({
           node: callNameNode(binding.call),
-          message: `${binding.valueName} follows ${source}, and every component that uses this hook only sets properties with it`,
+          message: `${binding.valueName} only sets properties, so this hook can return a binding`,
           help: "Add a version of this hook that returns a binding if the value changes often",
         });
 
@@ -2542,7 +2477,7 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
 
         diagnostics.push({
           node: callNameNode(binding.call),
-          message: `${binding.valueName} follows an outside value and only sets properties`,
+          message: `${binding.valueName} only sets properties, so it can be a binding`,
           help: "Use React.useBinding if this value changes often",
         });
 
@@ -2568,7 +2503,7 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(binding.call),
-        message: `Some uses of ${binding.valueName} only set properties, but others need the component to rerender`,
+        message: `Some uses of ${binding.valueName} only set properties and can use a binding`,
         help: "Use React.useBinding for the properties, and keep state for the part that decides what renders",
       });
     }

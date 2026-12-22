@@ -32,7 +32,7 @@ ruleTester("react-luau/rerender-unnecessary-usecallback", {
         end
       `,
       errors: [
-        { line: 2, column: 21, message: "safeClamp is wrapped in useCallback, but nothing needs it to stay the same", category: "Performance" },
+        { line: 2, column: 21, message: "safeClamp does not need useCallback", category: "Performance" },
       ],
     },
     {
@@ -71,8 +71,8 @@ ruleTester("react-luau/rerender-unnecessary-usecallback", {
         `,
       },
       errors: [
-        { file: "Component.luau", line: 3, column: 17, message: "close is wrapped in useCallback, but nothing needs it to stay the same", severity: "warning" },
-        { file: "Component.luau", line: 5, column: 17, message: "reset is wrapped in useCallback, but nothing needs it to stay the same", severity: "warning" },
+        { file: "Component.luau", line: 3, column: 17, message: "close does not need useCallback", severity: "warning" },
+        { file: "Component.luau", line: 5, column: 17, message: "reset does not need useCallback", severity: "warning" },
       ],
     },
     {
@@ -87,7 +87,7 @@ ruleTester("react-luau/rerender-unnecessary-usecallback", {
         end
       `,
       errors: [
-        { line: 2, column: 18, message: "remove is wrapped in useCallback, but nothing needs it to stay the same" },
+        { line: 2, column: 18, message: "remove does not need useCallback" },
       ],
     },
   ],

@@ -150,7 +150,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       `,
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { line: 3, column: 33, message: "Some uses of position only set properties, but others need the component to rerender", severity: "suggestion" },
+        { line: 3, column: 33, message: "Some uses of position only set properties and can use a binding", severity: "suggestion" },
       ],
     },
     {
@@ -184,7 +184,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Consumer.luau", line: 4, column: 24, message: "useObservedGuiMetric keeps AbsoluteSize in state, and the effect that uses measuredSize only works out other visual values from it", severity: "suggestion" },
+        { file: "Consumer.luau", line: 4, column: 24, message: "The effect only calculates other visual values from measuredSize, so useObservedGuiMetric can return a binding", severity: "suggestion" },
       ],
     },
     {
@@ -218,7 +218,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Consumer.luau", line: 3, column: 24, message: "transparency only sets properties here, and GetReactBinding can give it to you as a binding instead of state", severity: "suggestion" },
+        { file: "Consumer.luau", line: 3, column: 24, message: "transparency only sets properties, so GetReactBinding can replace VisualState:GetReactState", severity: "suggestion" },
       ],
     },
     {
@@ -243,7 +243,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Consumer.luau", line: 3, column: 33, message: "position follows an outside value and only sets properties", severity: "suggestion" },
+        { file: "Consumer.luau", line: 3, column: 33, message: "position only sets properties, so it can be a binding", severity: "suggestion" },
       ],
     },
     {
@@ -325,7 +325,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "StructuralConsumer.luau", line: 4, column: 24, message: "Some uses of measuredSize from useProperty only set properties, but others may need the component to rerender", severity: "suggestion" },
+        { file: "StructuralConsumer.luau", line: 4, column: 24, message: "Some uses of measuredSize only set properties and can use a binding", severity: "suggestion" },
       ],
     },
     {
@@ -343,7 +343,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       `,
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Component.luau", line: 3, column: 27, message: "Some uses of value only set properties, but others need the component to rerender", severity: "suggestion" },
+        { file: "Component.luau", line: 3, column: 27, message: "Some uses of value only set properties and can use a binding", severity: "suggestion" },
       ],
     },
     {
@@ -376,7 +376,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Consumer.luau", line: 4, column: 18, message: "useObservedProperty can return a binding, and health only sets properties here", severity: "suggestion" },
+        { file: "Consumer.luau", line: 4, column: 18, message: "health only sets properties, so useObservedProperty can return a binding", severity: "suggestion" },
       ],
     },
     {
@@ -404,7 +404,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Consumer.luau", line: 4, column: 20, message: "useSignalValue keeps an outside value in state, and rotation only sets properties here", severity: "suggestion" },
+        { file: "Consumer.luau", line: 4, column: 20, message: "rotation only sets properties, so useSignalValue can return a binding", severity: "suggestion" },
       ],
     },
     {
@@ -422,7 +422,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       `,
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Component.luau", line: 2, column: 27, message: "alpha follows an outside value and only sets properties", severity: "suggestion" },
+        { file: "Component.luau", line: 2, column: 27, message: "alpha only sets properties, so it can be a binding", severity: "suggestion" },
       ],
     },
     {
@@ -454,7 +454,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       `,
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Component.luau", line: 2, column: 27, message: "value follows an outside value and only sets properties", severity: "suggestion" },
+        { file: "Component.luau", line: 2, column: 27, message: "value only sets properties, so it can be a binding", severity: "suggestion" },
       ],
     },
   ],

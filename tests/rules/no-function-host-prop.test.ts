@@ -68,7 +68,7 @@ ruleTester("react-luau/no-function-host-prop", {
         end
       `,
       errors: [
-        { line: 3, column: 46, message: "Activated is set to a function, which Roblox cannot assign to a TextButton" },
+        { line: 3, column: 46, message: "Activated is set to a function on a TextButton" },
       ],
     },
     {
@@ -80,7 +80,7 @@ ruleTester("react-luau/no-function-host-prop", {
         end
       `,
       errors: [
-        { line: 3, column: 46, message: "MouseEnter is set to a function, which Roblox cannot assign to a TextButton" },
+        { line: 3, column: 46, message: "MouseEnter is set to a function on a TextButton" },
       ],
     },
   ],

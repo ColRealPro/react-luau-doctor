@@ -178,7 +178,7 @@ ruleTester("react-luau/no-binding-getvalue-in-render", {
         end
       `,
       errors: [
-        { line: 5, column: 17, message: "alias:getValue() reads the binding only once, during render" },
+        { line: 5, column: 17, message: "alias:getValue() is called during render" },
       ],
     },
     {
@@ -191,7 +191,7 @@ ruleTester("react-luau/no-binding-getvalue-in-render", {
         end
       `,
       errors: [
-        { line: 4, column: 18, message: "mapped:getValue() reads the binding only once, during render" },
+        { line: 4, column: 18, message: "mapped:getValue() is called during render" },
       ],
     },
     {
@@ -205,7 +205,7 @@ ruleTester("react-luau/no-binding-getvalue-in-render", {
         end
       `,
       errors: [
-        { line: 5, column: 17, message: "joined:getValue() reads the binding only once, during render" },
+        { line: 5, column: 17, message: "joined:getValue() is called during render" },
       ],
     },
     {
@@ -218,7 +218,7 @@ ruleTester("react-luau/no-binding-getvalue-in-render", {
         end
       `,
       errors: [
-        { line: 4, column: 18, message: "shared:getValue() reads the binding only once, during render" },
+        { line: 4, column: 18, message: "shared:getValue() is called during render" },
       ],
     },
     {
@@ -230,7 +230,7 @@ ruleTester("react-luau/no-binding-getvalue-in-render", {
         end
       `,
       errors: [
-        { line: 3, column: 20, message: "value:getValue() reads the binding only once, during render" },
+        { line: 3, column: 20, message: "value:getValue() is called during render" },
       ],
     },
     {

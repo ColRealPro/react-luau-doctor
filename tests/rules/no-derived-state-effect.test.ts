@@ -96,7 +96,7 @@ ruleTester("react-luau/no-derived-state-effect", {
         {
           line: 4,
           severity: "suggestion",
-          message: "setEnabled() copies a value derived from effects, name into state only while `effects` holds, so enabled keeps its old value once that stops",
+          message: "enabled keeps its old value when `effects` is no longer true",
         },
       ],
     },
@@ -121,7 +121,7 @@ ruleTester("react-luau/no-derived-state-effect", {
         end
       `,
       errors: [
-        { line: 3, column: 30, message: "setDoubled() stores a value derived from props inside an effect", fixPreview: {"kind":"pattern","before":"setDoubled(props.count --[[ raw ]] * 2)","after":"local doubled = props.count --[[ raw ]] * 2","note":"Remove the useState line for doubled too, and the effect if it does nothing else"} },
+        { line: 3, column: 30, message: "setDoubled() stores a value derived from props inside an effect", fixPreview: {"kind":"pattern","before":"setDoubled(props.count --[[ raw ]] * 2)","after":"local doubled = props.count --[[ raw ]] * 2","note":"Delete the useState line for doubled too"} },
       ],
     },
   ],

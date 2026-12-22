@@ -43,8 +43,8 @@ export const noNestedComponentDefinition: RuleDefinition = {
   description: "Do not define rendered component types inside another component",
 
   guidance: {
-    explanation: "The inner component is a new function on every render, so React treats it as a different component. It destroys the old Instances and loses their state, focus and animations",
-    help: "Move it outside and pass what it needs as props",
+    explanation: "Every render of the outer component creates this component again, and React treats it as a completely different one. It destroys the old Instances and builds new ones, which loses their state, focus and running animations",
+    help: "Move it outside the component, and pass what it needs as props",
   },
 
   run(context) {
@@ -57,7 +57,7 @@ export const noNestedComponentDefinition: RuleDefinition = {
 
       diagnostics.push({
         node: componentNameNode(context, candidate),
-        message: `${candidate.name} is defined inside ${parent.name ?? "another component"} and rendered as a component type`,
+        message: `${candidate.name} is defined inside ${parent.name ?? "another component"}`,
       });
     }
 

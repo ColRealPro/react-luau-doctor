@@ -38,11 +38,11 @@ ruleTester("react-luau/no-false-host-prop", {
         {
           line: 6,
           column: 5,
-          message: "BackgroundTransparency becomes false when hovered is false, and Roblox cannot assign false to a TextButton's BackgroundTransparency",
+          message: "BackgroundTransparency is set to false when hovered is false",
           fixPreview: { kind: "exact", before: "BackgroundTransparency = hovered and 0.5", after: "BackgroundTransparency = if hovered then 0.5 else nil" },
         },
-        { line: 7, column: 5, message: /^BackgroundColor3 becomes false when selected is false/ },
-        { line: 8, column: 5, message: /^Font becomes false when not props.plain is false/ },
+        { line: 7, column: 5, message: /^BackgroundColor3 is set to false when selected is false/ },
+        { line: 8, column: 5, message: /^Font is set to false when not props.plain is false/ },
       ],
     },
     {
@@ -56,7 +56,7 @@ ruleTester("react-luau/no-false-host-prop", {
           })
         end
       `,
-      errors: [{ line: 4, column: 5, message: /^BackgroundTransparency becomes false when props.empty is false/ }],
+      errors: [{ line: 4, column: 5, message: /^BackgroundTransparency is set to false when props.empty is false/ }],
     },
   ],
 });

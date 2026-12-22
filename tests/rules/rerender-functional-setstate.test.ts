@@ -48,7 +48,7 @@ ruleTester("react-luau/rerender-functional-setstate", {
         end
       `,
       errors: [
-        { line: 3, column: 30, message: "setCount() uses count, which can be out of date by the time this callback runs" },
+        { line: 3, column: 30, message: "setCount() calculates the next value from count, which can be out of date" },
       ],
     },
     {

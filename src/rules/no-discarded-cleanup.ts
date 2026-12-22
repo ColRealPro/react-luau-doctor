@@ -67,8 +67,8 @@ export const noDiscardedCleanup: RuleDefinition = {
   description: "A callback returns cleanup to a caller that ignores what its callback returns",
 
   guidance: {
-    explanation: "The cleanup is returned to code that throws it away, so nothing ever calls it and what it should stop keeps running",
-    help: "Keep the connection, thread or Instance where the effect's cleanup can reach it",
+    explanation: "The function that runs this callback ignores what it returns. The returned connection or cleanup is lost, so nothing can stop the work when the effect ends",
+    help: "Save it in a variable, then disconnect or cancel it in the effect's own cleanup",
   },
 
   run(context) {
@@ -95,8 +95,8 @@ export const noDiscardedCleanup: RuleDefinition = {
             severity: "warning",
             message: `${callee.name} ignores what its callback returns, so ${lost}`,
             help: callee.hook
-              ? `Release it from cleanup that runs, or change ${callee.name} to call the cleanup its callback returns`
-              : "Keep it where the cleanup that owns this work can release it, such as in a Maid the effect cleanup destroys",
+              ? `Make ${callee.name} call the cleanup its callback returns`
+              : "Store it where the effect's cleanup can reach it, such as in a Maid",
           });
         }
       }

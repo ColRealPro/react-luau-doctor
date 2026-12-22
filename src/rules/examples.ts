@@ -11,7 +11,7 @@ end)`,
 \ttable.insert(nextItems, item)
 \treturn nextItems
 end)`,
-    note: "Copy nested tables too if you change them",
+    note: "Clone nested tables too if you change them",
   },
 
   "react-luau/no-derived-state-in-updater": {
@@ -35,19 +35,16 @@ end`,
 \t\treturn appendItem(previous, item)
 \tend)
 end`,
-    note: "#previous already includes every earlier click",
   },
 
   "react-luau/no-call-component-as-function": {
     before: `local child = Child({ value = value })`,
     after: `local child = React.createElement(Child, { value = value })`,
-    note: "React now keeps Child's state and hooks separate from the caller's",
   },
 
   "react-luau/no-create-binding-in-render": {
     before: `local value, setValue = React.createBinding(0)`,
     after: `local value, setValue = React.useBinding(0)`,
-    note: "value is the same binding on every render",
   },
 
   "react-luau/no-binding-getvalue-in-render": {
@@ -55,7 +52,6 @@ end`,
     after: `Text = value:map(function(current)
 \treturn tostring(current)
 end)`,
-    note: "The property now follows the binding without a render",
   },
 
   "react-luau/usememo-must-return": {
@@ -65,7 +61,6 @@ end, { input })`,
     after: `local result = React.useMemo(function()
 \treturn calculateValue(input)
 end, { input })`,
-    note: "Without the return, result is always nil",
   },
 
   "react-luau/no-memo-without-deps": {
@@ -75,7 +70,6 @@ end)`,
     after: `local sorted = React.useMemo(function()
 \treturn sortItems(items)
 end, { items })`,
-    note: "The list is now only sorted again when items changes",
   },
 
   "react-luau/no-setter-as-event-handler": {
@@ -87,7 +81,6 @@ end, { items })`,
 \t\tsetText(rbx.Text)
 \tend,
 })`,
-    note: "React-Luau passes the Instance as the first handler argument",
   },
 
   "react-luau/parse-error": {
@@ -97,7 +90,6 @@ end, { items })`,
     after: `return React.createElement("Frame", {
 \tVisible = true,
 })`,
-    note: "This props table was never closed",
   },
 
   "react-luau/rules-of-hooks": {
@@ -109,7 +101,6 @@ end`,
 if props.open then
 \t-- use size here
 end`,
-    note: "The hook now runs on every render, and only its result is conditional",
   },
 
   "react-luau/exhaustive-deps": {
@@ -119,7 +110,6 @@ end, {})`,
     after: `React.useEffect(function()
 \tprint(props.score)
 end, { props.score })`,
-    note: "The effect now runs again when the score changes",
   },
 
   "react-luau/effect-needs-cleanup": {
@@ -133,7 +123,7 @@ end, { signal, onChanged })`,
 \t\tconnection:Disconnect()
 \tend
 end, { signal, onChanged })`,
-    note: "React runs the returned function before the effect runs again and when the component unmounts",
+    note: "React calls the returned function on unmount and before the effect runs again",
   },
 
   "react-luau/no-discarded-cleanup": {
@@ -159,7 +149,6 @@ end, {})`,
 \t\tend
 \tend
 end, {})`,
-    note: "task.spawn drops what its function returns, so the connection is kept where the cleanup can reach it",
   },
 
   "react-luau/no-unparented-instance": {
@@ -178,7 +167,6 @@ end, {})`,
 \t\teffect:Destroy()
 \tend
 end, {})`,
-    note: "Post effects, lights and GUI objects only apply once they are parented",
   },
 
   "react-luau/no-yield-in-effect": {
@@ -195,7 +183,6 @@ end, { player })`,
 \t\ttask.cancel(thread)
 \tend
 end, { player })`,
-    note: "The effect now finishes right away, and the cleanup stops the wait if the player changes first",
   },
 
   "react-luau/no-unguarded-async-set-state": {
@@ -222,7 +209,6 @@ end, { store })`,
 \t\tconnection:Disconnect()
 \tend
 end, { store })`,
-    note: "Only the newest request sets the state",
   },
 
   "react-luau/no-derived-state-effect": {
@@ -232,7 +218,6 @@ React.useEffect(function()
 \tsetFullName(props.first .. " " .. props.last)
 end, { props.first, props.last })`,
     after: `local fullName = props.first .. " " .. props.last`,
-    note: "The name is always up to date, and the component renders once instead of twice",
   },
 
   "react-luau/no-snapshot-overwriting-edits": {
@@ -248,7 +233,6 @@ local draft, setDraft = React.useState({})
 React.useEffect(function()
 \tsetDraft(data.Loadout or {})
 end, { data.Loadout })`,
-    note: "The draft now only resets when the saved loadout changes",
   },
 
   "react-luau/no-parent-sync-effect": {
@@ -262,7 +246,6 @@ end, { props.open })`,
     after: `[React.Event.Activated] = function()
 \tprops.setActive(if props.open then nil else props.index)
 end`,
-    note: "Only the row that was clicked makes the call, so other rows no longer overwrite it",
   },
 
   "react-luau/no-state-relay-effect": {
@@ -272,13 +255,12 @@ React.useEffect(function()
 \tsetProgress({ target = goal })
 end, { goal })
 
-task.delay(1, function()
+[React.Event.Activated] = function()
 \tsetGoal(props.value)
-end)`,
-    after: `task.delay(1, function()
+end`,
+    after: `[React.Event.Activated] = function()
 \tsetProgress({ target = props.value })
-end)`,
-    note: "Every call now reaches setProgress, even when the value is the same as last time",
+end`,
   },
 
   "react-luau/no-layout-measurement-restarting-effect": {
@@ -313,7 +295,6 @@ React.useEffect(function()
 \t\ttask.cancel(thread)
 \tend
 end, {})`,
-    note: "The loop keeps running while the text resizes and always reads the newest size",
   },
 
   "react-luau/no-self-updating-effect": {
@@ -325,7 +306,6 @@ end, { count })`,
 \t\treturn previous + 1
 \tend)
 end,`,
-    note: "The count now goes up once per click instead of over and over",
   },
 
   "react-luau/no-effect-with-fresh-deps": {
@@ -338,7 +318,6 @@ end, { options })`,
 \tlocal options = { enabled = enabled }
 \tapplyOptions(options)
 end, { enabled })`,
-    note: "The effect now only runs when enabled changes",
   },
 
   "react-luau/no-mutable-in-deps": {
@@ -348,7 +327,6 @@ end, { inputRef.current })`,
     after: `React.useEffect(function()
 \tinputRef.current:CaptureFocus()
 end, {})`,
-    note: "Effects run after React sets the ref, so it is ready to read. Keep listing any other values the effect uses",
   },
 
   "react-luau/prefer-binding-over-state": {
@@ -364,7 +342,6 @@ return React.createElement("Frame", {
 \t\treturn UDim2.fromOffset(value, 0)
 \tend),
 })`,
-    note: "setPosition works the same way, but the component no longer rerenders",
   },
 
   "react-luau/prefer-binding-over-state-candidate": {
@@ -380,7 +357,6 @@ return React.createElement("Frame", {
 \t\treturn UDim2.fromScale(value, 1)
 \tend),
 })`,
-    note: "setHealth works the same way, but the component no longer rerenders",
   },
 
   "react-luau/rerender-unstable-memo-props": {
@@ -396,7 +372,7 @@ end, { props.id })
 return React.createElement(MemoizedButton, {
 \tonClick = onClick,
 })`,
-    note: "Use React.useMemo the same way for tables. Every prop has to stay the same for the memo to skip a render",
+    note: "Use React.useMemo the same way for tables",
   },
 
   "react-luau/rerender-high-frequency-state": {
@@ -420,7 +396,6 @@ end, { readTransparency })
 return React.createElement("Frame", {
 \tBackgroundTransparency = transparency,
 })`,
-    note: "The property still updates every frame, but the component no longer rerenders",
   },
 
   "react-luau/no-expensive-binding-map": {
@@ -435,7 +410,6 @@ end)`,
 Offset = time:map(function(now)
 \treturn Vector2.new(now % 1, 0)
 end)`,
-    note: "The ColorSequence is built once, and only a Vector2 is made each frame",
     kind: "pattern",
   },
 
@@ -444,7 +418,6 @@ end)`,
 \treturn value * 2
 end, { value })`,
     after: `local doubled = value * 2`,
-    note: "Numbers, strings and booleans are equal when their values are, so they do not need a memo to stay the same",
   },
 
   "react-luau/rerender-unnecessary-usecallback": {
@@ -454,7 +427,6 @@ end, {})`,
     after: `local function onActivated()
 \topenMenu()
 end`,
-    note: "Keep useCallback when the function goes to a memoized child or a dependency table",
   },
 
   "react-luau/rerender-static-discovery-in-render": {
@@ -467,7 +439,6 @@ end`,
 local function Component()
 \treturn renderModules(modules)
 end`,
-    note: "The search now runs once when the module loads",
   },
 
   "react-luau/rerender-repeated-collection-scan": {
@@ -482,14 +453,12 @@ end`,
 \tbuildRow(item)
 \tbuildLookup(item)
 end`,
-    note: "One loop does both jobs",
   },
 
   "react-luau/rerender-static-state": {
     before: `local width, setWidth = React.useState(props.columns * 40)
 -- setWidth is never used`,
     after: `local width = props.columns * 40`,
-    note: "width now follows props.columns. To keep the first value on purpose, write local width = React.useState(...)",
   },
 
   "react-luau/prefer-use-ref-for-mutable-cell": {
@@ -497,7 +466,6 @@ end`,
 \treturn { current = initialValue }
 end, {})`,
     after: `local cell = React.useRef(initialValue)`,
-    note: "cell.current works the same way",
   },
 
   "react-luau/rerender-functional-setstate": {
@@ -505,7 +473,6 @@ end, {})`,
     after: `setCount(function(previous)
 \treturn previous + 1
 end)`,
-    note: "previous is always the newest value, even when the callback was made in an earlier render",
   },
 
   "react-luau/rerender-lazy-state-init": {
@@ -513,7 +480,6 @@ end)`,
     after: `local value, setValue = React.useState(function()
 \treturn buildExpensiveValue()
 end)`,
-    note: "React only runs the function on the first render",
   },
 
   "react-luau/rerender-lazy-ref-init": {
@@ -522,7 +488,6 @@ end)`,
 if valueRef.current == nil then
 \tvalueRef.current = buildExpensiveValue()
 end`,
-    note: "buildExpensiveValue only runs while the ref is empty",
   },
 
   "react-luau/prefer-store-selector": {
@@ -538,7 +503,6 @@ end)
 return React.createElement(Banner, {
 \tshown = teleporting,
 })`,
-    note: "The component now only rerenders when Teleporting changes",
   },
 
   "react-luau/rerender-state-only-in-handlers": {
@@ -560,14 +524,13 @@ end
 local function onRelease()
 \tprint(os.clock() - pressedAt.current)
 end`,
-    note: "Pressing no longer rerenders the component",
   },
 
   "react-luau/no-set-state-in-render": {
     before: `local total, setTotal = React.useState(0)
 setTotal(props.price * props.count)`,
     after: `local total = props.price * props.count`,
-    note: "To start over when a prop changes, give the component a key that changes with it instead of setting state",
+    note: "To reset state when a prop changes, give the component a key that changes with it",
   },
 
   "react-luau/no-direct-state-mutation": {
@@ -576,7 +539,7 @@ setItems(items)`,
     after: `local nextItems = table.clone(items)
 nextItems[index] = nextItem
 setItems(nextItems)`,
-    note: "Copy nested tables too if you change them",
+    note: "Clone nested tables too if you change them",
   },
 
   "react-luau/no-ref-current-in-render": {
@@ -584,7 +547,6 @@ setItems(nextItems)`,
     after: `React.useEffect(function()
 \tlatest.current = value
 end, { value })`,
-    note: "The ref now only holds values that reached the screen",
   },
 
   "react-luau/no-create-context-in-render": {
@@ -597,7 +559,6 @@ end`,
 local function Component()
 \treturn React.createElement(Context.Provider)
 end`,
-    note: "Every render now uses the same context",
   },
 
   "react-luau/no-nested-component-definition": {
@@ -615,7 +576,6 @@ end
 local function List(props)
 \treturn React.createElement(Row, { title = props.title })
 end`,
-    note: "Row is now the same component on every render, so it keeps its Instances and state",
   },
 
   "react-luau/no-random-key": {
@@ -625,7 +585,6 @@ end`,
     after: `React.createElement(Row, {
 \tkey = item.id,
 })`,
-    note: "The row keeps its key for as long as the item exists",
   },
 
   "react-luau/no-yield-in-render": {
@@ -649,24 +608,35 @@ end`,
 
 \treturn React.createElement("TextLabel", { Text = name })
 end`,
-    note: "The label shows ... right away and updates when the name arrives. The cleanup stops an old request if userId changes first",
+    note: "The cleanup cancels the old request when userId changes",
   },
 
   "react-luau/no-impure-read-in-render": {
-    before: `local function Menu(props)
-\tlocal position = UserInputService:GetMouseLocation()
-\treturn React.createElement("Frame", { Position = UDim2.fromOffset(position.X, position.Y) })
-end`,
-    after: `local function Menu(props)
-\tlocal position, setPosition = React.useState(Vector2.zero)
-\treturn React.createElement("TextButton", {
-\t\tPosition = UDim2.fromOffset(position.X, position.Y),
-\t\t[React.Event.MouseButton2Click] = function()
-\t\t\tsetPosition(UserInputService:GetMouseLocation())
-\t\tend,
+    before: `local function Cursor()
+\tlocal mouse = UserInputService:GetMouseLocation()
+
+\treturn React.createElement("Frame", {
+\t\tPosition = UDim2.fromOffset(mouse.X, mouse.Y),
 \t})
 end`,
-    note: "The menu stays where it opened instead of jumping to the mouse on every rerender",
+    after: `local function Cursor()
+\tlocal position, setPosition = React.useBinding(UDim2.new())
+
+\tReact.useEffect(function()
+\t\tlocal connection = UserInputService.InputChanged:Connect(function()
+\t\t\tlocal mouse = UserInputService:GetMouseLocation()
+\t\t\tsetPosition(UDim2.fromOffset(mouse.X, mouse.Y))
+\t\tend)
+
+\t\treturn function()
+\t\t\tconnection:Disconnect()
+\t\tend
+\tend, {})
+
+\treturn React.createElement("Frame", {
+\t\tPosition = position,
+\t})
+end`,
   },
 
   "react-luau/no-task-spawn-in-render": {
@@ -686,7 +656,6 @@ end`,
 
 \treturn React.createElement("Frame")
 end`,
-    note: "The work now starts once, after the component shows up, and stops when it unmounts",
   },
 
   "react-luau/no-side-effects-in-render": {
@@ -698,7 +667,6 @@ end`,
 \t\tconnection:Disconnect()
 \tend
 end, { signal, onChanged })`,
-    note: "The effect connects once the component shows up, and disconnects when it unmounts",
   },
 
   "react-luau/no-create-root-in-render": {
@@ -708,7 +676,6 @@ end, { signal, onChanged })`,
 end`,
     after: `local root = ReactRoblox.createRoot(container)
 root:render(element)`,
-    note: "The root is made once, when the UI starts",
   },
 
   "react-luau/no-function-host-prop": {
@@ -722,7 +689,6 @@ root:render(element)`,
 \t\tonActivated()
 \tend,
 })`,
-    note: "Use React.Change instead when the handler should run when a property changes",
   },
 
   "react-luau/no-instance-as-event-value": {
@@ -736,17 +702,19 @@ root:render(element)`,
 \t\tsetText(rbx.Text)
 \tend,
 })`,
-    note: "Event arguments start at the second parameter, such as function(rbx, input)",
   },
 
   "react-luau/no-ref-on-function-component": {
     before: `local function Child(props)
 \treturn React.createElement("Frame", {})
-end`,
+end
+
+return React.createElement(Child, { ref = frameRef })`,
     after: `local Child = React.forwardRef(function(props, ref)
 \treturn React.createElement("Frame", { ref = ref })
-end)`,
-    note: "Pass the Instance to the parent through a callback prop instead when it only needs it at certain moments",
+end)
+
+return React.createElement(Child, { ref = frameRef })`,
   },
 
   "react-luau/no-binding-in-deps": {
@@ -756,7 +724,6 @@ end, { size })`,
     after: `local text = size:map(function(value)
 \treturn tostring(value)
 end)`,
-    note: "text is now a binding too, so pass it straight to a prop",
   },
 
   "react-luau/no-ref-object-in-deps": {
@@ -772,7 +739,7 @@ React.useEffect(function()
 \tlocal connection = frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)
 \treturn function() connection:Disconnect() end
 end, { frame })`,
-    note: "Pass setFrame as the ref so the effect runs again when the frame changes",
+    note: "Pass setFrame as the ref",
   },
 
   "react-luau/no-static-name-prop": {
@@ -784,13 +751,11 @@ end, { frame })`,
     after: `return React.createElement("Frame", {}, {
 \tLabel = React.createElement("TextLabel"),
 })`,
-    note: "The Instance is still named Label, after its key",
   },
 
   "react-luau/no-prop-mutation": {
     before: `props.value = normalize(props.value)`,
     after: `local value = normalize(props.value)`,
-    note: "The parent's table stays as it was",
   },
 
   "react-luau/no-getvalue-in-binding-map": {
@@ -800,7 +765,6 @@ end)`,
     after: `Position = React.joinBindings({ position, offset }):map(function(values)
 \treturn values[1] + values[2]
 end)`,
-    note: "The joined binding recomputes when either binding changes",
   },
 
   "react-luau/no-binding-as-value": {
@@ -808,7 +772,6 @@ end)`,
     after: `Size = progress:map(function(value)
 \treturn UDim2.fromScale(value, 1)
 end)`,
-    note: "Inside another map, join the binding with React.joinBindings instead of reading it directly",
   },
 
   "react-luau/memo-comparator-missing-prop": {
@@ -828,7 +791,6 @@ end)`,
 end, function(prev, next)
 \treturn prev.amount == next.amount and prev.color == next.color
 end)`,
-    note: "Compare every prop the component renders from",
   },
 
   "react-luau/no-element-mutation": {
@@ -839,7 +801,6 @@ end`,
 for key, child in props.children do
 \tchildren[key] = React.cloneElement(child, { index = key })
 end`,
-    note: "cloneElement returns a new element with merged props and leaves the original unchanged",
   },
 
   "react-luau/no-array-index-as-key": {
@@ -854,26 +815,23 @@ for index, item in sorted do
 \t\tLayoutOrder = index,
 \t})
 end`,
-    note: "Key each child by its item so its state follows the item when the list moves. LayoutOrder keeps the sorted order",
+    note: "Row has to pass LayoutOrder on to its Instance",
   },
 
   "react-luau/no-truncated-multivalue": {
     before: `local values = { unpack(first), unpack(second) }`,
     after: `local values = table.clone(first)
 table.move(second, 1, #second, #values + 1, values)`,
-    note: "Only the last item of a list expands to every value, so append the rest with table.move",
   },
 
   "react-luau/or-default-after-arithmetic": {
     before: `Size = UDim2.fromScale(0.5 * props.scale or 1, 1)`,
     after: `Size = UDim2.fromScale(0.5 * (props.scale or 1), 1)`,
-    note: "Put the default on the operand that can be missing so it applies before the math",
   },
 
   "react-luau/no-false-host-prop": {
     before: `BackgroundTransparency = hovered and 0.5`,
     after: `BackgroundTransparency = if hovered then 0.5 else nil`,
-    note: "nil leaves the property at its default, while false makes Roblox throw",
   },
 
   "react-luau/cas-handler-return": {
@@ -888,7 +846,6 @@ end, false, Enum.KeyCode.E)`,
 \tend
 \treturn Enum.ContextActionResult.Pass
 end, false, Enum.KeyCode.E)`,
-    note: "Return Sink instead if blocking the input is intended",
   },
 
   "react-luau/cas-handler-cancel": {
@@ -902,7 +859,6 @@ end`,
 elseif state == Enum.UserInputState.End then
 \tonRelease()
 end`,
-    note: "Cancel arrives when the action is unbound or another binding takes over the held input",
   },
 
   "react-luau/no-imperative-write-to-managed-prop": {
@@ -918,7 +874,6 @@ return React.createElement("TextLabel", {
 \tref = ref,
 \tPosition = props.position + UDim2.fromOffset(props.offset, 0),
 })`,
-    note: "Only render sets the property now, so nothing overwrites it",
   },
 
   "react-luau/unstable-context-value": {
@@ -932,7 +887,6 @@ end, { user, theme })
 return React.createElement(Context.Provider, {
 \tvalue = contextValue,
 })`,
-    note: "The value now only changes when user or theme does",
   },
 };
 

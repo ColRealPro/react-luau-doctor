@@ -164,11 +164,9 @@ export const memoComparatorMissingProp: RuleDefinition = {
   description: "A React.memo comparator should compare every prop the component renders from",
 
   guidance: {
-    explanation: "When the comparator returns true, React keeps the old render. A prop it never compares can change without the component updating",
+    explanation: "The comparator tells React when it can skip a render. If it does not check a prop, that prop can change without React noticing, and the component keeps showing the old value",
 
-    help: "Compare the missing props in the comparator, or remove the comparator to use React.memo's shallow comparison",
-    caveat:
-      "Callback props, named like onClick or called only from handlers and effects, are skipped since comparators often leave them out on purpose",
+    help: "Compare every prop the component uses, or remove the comparator",
   },
 
   run(context) {
@@ -200,7 +198,8 @@ export const memoComparatorMissingProp: RuleDefinition = {
       diagnostics.push({
         node: comparatorArgument.type === "function_definition" ? (comparatorArgument.children[0] ?? comparatorArgument) : comparatorArgument,
         highlights: missing.map(([, read]) => read.node),
-        message: `This React.memo comparator never compares ${names.join(", ")}, so ${label} does not update when ${names.length === 1 ? "it changes" : "they change"}`,
+        message: `This React.memo comparator ignores ${names.join(", ")}`,
+        explanation: `${label} uses ${names.length === 1 ? "this prop" : "these props"}, but the comparator does not check ${names.length === 1 ? "it" : "them"}. When nothing else changes, React skips the render and ${label} keeps showing the old value${names.length === 1 ? "" : "s"}`,
         help: `Add ${names.map((name) => `${previous}.${name} == ${next}.${name}`).join(" and ")} to the comparator, or remove the comparator to compare every prop`,
       });
     }

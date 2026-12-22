@@ -74,8 +74,8 @@ export const casHandlerReturn: RuleDefinition = {
 
   guidance: {
     explanation:
-      "ContextActionService treats any return value other than Enum.ContextActionResult.Pass as Sink, including nil. A handler that returns nothing stops other bound actions and the default controls from seeing the input",
-    help: "Return Enum.ContextActionResult.Pass to let other bindings handle the input too, or return Sink to make blocking it explicit",
+      "Roblox treats a handler that returns nothing as if it returned Sink, which uses up the input. Other actions waiting for the same input, including the default controls, never receive it",
+    help: "Return Enum.ContextActionResult.Pass to let other actions use the input, or Sink if you want to block it",
   },
 
   run(context) {
@@ -86,7 +86,7 @@ export const casHandlerReturn: RuleDefinition = {
 
       diagnostics.push({
         node: name,
-        message: "This action handler returns nothing, so it sinks the input and other bindings and default controls never see it",
+        message: "This action handler returns nothing",
       });
     }
 
@@ -171,8 +171,8 @@ export const casHandlerCancel: RuleDefinition = {
 
   guidance: {
     explanation:
-      "When UnbindAction removes an action while its input is held, ContextActionService calls the handler once more with Enum.UserInputState.Cancel. A handler that treats every state other than Begin as a release runs its release action on unmount without a real release",
-    help: "Run release actions only for Enum.UserInputState.End, or return early on Cancel",
+      "If the action is unbound while the key is held, Roblox calls the handler once more with the Cancel state. The else branch treats that as a release, so the release code runs even though the player never let go",
+    help: "Check for Enum.UserInputState.End. If something has to stop when the action is unbound, handle Cancel separately",
   },
 
   run(context) {
@@ -197,7 +197,7 @@ export const casHandlerCancel: RuleDefinition = {
         diagnostics.push({
           node: statement.childForFieldName("condition")!,
           highlights: [release],
-          message: `The effect cleanup unbinds this action, which calls the handler with Cancel while the input is held, and this branch then runs ${context.getCallPath(release)} as if it were released`,
+          message: `Unbinding this action mid-press runs ${context.getCallPath(release)}`,
         });
       }
     }

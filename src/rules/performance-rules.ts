@@ -513,9 +513,9 @@ export const rerenderUnstableMemoProps: RuleDefinition = {
     "Warn when props created during render can defeat shallow React.memo comparisons",
 
   guidance: {
-    explanation: "React.memo skips a render only when every prop is the same as last time. A table or function created during render is new every time, so the memo compares the props and then renders anyway",
+    explanation: "React.memo skips a render when every prop is the same as last time. A table or function created during render is a new one every time, so the component renders again even when nothing it shows has changed",
 
-    help: "Keep the prop the same between renders with useMemo or useCallback, or move it outside the component if it never changes. If the child is cheap to render, removing React.memo is fine too",
+    help: "Keep the same table or function between renders with useMemo or useCallback, or move it outside the component if it never changes",
   },
 
   run(context) {
@@ -549,12 +549,12 @@ export const rerenderUnstableMemoProps: RuleDefinition = {
         node: highlights[0],
         highlights,
         severity: "warning",
-        message: `React.memo cannot skip ${childName} when ${unstable.join(", ")} ${unstable.length === 1 ? "is" : "are"} created during render`,
-        summary: `${childName} gets ${unstable.length} ${unstable.length === 1 ? "prop" : "props"} created during render, so React.memo cannot skip it`,
+        message: `${unstable.join(", ")} ${unstable.length === 1 ? "is" : "are"} new on every render, so React.memo cannot skip ${childName}`,
+        summary: `${childName} gets ${unstable.length} new ${unstable.length === 1 ? "prop" : "props"} on every render, so React.memo cannot skip it`,
 
         editorRanges: highlights.map((node, index) => ({
           node,
-          summary: `${unstable[index]} is created during render, so React.memo cannot skip ${childName}`,
+          summary: `${unstable[index]} is new on every render, so React.memo cannot skip ${childName}`,
         })),
 
       });
@@ -614,10 +614,9 @@ export const rerenderHighFrequencyState: RuleDefinition = {
     "Find state updates from frame callbacks that can rerender expensive component trees continuously",
 
   guidance: {
-    explanation: "Each new value rerenders this component and its children, up to once per frame",
+    explanation: "React renders this component again for every new value, and usually its children too. Doing that on every frame leaves less time for the rest of the game and can lower the frame rate",
 
-    caveat: "React skips the render when the new value equals the old one, so this is fine if the value rarely changes",
-    help: "Use React.useBinding if the value only drives properties. Otherwise set the state only when something visible changes, or move it into a small child component",
+    help: "Use React.useBinding if the value only sets properties, because a binding updates them without a render. Otherwise move the state into a small child component",
   },
 
   run(context) {
@@ -660,13 +659,10 @@ export const rerenderHighFrequencyState: RuleDefinition = {
       diagnostics.push({
         node: callNameNode(binding.call),
         severity: "warning",
-        message: frameCallback
-          ? `${binding.setterName} runs every frame, so the component can rerender every frame while ${binding.valueName} changes`
-          : `${binding.setterName} runs in a loop that waits one frame, so the component can rerender every frame while ${binding.valueName} changes`,
-
+        message: `${binding.setterName}() runs every frame`,
         explanation:
           renderCost.length > 0
-            ? `Each new value rerenders this component and its children, up to once per frame. Each of those renders also performs ${renderCost.join(" and ")}`
+            ? `React renders this component again for every new value, and usually its children too. Each of those renders also performs ${renderCost.join(" and ")}`
             : undefined,
       });
     }
@@ -780,8 +776,8 @@ export const rerenderUnnecessaryUseMemo: RuleDefinition = {
     "Find trivial derived values that cost more to memoize than to compute directly",
 
   guidance: {
-    explanation: "Comparing the dependencies costs about as much as this calculation, so the memo only adds code",
-    help: "Calculate the value directly. Keep useMemo when the calculation is slow, or when a memoized child or another hook needs the same table each time",
+    explanation: "React still has to check the dependencies on every render. For a calculation this small, that check costs as much as doing the calculation again",
+    help: "Remove useMemo and calculate the value directly",
   },
 
   run(context) {
@@ -818,7 +814,7 @@ export const rerenderUnnecessaryUseMemo: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(call),
-        message: "useMemo is not worth it for a calculation this small",
+        message: "This calculation is too small to need useMemo",
         fixPreview: {
           kind: "review",
           before: call.sourceText,
@@ -929,8 +925,8 @@ export const rerenderUnnecessaryUseCallback: RuleDefinition = {
     "Find useCallback values whose stable function identity is never observed",
 
   guidance: {
-    explanation: "useCallback only helps when something compares the function, such as a memoized child or a dependency table. Nothing does that here",
-    help: "Use a normal local function",
+    explanation: "useCallback does extra work to give back the same function on every render. Nothing here needs it to be the same function, so that work has no benefit",
+    help: "Remove useCallback and use a normal local function",
   },
 
   run(context) {
@@ -975,7 +971,7 @@ export const rerenderUnnecessaryUseCallback: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(call),
-        message: `${name} is wrapped in useCallback, but nothing needs it to stay the same`,
+        message: `${name} does not need useCallback`,
         fixPreview: plainFunctionPreview(context, call, declaration, name),
       });
     }
@@ -1005,8 +1001,8 @@ export const rerenderStaticDiscoveryInRender: RuleDefinition = {
     "Find static Instance/module discovery repeated during component render",
 
   guidance: {
-    explanation: "Every render searches the same Instances again, even though they do not change",
-    help: "Do it once outside the component. If the list can change, keep it in state and update it from ChildAdded and ChildRemoved",
+    explanation: "This searches for the same Instances again on every render, even though the result only has to be found once",
+    help: "Move the search outside the component. If Instances can be added or removed later, keep the list in state and update it from ChildAdded and ChildRemoved",
   },
 
   run(context) {
@@ -1036,11 +1032,11 @@ export const rerenderStaticDiscoveryInRender: RuleDefinition = {
       diagnostics.push({
         node: callNameNode(call),
         severity: "warning",
-        message: `${path} runs during component render${requiresModules ? " and feeds module requires" : ""}`,
+        message: `${path}() runs on every render`,
 
         help: requiresModules
-          ? "Find and require the modules once, outside the component"
-          : "Do it once outside the component. If the list can change, keep it in state and update it from ChildAdded and ChildRemoved",
+          ? "Require the modules once, outside the component"
+          : "Move it outside the component. If the list changes, keep it in state and update it from ChildAdded and ChildRemoved",
       });
     }
 
@@ -1075,8 +1071,8 @@ export const rerenderRepeatedCollectionScan: RuleDefinition = {
     "Find repeated direct render passes over the same collection expression",
 
   guidance: {
-    explanation: "Each pass goes through the whole list again on every render, which adds up for long lists and components that render often",
-    help: "Do the work in one loop. Separate loops are fine for short lists",
+    explanation: "Each loop goes through the entire list again on every render. With a long list, that makes every render slower than it has to be",
+    help: "Do all of the work in one loop, unless the second loop needs the first one to finish",
   },
 
   run(context) {
@@ -1138,7 +1134,7 @@ export const rerenderRepeatedCollectionScan: RuleDefinition = {
         diagnostics.push({
           node: repeatedCollections[1],
           highlights: repeatedCollections,
-          message: `${display} is scanned ${loops.length} times during this render`,
+          message: `${display} is looped over ${loops.length} times per render`,
         });
       }
     }
@@ -1156,8 +1152,8 @@ export const rerenderStaticState: RuleDefinition = {
     "Find React state whose setter is never used and therefore cannot change",
 
   guidance: {
-    explanation: "State that nothing can change is just a value. Keeping it in state freezes it at the first render, so it ignores later changes to what it was made from",
-    help: "Use a plain local value. If it is meant to keep the value from the first render, leave out the unused setter",
+    explanation: "State that is never set keeps the value from the first render. If that value was made from props, it does not update when those props change",
+    help: "Use a normal local. If you want to keep the first value on purpose, leave out the setter: local value = React.useState(...)",
   },
 
   run(context) {
@@ -1193,7 +1189,7 @@ export const rerenderStaticState: RuleDefinition = {
             identifierNode(binding.declaration, binding.setterName) ??
             binding.declaration,
 
-          message: `${binding.valueName} cannot change because ${binding.setterName} is never used`,
+          message: `${binding.setterName} is never used, so ${binding.valueName} never changes`,
         });
       }
     }
@@ -1238,7 +1234,7 @@ export const preferUseRefForMutableCell: RuleDefinition = {
     "Prefer useRef over useMemo-created tables that only emulate a mutable current cell",
 
   guidance: {
-    explanation: "useRef already gives you a table with a current field that stays the same between renders, and React can drop a memoized value and build it again",
+    explanation: "useMemo is only meant for results that can be calculated again. React is allowed to throw its result away, which would lose the value stored in it, but it always keeps a ref",
     help: "Use React.useRef(initialValue)",
   },
 
@@ -1258,7 +1254,7 @@ export const preferUseRefForMutableCell: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(call),
-        message: `${name} uses useMemo to build what useRef already gives you`,
+        message: `${name} is a ref built with useMemo`,
       });
     }
 
@@ -1320,9 +1316,9 @@ export const noExpensiveBindingMap: RuleDefinition = {
   description: "Keep maps of bindings that update every frame cheap",
 
   guidance: {
-    explanation: "The map callback runs every time the binding changes. When that is every frame, its loops and new tables run every frame too",
+    explanation: "This binding changes every frame, so its map repeats the expensive work every frame too. That leaves less time for the rest of the game and can lower the frame rate",
 
-    help: "Build the expensive part once outside the map, and animate something cheaper, such as UIGradient.Offset instead of a new ColorSequence",
+    help: "Build the expensive part once, outside the map, and animate something cheap instead, such as UIGradient.Offset",
   },
 
   run(context) {
@@ -1342,7 +1338,7 @@ export const noExpensiveBindingMap: RuleDefinition = {
       diagnostics.push({
         node: name!.namedChildren.at(-1) ?? name!,
         highlights: [work.node],
-        message: `This map of a binding that updates every frame ${work.label} each time it runs`,
+        message: `This binding map ${work.label} every frame`,
       });
     }
 

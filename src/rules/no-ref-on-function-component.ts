@@ -42,8 +42,8 @@ export const noRefOnFunctionComponent: RuleDefinition = {
 
   guidance: {
     explanation:
-      "React-Luau takes ref out of props before calling a function component, so the ref is never set unless the component forwards it",
-    help: "Wrap the component in React.forwardRef and pass the ref to the Instance it should point to",
+      "ref is not a normal prop, so React does not give it to function components. Without React.forwardRef, the ref never receives an Instance and stays nil",
+    help: "Wrap the component in React.forwardRef, and pass the ref on to one of its Instances",
   },
 
   run(context) {
@@ -62,8 +62,8 @@ export const noRefOnFunctionComponent: RuleDefinition = {
 
       diagnostics.push({
         node: fieldNameNode(refField),
-        message: `${component} is a function component without React.forwardRef, so this ref is never set`,
-        help: `Wrap ${component} in React.forwardRef and pass the ref to the Instance it should point to`,
+        message: `${component} does not forward its ref, so this ref stays nil`,
+        help: `Wrap ${component} in React.forwardRef and pass the ref to an Instance`,
         fixPreview: {
           kind: "pattern",
           before: `local ${component} = function(props)
@@ -72,7 +72,6 @@ end`,
           after: `local ${component} = React.forwardRef(function(props, ref)
 \treturn React.createElement("Frame", { ref = ref })
 end)`,
-          note: "forwardRef passes the parent's ref as the second argument",
         },
       });
     }

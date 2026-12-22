@@ -135,7 +135,7 @@ ruleTester("react-luau/no-derived-state-in-updater", {
         `,
       },
       errors: [
-        { line: 13, column: 10, message: "blocked can be out of date here because it is only recomputed from items after a render", help: "Compute it from previous inside the updater: getBlocked(previous, props.rules) or {}", fixPreview: { kind: "review", before: "blocked[item]", after: "(getBlocked(previous, props.rules) or {})[item]", note: "The code that computes blocked also does other work, such as returning early, so check this still covers those cases" } },
+        { line: 13, column: 10, message: "blocked is out of date inside this updater", help: "Calculate it from previous: getBlocked(previous, props.rules) or {}", fixPreview: { kind: "review", before: "blocked[item]", after: "(getBlocked(previous, props.rules) or {})[item]", note: "The code that computes blocked also does other work, such as returning early, so check this still covers those cases" } },
       ],
     },
     {
@@ -162,7 +162,7 @@ ruleTester("react-luau/no-derived-state-in-updater", {
         `,
       },
       errors: [
-        { line: 10, column: 10, message: "count can be out of date here because it is only recomputed from items after a render", help: "Compute it from previous inside the updater: #previous", fixPreview: { kind: "exact", before: "count >= 3", after: "#previous >= 3" } },
+        { line: 10, column: 10, message: "count is out of date inside this updater", help: "Calculate it from previous: #previous", fixPreview: { kind: "exact", before: "count >= 3", after: "#previous >= 3" } },
       ],
     },
   ],

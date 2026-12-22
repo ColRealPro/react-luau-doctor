@@ -60,7 +60,7 @@ ruleTester("react-luau/no-instance-as-event-value", {
         end
       `,
       errors: [
-        { line: 3, column: 91, message: "newText is the changed Instance, not its Text value", fixPreview: {"kind":"pattern","before":"[React.Change.Text] = function(newText)\n\tuse(newText)\nend,","after":"[React.Change.Text] = function(rbx)\n\tuse(rbx.Text)\nend,","note":"React-Luau passes the Instance whose property changed"} },
+        { line: 3, column: 91, message: "newText is the changed Instance, not its Text value", fixPreview: {"kind":"pattern","before":"[React.Change.Text] = function(newText)\n\tuse(newText)\nend,","after":"[React.Change.Text] = function(rbx)\n\tuse(rbx.Text)\nend,"} },
       ],
     },
     {
@@ -74,7 +74,7 @@ ruleTester("react-luau/no-instance-as-event-value", {
         end
       `,
       errors: [
-        { line: 4, column: 51, message: "input is the Instance that fired InputBegan, not an event argument", fixPreview: {"kind":"pattern","before":"[React.Event.InputBegan] = function(input)\n\tuse(input)\nend,","after":"[React.Event.InputBegan] = function(rbx, input)\n\tuse(input)\nend,","note":"React-Luau passes the Instance first, then the signal's own arguments"} },
+        { line: 4, column: 51, message: "input is the Instance that fired InputBegan, not an event argument", fixPreview: {"kind":"pattern","before":"[React.Event.InputBegan] = function(input)\n\tuse(input)\nend,","after":"[React.Event.InputBegan] = function(rbx, input)\n\tuse(input)\nend,"} },
       ],
     },
     {
@@ -86,7 +86,7 @@ ruleTester("react-luau/no-instance-as-event-value", {
         end
       `,
       errors: [
-        { line: 3, column: 103, message: "value is the changed Instance, not its AbsoluteSize value", fixPreview: {"kind":"pattern","before":"[React.Change.AbsoluteSize] = function(value)\n\tuse(value)\nend,","after":"[React.Change.AbsoluteSize] = function(rbx)\n\tuse(rbx.AbsoluteSize)\nend,","note":"React-Luau passes the Instance whose property changed"} },
+        { line: 3, column: 103, message: "value is the changed Instance, not its AbsoluteSize value", fixPreview: {"kind":"pattern","before":"[React.Change.AbsoluteSize] = function(value)\n\tuse(value)\nend,","after":"[React.Change.AbsoluteSize] = function(rbx)\n\tuse(rbx.AbsoluteSize)\nend,"} },
       ],
     },
     {

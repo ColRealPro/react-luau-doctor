@@ -65,7 +65,7 @@ ruleTester("react-luau/cas-handler-return", {
         {
           line: 3,
           column: 5,
-          message: "This action handler returns nothing, so it sinks the input and other bindings and default controls never see it",
+          message: "This action handler returns nothing",
         },
       ],
     },

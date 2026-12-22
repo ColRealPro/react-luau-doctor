@@ -109,15 +109,14 @@ function rerendersOnClock(context: RuleContext, component: FunctionInfo): boolea
 }
 
 const RANDOM_PRESENTATION = {
-  explanation: "Any prop or state change rerenders the component, and each render picks again",
-  help: "Pick the value once with React.useState(function() ... end), or in the event that needs a new one",
+  explanation: "The component can rerender for unrelated reasons, such as a parent update. Each time it picks a different value, so the UI changes when nothing should have changed",
+  help: "Pick it once with React.useState(function() ... end), which keeps the first value",
   fixPreview: {
     kind: "pattern" as const,
     before: "local tilt = math.random(-5, 5)",
     after: `local tilt = React.useState(function()
 \treturn math.random(-5, 5)
 end)`,
-    note: "React only runs the function on the first render, so tilt stays the same after that",
   },
 };
 
@@ -138,7 +137,6 @@ React.useEffect(function()
 \t\ttask.cancel(thread)
 \tend
 end, { props.endTime })`,
-  note: "The value now updates every second instead of only when something else rerenders",
 };
 
 export const noImpureReadInRender: RuleDefinition = {
@@ -148,8 +146,8 @@ export const noImpureReadInRender: RuleDefinition = {
   description: "Render must not read the clock, live input or random values directly",
 
   guidance: {
-    explanation: "React only renders again when props, state or context change. Until then this value is out of date, and it jumps when something unrelated rerenders",
-    help: "Read it in the event handler or effect that needs it and keep it in state, or drive a binding from it every frame",
+    explanation: "The value is only read when the component happens to render. The time, the mouse position and other live values keep changing without causing a render, so the UI shows an old value",
+    help: "Read it in an event handler, or follow its changes in an effect, and store it in state or a binding",
   },
 
   run(context) {
@@ -168,17 +166,17 @@ export const noImpureReadInRender: RuleDefinition = {
       if (kind === "random" && phase === "useMemo") continue;
 
       const path = context.getCallPath(call) ?? "";
-      const where = phase === "useMemo" ? "inside a useMemo callback, which runs during render" : "during render";
+      const where = phase === "useMemo" ? "inside useMemo" : "during render";
 
       diagnostics.push({
         node: callNameNode(call),
         ...(kind === "random" ? RANDOM_PRESENTATION : {}),
         ...(kind === "clock" ? { fixPreview: CLOCK_PREVIEW } : {}),
         message: kind === "random"
-          ? `${path} picks a new value on every render, so the result changes whenever anything rerenders`
+          ? `${path} picks a new value on every render`
           : kind === "clock"
-          ? `${path} reads the current time ${where}, so the value only updates when something else rerenders`
-          : `${path} reads live input ${where}, so the value only updates when something else rerenders`,
+          ? `${path} reads the time ${where}`
+          : `${path} reads live input ${where}`,
       });
     }
 

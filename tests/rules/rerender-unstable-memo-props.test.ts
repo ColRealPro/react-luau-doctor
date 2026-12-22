@@ -264,7 +264,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 5, endLine: 4, endColumn: 11, message: "React.memo cannot skip MemoChild when native, onClick are created during render", file: "Component.luau", highlights: [{"line":4,"column":5,"endLine":4,"endColumn":11},{"line":5,"column":5,"endLine":5,"endColumn":12}], category: "Performance" },
+        { line: 4, column: 5, endLine: 4, endColumn: 11, message: "native, onClick are new on every render, so React.memo cannot skip MemoChild", file: "Component.luau", highlights: [{"line":4,"column":5,"endLine":4,"endColumn":11},{"line":5,"column":5,"endLine":5,"endColumn":12}], category: "Performance" },
       ],
     },
     {
@@ -286,7 +286,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 7, column: 44, endLine: 7, endColumn: 54, message: "React.memo cannot skip ChildAlias when tableAlias is created during render", file: "Component.luau", highlights: [{"line":7,"column":44,"endLine":7,"endColumn":54}] },
+        { line: 7, column: 44, endLine: 7, endColumn: 54, message: "tableAlias is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":7,"column":44,"endLine":7,"endColumn":54}] },
       ],
     },
     {
@@ -305,7 +305,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 5, column: 44, endLine: 5, endColumn: 52, message: "React.memo cannot skip ChildAlias when callback is created during render", file: "Component.luau", highlights: [{"line":5,"column":44,"endLine":5,"endColumn":52}] },
+        { line: 5, column: 44, endLine: 5, endColumn: 52, message: "callback is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":5,"column":44,"endLine":5,"endColumn":52}] },
       ],
     },
     {
@@ -323,7 +323,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 55, message: "React.memo cannot skip ChildAlias when conditional is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":55}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 55, message: "conditional is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":55}] },
       ],
     },
     {
@@ -341,7 +341,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 52, message: "React.memo cannot skip ChildAlias when optional is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":52}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 52, message: "optional is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":52}] },
       ],
     },
     {
@@ -361,7 +361,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 5, column: 5, endLine: 5, endColumn: 11, message: "React.memo cannot skip ChildAlias when choice is created during render", file: "Component.luau", highlights: [{"line":5,"column":5,"endLine":5,"endColumn":11}] },
+        { line: 5, column: 5, endLine: 5, endColumn: 11, message: "choice is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":5,"column":5,"endLine":5,"endColumn":11}] },
       ],
     },
     {
@@ -379,7 +379,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 51, message: "React.memo cannot skip ChildAlias when wrapped is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":51}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 51, message: "wrapped is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":51}] },
       ],
     },
     {
@@ -398,7 +398,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 5, column: 44, endLine: 5, endColumn: 50, message: "React.memo cannot skip ChildAlias when cloned is created during render", file: "Component.luau", highlights: [{"line":5,"column":44,"endLine":5,"endColumn":50}] },
+        { line: 5, column: 44, endLine: 5, endColumn: 50, message: "cloned is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":5,"column":44,"endLine":5,"endColumn":50}] },
       ],
     },
     {
@@ -417,7 +417,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 5, column: 44, endLine: 5, endColumn: 51, message: "React.memo cannot skip ChildAlias when created is created during render", file: "Component.luau", highlights: [{"line":5,"column":44,"endLine":5,"endColumn":51}] },
+        { line: 5, column: 44, endLine: 5, endColumn: 51, message: "created is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":5,"column":44,"endLine":5,"endColumn":51}] },
       ],
     },
     {
@@ -435,7 +435,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 50, message: "React.memo cannot skip ChildAlias when packed is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":50}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 50, message: "packed is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":50}] },
       ],
     },
     {
@@ -453,7 +453,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 50, message: "React.memo cannot skip ChildAlias when frozen is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":50}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 50, message: "frozen is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":50}] },
       ],
     },
     {
@@ -473,7 +473,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 6, column: 44, endLine: 6, endColumn: 51, message: "React.memo cannot skip ChildAlias when factory is created during render", file: "Component.luau", highlights: [{"line":6,"column":44,"endLine":6,"endColumn":51}] },
+        { line: 6, column: 44, endLine: 6, endColumn: 51, message: "factory is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":6,"column":44,"endLine":6,"endColumn":51}] },
       ],
     },
     {
@@ -495,7 +495,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 7, column: 44, endLine: 7, endColumn: 56, message: "React.memo cannot skip ChildAlias when factoryAlias is created during render", file: "Component.luau", highlights: [{"line":7,"column":44,"endLine":7,"endColumn":56}] },
+        { line: 7, column: 44, endLine: 7, endColumn: 56, message: "factoryAlias is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":7,"column":44,"endLine":7,"endColumn":56}] },
       ],
     },
     {
@@ -516,7 +516,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 7, column: 44, endLine: 7, endColumn: 52, message: "React.memo cannot skip ChildAlias when captured is created during render", file: "Component.luau", highlights: [{"line":7,"column":44,"endLine":7,"endColumn":52}] },
+        { line: 7, column: 44, endLine: 7, endColumn: 52, message: "captured is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":7,"column":44,"endLine":7,"endColumn":52}] },
       ],
     },
     {
@@ -536,7 +536,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 6, column: 44, endLine: 6, endColumn: 52, message: "React.memo cannot skip ChildAlias when multiple is created during render", file: "Component.luau", highlights: [{"line":6,"column":44,"endLine":6,"endColumn":52}] },
+        { line: 6, column: 44, endLine: 6, endColumn: 52, message: "multiple is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":6,"column":44,"endLine":6,"endColumn":52}] },
       ],
     },
     {
@@ -555,7 +555,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 5, column: 44, endLine: 5, endColumn: 60, message: "React.memo cannot skip ChildAlias when returnedFunction is created during render", file: "Component.luau", highlights: [{"line":5,"column":44,"endLine":5,"endColumn":60}] },
+        { line: 5, column: 44, endLine: 5, endColumn: 60, message: "returnedFunction is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":5,"column":44,"endLine":5,"endColumn":60}] },
       ],
     },
     {
@@ -574,7 +574,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 5, column: 44, endLine: 5, endColumn: 50, message: "React.memo cannot skip ChildAlias when params is created during render", file: "Component.luau", highlights: [{"line":5,"column":44,"endLine":5,"endColumn":50}] },
+        { line: 5, column: 44, endLine: 5, endColumn: 50, message: "params is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":5,"column":44,"endLine":5,"endColumn":50}] },
       ],
     },
     {
@@ -592,7 +592,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 51, message: "React.memo cannot skip ChildAlias when overlap is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":51}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 51, message: "overlap is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":51}] },
       ],
     },
     {
@@ -610,7 +610,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 50, message: "React.memo cannot skip ChildAlias when random is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":50}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 50, message: "random is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":50}] },
       ],
     },
     {
@@ -628,7 +628,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 50, message: "React.memo cannot skip ChildAlias when buffer is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":50}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 50, message: "buffer is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":50}] },
       ],
     },
     {
@@ -646,7 +646,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 49, message: "React.memo cannot skip ChildAlias when split is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":49}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 49, message: "split is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":49}] },
       ],
     },
     {
@@ -665,7 +665,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 5, column: 44, endLine: 5, endColumn: 52, message: "React.memo cannot skip ChildAlias when children is created during render", file: "Component.luau", highlights: [{"line":5,"column":44,"endLine":5,"endColumn":52}] },
+        { line: 5, column: 44, endLine: 5, endColumn: 52, message: "children is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":5,"column":44,"endLine":5,"endColumn":52}] },
       ],
     },
     {
@@ -683,7 +683,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 55, message: "React.memo cannot skip ChildAlias when descendants is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":55}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 55, message: "descendants is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":55}] },
       ],
     },
     {
@@ -701,7 +701,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 54, message: "React.memo cannot skip ChildAlias when attributes is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":54}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 54, message: "attributes is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":54}] },
       ],
     },
     {
@@ -719,7 +719,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 52, message: "React.memo cannot skip ChildAlias when instance is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":52}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 52, message: "instance is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":52}] },
       ],
     },
     {
@@ -737,7 +737,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 44, endLine: 4, endColumn: 57, message: "React.memo cannot skip ChildAlias when cloneInstance is created during render", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":57}] },
+        { line: 4, column: 44, endLine: 4, endColumn: 57, message: "cloneInstance is new on every render, so React.memo cannot skip ChildAlias", file: "Component.luau", highlights: [{"line":4,"column":44,"endLine":4,"endColumn":57}] },
       ],
     },
     {
@@ -755,7 +755,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 4, column: 93, endLine: 4, endColumn: 99, message: "React.memo cannot skip LocalChild when config is created during render", file: "Component.luau", highlights: [{"line":4,"column":93,"endLine":4,"endColumn":99}] },
+        { line: 4, column: 93, endLine: 4, endColumn: 99, message: "config is new on every render, so React.memo cannot skip LocalChild", file: "Component.luau", highlights: [{"line":4,"column":93,"endLine":4,"endColumn":99}] },
       ],
     },
     {
@@ -783,9 +783,9 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         end
       `,
       errors: [
-        { line: 3, message: "React.memo cannot skip Child when children is created during render" },
-        { line: 13, message: "React.memo cannot skip Child when onClick is created during render" },
-        { line: 18, message: "React.memo cannot skip Child when onClick is created during render" },
+        { line: 3, message: "children is new on every render, so React.memo cannot skip Child" },
+        { line: 13, message: "onClick is new on every render, so React.memo cannot skip Child" },
+        { line: 18, message: "onClick is new on every render, so React.memo cannot skip Child" },
       ],
     },
     {
@@ -835,7 +835,7 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         `,
       },
       errors: [
-        { line: 5, message: "React.memo cannot skip Child when onClick is created during render", file: "Component.luau" },
+        { line: 5, message: "onClick is new on every render, so React.memo cannot skip Child", file: "Component.luau" },
       ],
     },
   ],

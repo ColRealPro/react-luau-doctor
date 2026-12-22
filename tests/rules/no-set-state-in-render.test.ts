@@ -150,7 +150,7 @@ ruleTester("react-luau/no-set-state-in-render", {
           return latest
         end
       `,
-      errors: [{ line: 3, message: "setLatest() is called unconditionally during hook render" }],
+      errors: [{ line: 3, message: "setLatest() is called on every render" }],
     },
     {
       name: "state setter runs during render",
@@ -161,7 +161,7 @@ ruleTester("react-luau/no-set-state-in-render", {
         end
       `,
       errors: [
-        { line: 3, column: 3, message: "setCount() is called unconditionally during component render" },
+        { line: 3, column: 3, message: "setCount() is called on every render" },
       ],
     },
     {
@@ -187,7 +187,7 @@ ruleTester("react-luau/no-set-state-in-render", {
         end
       `,
       errors: [
-        { line: 3, column: 17, message: "setOpen() is called unconditionally during component render" },
+        { line: 3, column: 17, message: "setOpen() is called on every render" },
       ],
     },
     {
@@ -200,7 +200,7 @@ ruleTester("react-luau/no-set-state-in-render", {
         end
       `,
       errors: [
-        { line: 4, column: 11, message: "update() is called unconditionally during component render" },
+        { line: 4, column: 11, message: "update() is called on every render" },
       ],
     },
     {

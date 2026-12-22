@@ -48,9 +48,9 @@ ruleTester("react-luau/no-element-mutation", {
         end
       `,
       errors: [
-        { line: 4, column: 5, message: "This changes child.props, the props of an existing React element" },
-        { line: 7, column: 3, message: "This changes header.props, the props of an existing React element" },
-        { line: 9, column: 3, message: "This changes copy.props, the props of an existing React element" },
+        { line: 4, column: 5, message: "This changes child.props, which belong to an existing element" },
+        { line: 7, column: 3, message: "This changes header.props, which belong to an existing element" },
+        { line: 9, column: 3, message: "This changes copy.props, which belong to an existing element" },
       ],
     },
     {

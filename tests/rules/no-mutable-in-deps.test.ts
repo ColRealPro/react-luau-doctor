@@ -58,7 +58,7 @@ ruleTester("react-luau/no-mutable-in-deps", {
         end
       `,
       errors: [
-        { line: 3, column: 61, message: "cacheRef.current can change without a render, so listing it does not make the hook run again" },
+        { line: 3, column: 61, message: "cacheRef.current is listed as a dependency" },
       ],
     },
   ],

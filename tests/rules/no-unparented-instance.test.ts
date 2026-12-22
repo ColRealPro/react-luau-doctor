@@ -59,7 +59,7 @@ ruleTester("react-luau/no-unparented-instance", {
           return nil
         end
       `,
-      errors: [{ line: 5, column: 20, message: "Effect sets up a new ColorCorrectionEffect but never parents it, so it has no effect" }],
+      errors: [{ line: 5, column: 20, message: "This ColorCorrectionEffect never gets a Parent" }],
     },
   ],
 });

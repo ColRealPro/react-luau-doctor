@@ -30,8 +30,8 @@ export const noFunctionHostProp: RuleDefinition = {
 
   guidance: {
     explanation:
-      "React-Luau assigns plain props on host elements straight to the Instance, and Roblox throws when a property or event is assigned a function",
-    help: "Connect events with [React.Event.Name] and property changes with [React.Change.Name]",
+      "A Roblox property cannot hold a function, so React-Luau throws an error when it tries to set this one. Events are connected with a special key instead",
+    help: "Use [React.Event.Name] for events, or [React.Change.Name] to run when a property changes",
   },
 
   run(context) {
@@ -53,13 +53,12 @@ export const noFunctionHostProp: RuleDefinition = {
 
         diagnostics.push({
           node: fieldNameNode(field),
-          message: `${name} is set to a function, which Roblox cannot assign to a ${className}`,
-          help: `Use [React.Event.${name}] if ${name} is an event, or [React.Change.${name}] to listen for a property change`,
+          message: `${name} is set to a function on a ${className}`,
+          help: `Use [React.Event.${name}] for an event, or [React.Change.${name}] for a property change`,
           fixPreview: {
             kind: "pattern",
             before: `${name} = function(rbx)`,
             after: `[React.Event.${name}] = function(rbx)`,
-            note: "React-Luau connects React.Event and React.Change keys to the Instance's signals",
           },
         });
       }

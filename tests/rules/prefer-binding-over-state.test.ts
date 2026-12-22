@@ -683,7 +683,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         `,
       },
       errors: [
-        { line: 4, column: 17, message: "useTrackedHostValue updates its state very often, and value only sets properties here, so every update rerenders this component for no reason", file: "Consumer.luau" },
+        { line: 4, column: 17, message: "value only sets properties, so useTrackedHostValue can return a binding", file: "Consumer.luau" },
       ],
     },
     {
@@ -705,7 +705,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         end
       `,
       errors: [
-        { line: 3, column: 33, message: "position updates very often and only sets properties, so every update rerenders the component for no reason" },
+        { line: 3, column: 33, message: "position only sets properties, so it can be a binding" },
       ],
     },
     {
@@ -737,7 +737,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         `,
       },
       errors: [
-        { line: 4, column: 24, message: "useObservedMetric keeps AbsoluteSize in state and it only sets properties here, so every change rerenders this component for no reason", file: "StateConsumer.luau" },
+        { line: 4, column: 24, message: "measuredSize only sets properties, so useObservedMetric can return a binding", file: "StateConsumer.luau" },
       ],
     },
     {
@@ -782,7 +782,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         `,
       },
       errors: [
-        { line: 4, column: 20, message: "useMousePosition updates its state very often, and position only sets properties here, so every update rerenders this component for no reason", file: "Component.luau" },
+        { line: 4, column: 20, message: "position only sets properties, so useMousePosition can return a binding", file: "Component.luau" },
       ],
     },
     {
@@ -797,7 +797,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         end
       `,
       errors: [
-        { line: 2, column: 41, message: "absoluteSize follows AbsoluteSize and only sets properties, so every change rerenders the component for no reason" },
+        { line: 2, column: 41, message: "absoluteSize only sets properties, so it can be a binding" },
       ],
     },
     {
@@ -814,7 +814,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         end
       `,
       errors: [
-        { line: 2, column: 41, message: "cameraCFrame follows CFrame and only sets properties, so every change rerenders the component for no reason" },
+        { line: 2, column: 41, message: "cameraCFrame only sets properties, so it can be a binding" },
       ],
     },
     {
@@ -850,7 +850,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         end
       `,
       errors: [
-        { line: 3, column: 25, message: "size updates very often, and every component that uses this hook only sets properties with it" },
+        { line: 3, column: 25, message: "size only sets properties, so this hook can return a binding" },
       ],
     },
     {
@@ -884,7 +884,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Consumer.luau", line: 4, column: 20, message: "useObservedValue updates its state very often, and rotation only sets properties here, so every update rerenders this component for no reason", severity: "warning" },
+        { file: "Consumer.luau", line: 4, column: 20, message: "rotation only sets properties, so useObservedValue can return a binding", severity: "warning" },
       ],
     },
   ],

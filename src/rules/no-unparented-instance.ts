@@ -137,8 +137,8 @@ export const noUnparentedInstance: RuleDefinition = {
   description: "An effect configures a new Instance that is never parented, so it has no visible effect",
 
   guidance: {
-    explanation: "Lights, post effects and GUI objects do nothing until they have a Parent",
-    help: "Set its Parent to where it should apply, and destroy it in the effect's cleanup",
+    explanation: "Roblox only shows lights, post effects and GUI objects that are parented into the game. Without a Parent this one exists in memory but never appears",
+    help: "Set its Parent, and destroy it in the effect's cleanup",
   },
 
   run(context) {
@@ -171,7 +171,7 @@ export const noUnparentedInstance: RuleDefinition = {
         diagnostics.push({
           node: callNameNode(values[0]!),
           severity: "warning",
-          message: `Effect sets up a new ${className} but never parents it, so it has no effect`,
+          message: `This ${className} never gets a Parent`,
         });
       }
     }

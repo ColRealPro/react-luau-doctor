@@ -36,7 +36,7 @@ ruleTester("react-luau/no-getvalue-in-binding-map", {
         {
           line: 6,
           column: 42,
-          message: "selected:getValue() reads a snapshot inside a binding map, so the mapped value does not update when selected changes",
+          message: "selected:getValue() is called inside a binding map",
         },
       ],
     },

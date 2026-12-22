@@ -49,7 +49,7 @@ export const noStaticNameProp: RuleDefinition = {
   description: "Drop a static Name prop that repeats the child's table key",
 
   guidance: {
-    explanation: "React already names each Instance after its key in the children table",
+    explanation: "React-Luau already names this Instance after its key, so Name only repeats it. If just one of them is changed later, the key and the name in the Explorer no longer match",
     help: "Remove the Name prop",
   },
 

@@ -60,7 +60,7 @@ ruleTester("react-luau/memo-comparator-missing-prop", {
         {
           line: 10,
           column: 6,
-          message: "This React.memo comparator never compares lifetime, color, renderText, so Marker does not update when they change",
+          message: "This React.memo comparator ignores lifetime, color, renderText",
           help: "Add previous.lifetime == next.lifetime and previous.color == next.color and previous.renderText == next.renderText to the comparator, or remove the comparator to compare every prop",
         },
       ],

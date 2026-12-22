@@ -8,7 +8,7 @@ export const noCreateContextInRender: RuleDefinition = {
   description: "React contexts must have stable identity and should not be created during render",
 
   guidance: {
-    explanation: "Every render makes a different context, so components that read the old one stop getting the value and everything below the provider is rebuilt",
+    explanation: "Each render creates a different context. Components that still use the old one lose their value, and React destroys and rebuilds everything below the provider",
     help: "Create the context once, outside the component",
   },
 

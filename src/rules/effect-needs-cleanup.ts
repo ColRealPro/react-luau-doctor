@@ -499,27 +499,27 @@ function cleanupHelp(resources: Resource[], details: string[]): string {
   let action: string;
 
   if (resources.every((resource) => resource.label.includes("task"))) {
-    action = "Cancel the task in returned cleanup if it must stop with the effect";
+    action = "Cancel the task in the effect's cleanup";
   } else if (labels.size === 1 && labels.has("connection/subscription")) {
-    action = "Disconnect the connection in returned cleanup, or hand it to a cleanup manager";
+    action = "Disconnect it in the effect's cleanup";
   } else if (labels.size === 1 && [...labels][0]?.endsWith(" connection")) {
-    action = "Disconnect the returned connection in cleanup";
+    action = "Disconnect it in the effect's cleanup";
   } else if (labels.size === 1 && labels.has("RenderStep binding")) {
-    action = "Call UnbindFromRenderStep with the same binding name in cleanup";
+    action = "Call UnbindFromRenderStep with the same name in the effect's cleanup";
   } else if (labels.size === 1 && labels.has("ContextAction binding")) {
-    action = "Call UnbindAction with the same action name in cleanup";
+    action = "Call UnbindAction with the same name in the effect's cleanup";
   } else if (labels.size === 1 && labels.has("ContextAction activation binding")) {
-    action = "Call UnbindActivate with the same input type in cleanup";
+    action = "Call UnbindActivate with the same input type in the effect's cleanup";
   } else if (labels.size === 1 && labels.has("React root")) {
-    action = "Unmount the root in cleanup";
+    action = "Unmount the root in the effect's cleanup";
   } else if (labels.size === 1 && labels.has("subscription")) {
-    action = "Keep the function the subscription returns and call it in returned cleanup";
+    action = "Keep the function it returns, and call it in the effect's cleanup";
   } else if ([...labels].every((label) => label === "tween on a shared Instance" || label === "looping tween")) {
-    action = "Keep the tween and Cancel it in returned cleanup";
+    action = "Cancel the tween in the effect's cleanup";
   } else if (labels.size === 1 && labels.has("parented Instance")) {
-    action = "Destroy the Instance in returned cleanup, or a copy is left behind each time the effect runs again and after unmount";
+    action = "Destroy the Instance in the effect's cleanup";
   } else {
-    action = "Release them in the function the effect returns";
+    action = "Release them in the effect's cleanup";
   }
 
   return [...details, action].join(". ");
@@ -540,7 +540,7 @@ function cleanupFixPreview(resources: Resource[], context: RuleContext): FixPrev
 return function()
 	RunService:UnbindFromRenderStep(${bindingName})
 end`,
-      note: "React runs the returned function before the effect runs again and when the component unmounts",
+      note: "React calls the returned function on unmount and before the effect runs again",
     };
   }
 
@@ -565,7 +565,6 @@ end)`;
 return function()
 	task.cancel(thread)
 end`,
-      note: "Short work that is meant to finish on its own can stay as it is",
     };
   }
 
@@ -578,7 +577,7 @@ end`,
 return function()
 	ContextActionService:UnbindAction(actionName)
 end`,
-      note: "React runs the returned function before the effect runs again and when the component unmounts",
+      note: "React calls the returned function on unmount and before the effect runs again",
     };
   }
 
@@ -591,7 +590,6 @@ end`,
 return function()
 	unsubscribe()
 end`,
-      note: "Call the function the subscription returns when the effect cleans up",
     };
   }
 
@@ -606,7 +604,6 @@ copy.Parent = container
 return function()
 	copy:Destroy()
 end`,
-      note: "Destroy what the effect parents so it does not pile up when the effect runs again",
     };
   }
 
@@ -621,7 +618,6 @@ tween:Play()
 return function()
 	tween:Cancel()
 end`,
-      note: "Cancel the tween when the effect runs again or unmounts",
     };
   }
 
@@ -634,7 +630,7 @@ end`,
 return function()
 	root:unmount()
 end`,
-      note: "React runs the returned function before the effect runs again and when the component unmounts",
+      note: "React calls the returned function on unmount and before the effect runs again",
     };
   }
 
@@ -646,7 +642,7 @@ end`,
 return function()
 	connection:Disconnect()
 end`,
-    note: "React runs the returned function before the effect runs again and when the component unmounts",
+    note: "React calls the returned function on unmount and before the effect runs again",
   };
 }
 
@@ -770,8 +766,8 @@ function tweenResource(call: SyntaxNode, variable: string | null, context: RuleC
     label: looping ? "looping tween" : "tween on a shared Instance",
     variable: local,
     detail: looping
-      ? `The tween repeats forever, so it keeps changing ${target} after the effect runs again or unmounts`
-      : `The tween keeps changing ${target} after the effect runs again or unmounts, fighting any other code that sets the same properties`,
+      ? `The tween never stops changing ${target}`
+      : `The tween keeps changing ${target} after the component unmounts`,
     severity: looping ? "warning" : "suggestion",
     cleanupMatches(text, name) {
       return Boolean(name && (cancelsTween(text, name) || cleanupIteratesAndReleases(text, name, cancelsTween)));
@@ -959,7 +955,7 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
     return {
       call,
       label: path === "task.spawn" || startedCoroutine ? "yielding spawned task" : path === "task.defer" ? "deferred task" : "delayed task",
-      detail: yieldPoint ? `The task can outlive the effect because it yields at ${yieldPoint.reason}` : "The task is scheduled to run after the effect callback can finish",
+      detail: yieldPoint ? `The task keeps running after the effect because it yields at ${yieldPoint.reason}` : "The task runs after the effect has finished",
       severity: taskSeverity(path, call, yieldPoint, context),
       variable,
       cleanupMatches(text, name) {
@@ -983,7 +979,6 @@ function returnedResourcePreview(resources: Resource[], context: RuleContext): F
   return {
     ...cleanup,
     before: acquired.join("\n"),
-    note: "React calls the returned value when the effect cleans up, so it has to be a function",
   };
 }
 
@@ -1082,10 +1077,10 @@ function droppedFinding(dropped: Resource[]): DiagnosticInput {
     node: highlights[0]!,
     highlights,
     severity,
-    message: `Effect drops a ${labels.join(", ")} created in a nested function, so its cleanup cannot release it`,
+    message: `Effect cleanup cannot reach the ${labels.join(", ")} made in this nested function`,
     help: tasksOnly
-      ? "Keep the thread where the cleanup can cancel it, or have the task check a flag the cleanup sets. Cancelling the outer task does not stop work it already scheduled"
-      : "Keep the connection where the cleanup can disconnect it, such as in a Maid the cleanup destroys. Cancelling the task that made it does not disconnect it",
+      ? "Store the thread where the effect's cleanup can cancel it"
+      : "Store the connection where the effect's cleanup can disconnect it, such as in a Maid",
   };
 }
 
@@ -1189,7 +1184,7 @@ function heldInstanceFindings(effects: EffectCallback[], context: RuleContext): 
         node: callNameNode(call),
         severity: "warning",
         message: `Effect keeps a new Instance in ${holder.kind === "state" ? `state as ${holder.path}` : holder.path} and the component parents it, but nothing destroys it`,
-        help: `Destroy ${holder.path} in the cleanup of the effect that parents it, or each new one leaves the old one behind`,
+        help: `Destroy ${holder.path} in the cleanup of the effect that parents it`,
       });
     }
   }
@@ -1251,7 +1246,7 @@ function toggleFindings(callback: FunctionInfo, cleanupNodes: SyntaxNode[], clea
       node: toggle.node,
       severity: "suggestion",
       message: `Effect changes ${toggle.setting} but its cleanup never changes it back`,
-      help: "Restore the setting in the returned cleanup, or it stays changed after the component unmounts or the effect runs again",
+      help: "Change the setting back in the effect's cleanup",
     });
   }
 
@@ -1430,8 +1425,8 @@ export const effectNeedsCleanup: RuleDefinition = {
   description: "Effects that create owned resources or outliving tasks should return matching cleanup",
 
   guidance: {
-    explanation: "React only undoes what the returned cleanup undoes. Without it, this keeps going after the component unmounts, and each time the effect runs again it adds another one",
-    help: "Return a function from the effect that undoes what it started",
+    explanation: "React does not stop what an effect starts. It keeps running after the component unmounts, and each time the effect runs again it starts another one, so old handlers keep firing next to the new ones",
+    help: "Return a function from the effect that undoes it",
   },
 
   run(context) {
@@ -1486,8 +1481,8 @@ export const effectNeedsCleanup: RuleDefinition = {
           node: highlights[0]!,
           highlights,
           severity: highestSeverity(partial),
-          message: `Effect returns cleanup for its ${labels.join(", ")} on only some paths`,
-          help: "Return the cleanup on every path after the resource is made, or the runs that skip it leave the resource behind when the effect runs again or unmounts",
+          message: `Effect only cleans up its ${labels.join(", ")} on some paths`,
+          help: "Return the cleanup on every path",
         });
       }
 
@@ -1502,7 +1497,7 @@ export const effectNeedsCleanup: RuleDefinition = {
           highlights: returned.map((resource) => callNameNode(resource.call)),
           severity: "error" as const,
           message: `Effect returns a ${returnedLabels.join(", ")} instead of a cleanup function`,
-          help: "React calls whatever an effect returns when it cleans up, so return a function that releases the resource instead",
+          help: "Return a function that releases it",
           fixPreview: returnedResourcePreview(returned, context),
         });
 
@@ -1518,7 +1513,7 @@ export const effectNeedsCleanup: RuleDefinition = {
         node: highlights[0],
         highlights,
         severity,
-        message: `Effect creates ${labels.join(", ")} without matching returned cleanup`,
+        message: `Effect creates ${labels.join(", ")} without cleaning it up`,
         help: cleanupHelp(missing, details),
         fixPreview: cleanupFixPreview(missing, context),
       });

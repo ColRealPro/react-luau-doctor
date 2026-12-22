@@ -104,7 +104,7 @@ ruleTester("react-luau/no-layout-measurement-restarting-effect", {
         {
           line: 17,
           column: 10,
-          message: "This effect restarts its task whenever distance changes, which follows TextBounds",
+          message: "This effect restarts its task whenever distance changes",
         },
       ],
     },
@@ -123,7 +123,7 @@ ruleTester("react-luau/no-layout-measurement-restarting-effect", {
           })
         end
       `,
-      errors: [{ line: 7, column: 10, message: "This effect restarts its tween whenever size changes, which follows AbsoluteSize" }],
+      errors: [{ line: 7, column: 10, message: "This effect restarts its tween whenever size changes" }],
     },
   ],
 });

@@ -26,10 +26,6 @@ function operandBeforeOr(expression: SyntaxNode): { operator: string; operand: S
   return null;
 }
 
-function canBeNil(operand: SyntaxNode): boolean {
-  return ["dot_index_expression", "bracket_index_expression", "identifier"].includes(operand.type);
-}
-
 export const orDefaultAfterArithmetic: RuleDefinition = {
   id: "react-luau/or-default-after-arithmetic",
   category: "Luau",
@@ -38,8 +34,8 @@ export const orDefaultAfterArithmetic: RuleDefinition = {
 
   guidance: {
     explanation:
-      "Arithmetic and .. bind tighter than or, so `scale * props.size or 1` reads as `(scale * props.size) or 1`. The result is never nil, so the default never applies, and a nil operand errors instead",
-    help: "Wrap the operand that can be missing, like `scale * (props.size or 1)`",
+      "Luau does the calculation before it looks at the default, so a * b or c means (a * b) or c. If a value is nil, the calculation throws an error before the default can be used",
+    help: "Put the default next to the value that can be nil, like a * (b or c)",
   },
 
   run(context) {
@@ -58,10 +54,6 @@ export const orDefaultAfterArithmetic: RuleDefinition = {
       const { operator, operand } = target;
       const fallbackText = fallback.sourceText.trim();
       const operandText = operand.sourceText.trim();
-      const reason = canBeNil(operand)
-        ? `${operator} runs first, so a nil ${operandText} errors instead of falling back`
-        : `${operator} runs first and its result is never nil`;
-
       const fixed =
         context.source.slice(left.startIndex, operand.startIndex) +
         `(${operandText} or ${fallbackText})` +
@@ -72,12 +64,11 @@ export const orDefaultAfterArithmetic: RuleDefinition = {
       diagnostics.push({
         node: node.startPosition.row === node.endPosition.row ? node : (orToken ?? node),
         highlights: [operand],
-        message: `or ${fallbackText} never applies because ${reason}`,
+        message: `or ${fallbackText} never applies because ${operator} runs first`,
         fixPreview: {
           kind: "review",
           before: node.sourceText.trim(),
           after: fixed,
-          note: `Keep the default on ${operandText} so it applies before ${operator}`,
         },
       });
     }

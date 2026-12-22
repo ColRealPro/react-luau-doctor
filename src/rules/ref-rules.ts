@@ -192,8 +192,8 @@ export const noRefCurrentInRender: RuleDefinition = {
   description: "Avoid mutating ref.current during render except for predictable initialization or deliberate latest-value mirrors",
 
   guidance: {
-    explanation: "React can start a render and throw it away. A ref changed in that render keeps the change, so later code sees a value that never reached the screen",
-    help: "Change the ref in an event handler or an effect. Filling an empty ref once, like if ref.current == nil then, is fine",
+    explanation: "React can start a render and then throw it away without showing it. The ref keeps the change anyway, so it no longer matches what is on screen",
+    help: "Change the ref in an event handler or an effect",
   },
 
   run(context) {
@@ -225,8 +225,8 @@ export const noRefCurrentInRender: RuleDefinition = {
         help: readBack
           ? "Keep the previous value in state, or set the ref in an effect"
           : latestValueMirror
-          ? "Set it in an effect, so callbacks only see values that reached the screen"
-          : "Change the ref in an event handler or an effect. Filling an empty ref once, like if ref.current == nil then, is fine",
+          ? "Set the ref in an effect"
+          : "Change the ref in an event handler or an effect",
       });
     }
 

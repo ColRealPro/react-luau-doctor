@@ -100,8 +100,8 @@ export const noInstanceAsEventValue: RuleDefinition = {
 
   guidance: {
     explanation:
-      "React-Luau calls Change and Event handlers with the Instance as the first argument, followed by the signal's own arguments",
-    help: "Read changed properties from the Instance, and take event arguments from the second parameter onward",
+      "React-Luau calls event handlers with the Instance first, followed by the event's own arguments. This handler treats the Instance as if it were the value",
+    help: "Read the property from the Instance, such as rbx.Text. The event's own arguments start at the second parameter",
   },
 
   run(context) {
@@ -134,7 +134,7 @@ export const noInstanceAsEventValue: RuleDefinition = {
           ? {
             node: misuse,
             message: `${instance} is the changed Instance, not its ${key.member} value`,
-            help: `Read the property from the Instance, such as ${instance}.${key.member}`,
+            help: `Use ${instance}.${key.member}`,
             fixPreview: {
               kind: "pattern" as const,
               before: `[React.Change.${key.member}] = function(${instance})
@@ -143,13 +143,12 @@ end,`,
               after: `[React.Change.${key.member}] = function(rbx)
 \tuse(rbx.${key.member})
 end,`,
-              note: "React-Luau passes the Instance whose property changed",
             },
           }
           : {
             node: misuse,
             message: `${instance} is the Instance that fired ${key.member}, not an event argument`,
-            help: `Event arguments start at the second parameter, such as function(rbx, ${instance})`,
+            help: `Take the argument from the second parameter: function(rbx, ${instance})`,
             fixPreview: {
               kind: "pattern" as const,
               before: `[React.Event.${key.member}] = function(${instance})
@@ -158,7 +157,6 @@ end,`,
               after: `[React.Event.${key.member}] = function(rbx, ${instance})
 \tuse(${instance})
 end,`,
-              note: "React-Luau passes the Instance first, then the signal's own arguments",
             },
           },
       );

@@ -46,7 +46,7 @@ ruleTester("react-luau/no-truncated-multivalue", {
         {
           line: 2,
           column: 31,
-          message: "unpack(bindings) is not the last dependency, so only its first value enters the useEffect dependency table and changes to the rest are never noticed",
+          message: "Only the first value of unpack(bindings) is added to the useEffect dependency table",
         },
       ],
     },
@@ -61,8 +61,8 @@ ruleTester("react-luau/no-truncated-multivalue", {
         end
       `,
       errors: [
-        { line: 4, column: 9, message: "... is not the last argument, so only its first value is passed" },
-        { line: 5, column: 12, message: "unpackAll(first) is not the last item of this table, so it adds only its first value" },
+        { line: 4, column: 9, message: "Only the first value of ... is passed" },
+        { line: 5, column: 12, message: "Only the first value of unpackAll(first) is added to this table" },
       ],
     },
   ],

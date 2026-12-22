@@ -72,8 +72,8 @@ ruleTester("react-luau/no-expensive-binding-map", {
         `,
       },
       errors: [
-        { file: "Component.luau", line: 6, column: 19, message: "This map of a binding that updates every frame runs a loop each time it runs" },
-        { file: "Component.luau", line: 13, column: 61, message: "This map of a binding that updates every frame builds a NumberSequence from keypoints each time it runs" },
+        { file: "Component.luau", line: 6, column: 19, message: "This binding map runs a loop every frame" },
+        { file: "Component.luau", line: 13, column: 61, message: "This binding map builds a NumberSequence from keypoints every frame" },
       ],
     },
   ],

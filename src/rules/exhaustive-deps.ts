@@ -673,7 +673,7 @@ function missingDependencyPreview(depsNode: SyntaxNode, missing: string[]): FixP
     after: listed.trim()
       ? `{${listed},${indent ?? " "}${added}${closing}`
       : `{ ${added} }`,
-    note: "If one of these is a function or table created during render, create it inside the callback instead. Listing it would make the hook run on every render",
+    note: "If one of these is a function or table made during render, move it inside the callback instead",
   };
 }
 
@@ -684,8 +684,8 @@ export const exhaustiveDeps: RuleDefinition = {
   description: "React hook dependency tables should include captured reactive render values",
 
   guidance: {
-    explanation: "The callback keeps the values from the render that created it. When a value that is not listed changes, the hook does not run again and keeps using the old one",
-    help: "List every prop, state and local value the callback uses",
+    explanation: "React uses the dependency table to decide when the hook has to run again. If a value is missing, changing it does nothing, and the hook keeps working with the old value",
+    help: "List the props, state and other values the callback uses that can change between renders",
   },
 
   run(context: RuleContext) {
@@ -785,8 +785,9 @@ export const exhaustiveDeps: RuleDefinition = {
 
           diagnostics.push({
             node: listed,
-            message: `${path} dependency table calls ${normalizeExpressionText(expression.text)}, so it lists a result Doctor cannot check`,
-            help: `Read the result into a local before the hook and use that local in the callback. If the callback needs ${calledPath} itself, list it without calling it`,
+            message: `${path} lists the result of ${normalizeExpressionText(expression.text)} as a dependency`,
+            explanation: "The call runs on every render. If it returns a new table or function each time, the hook runs on every render too",
+            help: `Store the result in a local above the hook and list the local. If you meant the function, list ${calledPath} without calling it`,
           });
         }
       }
@@ -801,8 +802,8 @@ export const exhaustiveDeps: RuleDefinition = {
         diagnostics.push({
           node: depsNode,
           severity: "suggestion",
-          message: `${path} builds its dependency table with unpack(...), so Doctor cannot check all of it`,
-          help: "Doctor cannot see which values unpack(...) adds. Check that they cover everything the callback uses",
+          message: `${path} builds its dependency table with unpack(...)`,
+          help: "Check that unpack(...) covers every value the callback uses",
         });
         return;
       }
@@ -834,8 +835,8 @@ export const exhaustiveDeps: RuleDefinition = {
         const names = rebuilt.join(", ");
         diagnostics.push({
           node: depsNode,
-          message: `${path} uses ${names}, which ${hook} rebuilds from render values, so the callback can keep a stale copy`,
-          help: `Wrap ${rebuilt.length === 1 ? "it" : "them"} in useCallback or useMemo inside ${hook}, then add ${names} to the dependency table. Listing ${rebuilt.length === 1 ? "it" : "them"} before that makes this hook run on every render`,
+          message: `${path} is missing ${names}, which ${hook} creates again on every render`,
+          help: `Wrap ${rebuilt.length === 1 ? "it" : "them"} in useCallback or useMemo inside ${hook}, then add ${rebuilt.length === 1 ? "it" : "them"} to the dependency table`,
         });
       }
 
@@ -847,7 +848,7 @@ export const exhaustiveDeps: RuleDefinition = {
         diagnostics.push({
           node: depsNode,
           message: `${path} dependency table is missing ${named.join(", ")}`,
-          help: missingHelp?.(reactiveMissing) ?? `Add ${reactiveMissing.join(", ")} to the dependency table, or stop using ${reactiveMissing.length === 1 ? "it" : "them"} in the callback`,
+          help: missingHelp?.(reactiveMissing) ?? `Add ${reactiveMissing.join(", ")} to the dependency table`,
           fixPreview: missingDependencyPreview(depsNode, reactiveMissing),
         });
       }
@@ -856,8 +857,8 @@ export const exhaustiveDeps: RuleDefinition = {
         diagnostics.push({
           node: depsNode,
           severity: "suggestion",
-          message: `${path} captures memoized value ${transitivelyCoveredMemoized.join(", ")} without listing ${transitivelyCoveredMemoized.length === 1 ? "it directly" : "them directly"}, but ${transitivelyCoveredMemoized.length === 1 ? "its memo dependencies are" : "their memo dependencies are"} already covered`,
-          explanation: "Nothing is outdated today, because everything this value is made from is already listed. That stops being true if its own dependencies change later",
+          message: `${path} does not list ${transitivelyCoveredMemoized.join(", ")}`,
+          explanation: "This only works because the values it is made from are listed. If someone later changes how it is made, the callback starts using an old copy",
           help: `Add ${transitivelyCoveredMemoized.join(", ")} to the dependency table`,
         });
       }
@@ -916,7 +917,7 @@ export const exhaustiveDeps: RuleDefinition = {
       const depsNode = left === null && depsArgument ? tableStartNode(depsArgument) : callNameNode(call);
       const position = left === null ? null : ordinal(left + 1);
       const missingHelp = position
-        ? (missing: string[]) => `${rawPath} runs with an empty dependency table when its ${position} argument is left out, so pass one with ${missing.join(", ")}`
+        ? (missing: string[]) => `Pass { ${missing.join(", ")} } as the ${position} argument of ${rawPath}`
         : undefined;
 
       callbacks.forEach((callback, index) =>

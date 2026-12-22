@@ -113,9 +113,9 @@ export const noElementMutation: RuleDefinition = {
   description: "Do not change the props of an existing React element",
 
   guidance: {
-    explanation: "React may already be using this element, and it does not look for changes to its props, so the UI may not update. React's dev mode freezes the table and errors",
+    explanation: "React expects an element to stay the same once it is created. It does not notice an edit, so the component can keep showing the old props, and every other place that uses the same element changes too",
 
-    help: "Make a changed copy with React.cloneElement(element, { key = value })",
+    help: "Make a changed copy with React.cloneElement",
   },
 
   run(context) {
@@ -136,7 +136,7 @@ export const noElementMutation: RuleDefinition = {
 
         diagnostics.push({
           node: target,
-          message: `This changes ${normalizeExpressionText(base.sourceText)}.props, the props of an existing React element`,
+          message: `This changes ${normalizeExpressionText(base.sourceText)}.props, which belong to an existing element`,
         });
       }
     }

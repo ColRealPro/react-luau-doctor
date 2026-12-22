@@ -53,8 +53,8 @@ export const noTruncatedMultivalue: RuleDefinition = {
 
   guidance: {
     explanation:
-      "Luau expands a call or ... to all its values only when it is the last item of a table constructor or argument list. Anywhere else it is cut to its first value, so { unpack(a), unpack(b) } holds a[1] followed by all of b",
-    help: "Move the expansion to the end of the list, or build the table with table.move or a loop",
+      "When unpack(...) or ... is not the last item in a list, Luau only keeps its first value and silently drops the rest",
+    help: "Move it to the end of the list, or build the list with table.move",
   },
 
   run(context) {
@@ -78,11 +78,11 @@ export const noTruncatedMultivalue: RuleDefinition = {
         let message: string;
         if (dependencyHook) {
           const hookName = dependencyHook.replace(/^React\./, "");
-          message = `${expression} is not the last dependency, so only its first value enters the ${hookName} dependency table and changes to the rest are never noticed`;
+          message = `Only the first value of ${expression} is added to the ${hookName} dependency table`;
         } else if (isTable) {
-          message = `${expression} is not the last item of this table, so it adds only its first value`;
+          message = `Only the first value of ${expression} is added to this table`;
         } else {
-          message = `${expression} is not the last argument, so only its first value is passed`;
+          message = `Only the first value of ${expression} is passed`;
         }
 
         diagnostics.push({
@@ -97,7 +97,6 @@ table.move(second, 1, #second, #dependencies + 1, dependencies)
 
 -- ...
 end, dependencies)`,
-                note: "table.move appends every value of the second table after the first",
               }
             : undefined,
         });

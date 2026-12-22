@@ -138,8 +138,8 @@ export const noParentSyncEffect: RuleDefinition = {
 
   guidance: {
     explanation:
-      "The parent already has every prop it passes. An effect that hands one back through a callback runs a render late, and it runs in every child that receives the same prop, so those children overwrite each other's calls",
-    help: "Make the call in the event handler that changes the prop, in the parent or wherever it is set",
+      "The parent already has this value, because it passed it in. Sending it back through an effect costs an extra render, and when several children do it they overwrite each other",
+    help: "Make the call in the event handler that changes the value, and delete the effect",
   },
 
   run(context) {
@@ -184,10 +184,10 @@ export const noParentSyncEffect: RuleDefinition = {
       diagnostics.push({
         node: callNameNode(forwarding.calls[0]),
         highlights: valueDeps,
-        message: `This effect passes ${value} back to the parent through ${callee} after render`,
+        message: `This effect passes ${value} back to the parent through ${callee}`,
         summary: `Call ${callee} where ${value} changes`,
-        explanation: `The parent already owns ${value}. Calling ${callee} from an effect happens a render late and runs in every component that receives the same ${value}, so they overwrite each other and the last one wins`,
-        help: `Call ${callee} in the event handler that changes ${value} and remove this effect`,
+        explanation: `The parent already has ${value}, because it passed it in. Sending it back through an effect costs an extra render, and when several children do it they overwrite each other`,
+        help: `Call ${callee} in the event handler that changes ${value}, and delete this effect`,
       });
     }
 
@@ -266,8 +266,8 @@ export const noStateRelayEffect: RuleDefinition = {
 
   guidance: {
     explanation:
-      "When a state value is only read by one effect that hands it to another setter or callback, each update costs an extra render. Setting the same value again does not run the effect, so that update is dropped",
-    help: "Make the call directly where the state is set and remove the state and the effect",
+      "This state only carries a value to another function. React has to render before the effect passes it on, and setting the same value twice does not run the effect again, so the second call never happens",
+    help: "Make the call where you set the state, then delete the state and the effect",
   },
 
   run(context) {
@@ -340,11 +340,11 @@ export const noStateRelayEffect: RuleDefinition = {
       diagnostics.push({
         node: identifierNode(binding.declaration, state) ?? binding.declaration,
         highlights: forwarding.calls.map((forwarded) => callNameNode(forwarded)),
-        message: `${state} only exists so an effect can pass it to ${targetText}`,
+        message: `${state} only exists to pass a value to ${targetText}`,
         summary: `Call ${targetText} where ${binding.setterName} is called`,
-        explanation: `Each ${binding.setterName}() call renders once before the effect passes ${state} on. Setting ${state} to the value it already has does not run the effect, so that update never reaches ${targetText}`,
-        help: `Call ${targetText} directly where ${binding.setterName}() is called and remove ${state} and the effect`,
-        caveat: "The effect also runs once on mount with the initial value. Keep that call in a mount effect if it matters",
+        explanation: `React has to render before the effect passes the value on. If ${binding.setterName}() gets the same value twice, the effect does not run again and the second ${targetText} call never happens`,
+        help: `Call ${targetText} where you call ${binding.setterName}(), then delete ${state} and the effect`,
+        caveat: "The effect also runs on mount. Keep that call if you need it",
       });
     }
 

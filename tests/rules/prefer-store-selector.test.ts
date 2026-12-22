@@ -101,8 +101,8 @@ ruleTester("react-luau/prefer-store-selector", {
         {
           line: 3,
           column: 9,
-          message: "This component only reads state.Shown and state.Name but rerenders on every useStore() store change",
-          help: "Read each field through a selector, for example with useStoreSelector, so it only updates when the selected value changes",
+          message: "This component only reads state.Shown and state.Name but rerenders for every useStore() change",
+          help: "Read each field with useStoreSelector",
         },
       ],
     },
@@ -118,7 +118,7 @@ ruleTester("react-luau/prefer-store-selector", {
         `,
         "useStoreField.luau": selectorHook.replaceAll("useStoreSelector", "useStoreField"),
       },
-      errors: [{ line: 3, column: 39, message: "This selector returns the whole state, so useStoreField() updates on every store change" }],
+      errors: [{ line: 3, column: 39, message: "This selector returns the whole state" }],
     },
     {
       name: "a hook that stores a deep copy made by a helper in another module",
@@ -152,7 +152,7 @@ ruleTester("react-luau/prefer-store-selector", {
           return duplicate
         `,
       },
-      errors: [{ file: "Screen.luau", line: 3, message: "This component only reads state.Shown but rerenders on every useStore() store change" }],
+      errors: [{ file: "Screen.luau", line: 3, message: "This component only reads state.Shown but rerenders for every useStore() change" }],
     },
   ],
 });

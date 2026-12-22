@@ -27,6 +27,7 @@ ruleTester("react-luau/no-binding-as-value", {
         local function Component(props)
           local progress, setProgress = React.useBinding(0)
           local label = progress:map(function(value) return tostring(value) end)
+          local function reset() progress.current = 0 end
           return React.createElement("Frame", {
             Size = UDim2.fromScale(progress, 1),
             Name = "Bar" .. label,
@@ -35,9 +36,10 @@ ruleTester("react-luau/no-binding-as-value", {
         end
       `,
       errors: [
-        { line: 5, column: 28, message: "progress is a binding, so this passes the binding to UDim2.fromScale instead of its value" },
-        { line: 6, column: 21, message: "label is a binding, so this joins the binding into a string instead of its value" },
-        { line: 7, column: 15, message: "progress is a binding, so this compares the binding instead of its value" },
+        { line: 4, column: 26, message: "progress is a binding, so this sets .current on the binding instead of its value", help: "Change the value with the setter that came with progress" },
+        { line: 6, column: 28, message: "progress is a binding, so this passes the binding to UDim2.fromScale instead of its value" },
+        { line: 7, column: 21, message: "label is a binding, so this joins the binding into a string instead of its value" },
+        { line: 8, column: 15, message: "progress is a binding, so this compares the binding instead of its value" },
       ],
     },
     {
@@ -70,7 +72,7 @@ ruleTester("react-luau/no-binding-as-value", {
           line: 8,
           column: 40,
           message: "scale is a binding, so this does arithmetic with the binding instead of its value",
-          help: "Add scale to React.joinBindings with the mapped bindings and use its value from the joined values",
+          help: "Add scale to React.joinBindings and use its joined value",
         },
       ],
     },

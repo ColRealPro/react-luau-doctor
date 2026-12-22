@@ -44,7 +44,7 @@ ruleTester("react-luau/no-binding-in-deps", {
         end
       `,
       errors: [
-        { line: 4, column: 60, message: "size is a binding, so this useEffect does not run again when size changes" },
+        { line: 4, column: 60, message: "size is a binding, so listing it never runs this useEffect again" },
       ],
     },
   ],

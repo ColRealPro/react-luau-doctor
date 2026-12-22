@@ -287,7 +287,7 @@ ruleTester("react-luau/no-snapshot-overwriting-edits", {
         `,
       },
       errors: [
-        { line: 13, column: 10, message: "store is a new table after every useStore() store change, so this effect keeps overwriting draft and title and discards edits from add and onChanged", file: "Editor.luau", fixPreview: {"kind":"exact","before":"{ store, props.id }","after":"{ store.Items, props.id }","note":"The effect then only re-runs when the fields it reads change"} },
+        { line: 13, column: 10, message: "This effect overwrites draft and title whenever anything in useStore() changes", file: "Editor.luau", fixPreview: {"kind":"exact","before":"{ store, props.id }","after":"{ store.Items, props.id }"} },
       ],
     },
     {
@@ -315,7 +315,7 @@ ruleTester("react-luau/no-snapshot-overwriting-edits", {
         `,
       },
       errors: [
-        { line: 5, column: 92, message: "store is a new table after every useStore() store change, so this effect keeps overwriting draft and discards edits from add", file: "Editor.luau", fixPreview: {"kind":"exact","before":"{ store, draft }","after":"{ store.Draft, draft }","note":"The effect then only re-runs when the fields it reads change"} },
+        { line: 5, column: 92, message: "This effect overwrites draft whenever anything in useStore() changes", file: "Editor.luau", fixPreview: {"kind":"exact","before":"{ store, draft }","after":"{ store.Draft, draft }"} },
       ],
     },
     {
@@ -343,7 +343,7 @@ ruleTester("react-luau/no-snapshot-overwriting-edits", {
         `,
       },
       errors: [
-        { line: 5, column: 89, file: "Editor.luau", fixPreview: {"kind":"exact","before":"{ store, store.Draft }","after":"{ store.Draft }","note":"The effect then only re-runs when the fields it reads change"} },
+        { line: 5, column: 89, file: "Editor.luau", fixPreview: {"kind":"exact","before":"{ store, store.Draft }","after":"{ store.Draft }"} },
       ],
     },
     {
@@ -375,7 +375,7 @@ ruleTester("react-luau/no-snapshot-overwriting-edits", {
         `,
       },
       errors: [
-        { line: 9, column: 10, file: "Editor.luau", fixPreview: {"kind":"exact","before":"{ store, mirror }","after":"{ store.Draft, mirror }","note":"The effect then only re-runs when the fields it reads change"} },
+        { line: 9, column: 10, file: "Editor.luau", fixPreview: {"kind":"exact","before":"{ store, mirror }","after":"{ store.Draft, mirror }"} },
       ],
     },
     {
@@ -409,7 +409,7 @@ ruleTester("react-luau/no-snapshot-overwriting-edits", {
         `,
       },
       errors: [
-        { line: 10, column: 10, file: "Editor.luau", fixPreview: {"kind":"exact","before":"{ store, editId }","after":"{ store.Items, editId }","note":"The effect then only re-runs when the fields it reads change"} },
+        { line: 10, column: 10, file: "Editor.luau", fixPreview: {"kind":"exact","before":"{ store, editId }","after":"{ store.Items, editId }"} },
       ],
     },
     {
@@ -437,7 +437,7 @@ ruleTester("react-luau/no-snapshot-overwriting-edits", {
         `,
       },
       errors: [
-        { line: 5, column: 59, message: "store is a new table after every useStore() store change, so this effect keeps overwriting draft and discards edits from callers of useDraft", file: "Editor.luau", fixPreview: {"kind":"exact","before":"{ store }","after":"{ store.Draft }","note":"The effect then only re-runs when the fields it reads change"} },
+        { line: 5, column: 59, message: "This effect overwrites draft whenever anything in useStore() changes", file: "Editor.luau", fixPreview: {"kind":"exact","before":"{ store }","after":"{ store.Draft }"} },
       ],
     },
     {
@@ -464,7 +464,7 @@ ruleTester("react-luau/no-snapshot-overwriting-edits", {
         `,
       },
       errors: [
-        { line: 5, column: 59, message: "store is a new table after every useStore() store change, so this effect keeps overwriting draft and discards edits from onChanged", file: "Editor.luau" },
+        { line: 5, column: 59, message: "This effect overwrites draft whenever anything in useStore() changes", file: "Editor.luau" },
       ],
     },
     {
@@ -498,7 +498,7 @@ ruleTester("react-luau/no-snapshot-overwriting-edits", {
         `,
       },
       errors: [
-        { line: 5, column: 63, message: "forwarded is a new table after every useForwarded() store change, so this effect keeps overwriting draft and discards edits from onChanged", file: "Editor.luau" },
+        { line: 5, column: 63, message: "This effect overwrites draft whenever anything in useForwarded() changes", file: "Editor.luau" },
       ],
     },
     {
@@ -520,7 +520,7 @@ ruleTester("react-luau/no-snapshot-overwriting-edits", {
         return Editor
       `,
       errors: [
-        { line: 11, column: 64, message: "localStore is a new table after every useLocalStore() store change, so this effect keeps overwriting draft and discards edits from onChanged", file: "Component.luau" },
+        { line: 11, column: 64, message: "This effect overwrites draft whenever anything in useLocalStore() changes", file: "Component.luau" },
       ],
     },
   ],

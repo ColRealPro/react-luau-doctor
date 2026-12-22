@@ -53,8 +53,8 @@ export const noSetterAsEventHandler: RuleDefinition = {
 
   guidance: {
     explanation:
-      "React-Luau calls Change and Event handlers with the Instance as the first argument, so a setter passed directly stores the Instance instead of a value",
-    help: "Wrap the setter in a function that reads the value you want from the Instance",
+      "React-Luau calls event handlers with the Instance as the first argument. Passing the setter directly stores that Instance in state instead of the value you want",
+    help: "Wrap the setter in a function and pass it the value",
   },
 
   run(context) {
@@ -83,12 +83,11 @@ export const noSetterAsEventHandler: RuleDefinition = {
             : `${setter} receives the Instance that fired ${key.member}, not an event value`,
         help:
           key.kind === "Change"
-            ? `Read the property from the Instance: function(rbx) ${setter}(rbx.${key.member}) end`
-            : "Wrap the setter in a function and pass the value you want to store",
+            ? `Use function(rbx) ${setter}(rbx.${key.member}) end`
+            : "Wrap the setter in a function and pass it the value",
         fixPreview: {
           before: `[${key.node.sourceText}] = ${setter},`,
           after: `[${key.node.sourceText}] = ${handler},`,
-          note: "React-Luau passes the Instance as the first handler argument",
           kind: key.kind === "Change" ? "exact" : "pattern",
         },
       });

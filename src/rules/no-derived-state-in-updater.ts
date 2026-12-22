@@ -424,9 +424,9 @@ export const noDerivedStateInUpdater: RuleDefinition = {
     "State updaters should not read values computed from the state they update",
 
   guidance: {
-    explanation: "Fast clicks can run an updater several times before the next render. Each run gets the newest state, but a value calculated with useMemo or an effect stays the same until that render, so every run checks the same old value",
+    explanation: "React can run several updaters before the next render. Each one receives the newest state, but a value calculated during render still has its old result, so it ignores the updates before it",
 
-    help: "Compute the value from the updater's argument instead",
+    help: "Calculate the value from the updater's own argument",
   },
 
   run(context) {
@@ -486,13 +486,13 @@ export const noDerivedStateInUpdater: RuleDefinition = {
 
         diagnostics.push({
           node,
-          message: `${read} can be out of date here because it is only recomputed from ${source} after a render`,
-          explanation: `Fast clicks can call ${setter} several times before the next render. Each call gets the newest ${source} as ${previous ?? "its argument"}, but ${read} stays the same until that render, so a check on it can let too many updates through`,
+          message: `${read} is out of date inside this updater`,
+          explanation: `React can run several ${setter} updates before the next render. Each one receives the newest ${source}, but ${read} was calculated during the last render, so it ignores the updates before it`,
           help: replacement
-            ? `Compute it from ${previous} inside the updater: ${inlined}`
+            ? `Calculate it from ${previous}: ${inlined}`
             : previous
-              ? `Compute it from ${previous} inside the updater instead of reading ${read}`
-              : `Add a parameter to the updater and compute ${read} from it instead`,
+              ? `Calculate it from ${previous} inside the updater`
+              : `Give the updater an argument and calculate ${read} from it`,
           ...(replacement
             ? {
                 fixPreview: fixPreview(

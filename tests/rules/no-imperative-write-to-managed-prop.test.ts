@@ -74,10 +74,10 @@ ruleTester("react-luau/no-imperative-write-to-managed-prop", {
         {
           line: 6,
           column: 7,
-          message: "Position is written through ref.current, but the TextLabel also sets Position as a prop, so the next render that changes it overwrites this write",
+          message: "Position is set here and as a prop on the TextLabel",
           highlights: [{ line: 12, column: 5, endLine: 12, endColumn: 13 }],
         },
-        { line: 7, column: 7, message: /^TextColor3 is written through ref.current/ },
+        { line: 7, column: 7, message: /^TextColor3 is set here and as a prop/ },
       ],
     },
   ],

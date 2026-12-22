@@ -711,7 +711,7 @@ ruleTester("react-luau/rules-of-hooks", {
           end, {})
         end
       `,
-      errors: [{ line: 3, message: "Hook React.useState is called inside a callback passed to React.useEffect, not at the top level of the component" }],
+      errors: [{ line: 3, message: "Hook React.useState is called inside a callback passed to React.useEffect" }],
     },
     {
       name: "a hook module imported under a capitalized Use name is still a hook",
@@ -736,7 +736,7 @@ ruleTester("react-luau/rules-of-hooks", {
           return useCount
         `,
       },
-      errors: [{ line: 5, message: "Hook UseCount is called inside a callback passed to React.useMemo, not at the top level of the component" }],
+      errors: [{ line: 5, message: "Hook UseCount is called inside a callback passed to React.useMemo" }],
     },
     {
       name: "hooks with no enclosing component or hook keep the outside message",
@@ -758,7 +758,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 5, message: "Hook React.useEffect is called inside if statement, so the hook may be skipped on some renders" },
+        { line: 3, column: 5, message: "Hook React.useEffect is inside an if statement, so some renders skip it" },
       ],
     },
     {
@@ -811,7 +811,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 7, column: 5, message: "Hook React.useCallback is called inside for statement which can run a different number of times on each render" },
+        { line: 7, column: 5, message: "Hook React.useCallback is inside a for statement, so the number of calls can change between renders" },
       ],
     },
     {
@@ -899,7 +899,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 5, message: "Hook React.useState is called inside for statement which can run a different number of times on each render", fixPreview: {"kind":"pattern","before":"for _, item in items do\n\tlocal value = React.useState(item)\nend","after":"local function Item(props)\n\tlocal value = React.useState(props.item)\n\treturn renderItem(value)\nend\n\nfor _, item in items do\n\tchildren[item.id] = React.createElement(Item, {\n\t\titem = item,\n\t})\nend","note":"Each Item calls its hook once, no matter how many items there are"} },
+        { line: 3, column: 5, message: "Hook React.useState is inside a for statement, so the number of calls can change between renders", fixPreview: {"kind":"pattern","before":"for _, item in items do\n\tlocal value = React.useState(item)\nend","after":"local function Item(props)\n\tlocal value = React.useState(props.item)\n\treturn renderItem(value)\nend\n\nfor _, item in items do\n\tchildren[item.id] = React.createElement(Item, {\n\t\titem = item,\n\t})\nend"} },
       ],
     },
     {
@@ -919,7 +919,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 9, column: 17, message: "Hook useComponent is called inside for statement which can run a different number of times on each render" },
+        { line: 9, column: 17, message: "Hook useComponent is inside a for statement, so the number of calls can change between renders" },
       ],
     },
     {
@@ -1015,7 +1015,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 6, column: 18, message: "Hook React.useState is called inside if statement, so the hook may be skipped on some renders" },
+        { line: 6, column: 18, message: "Hook React.useState is inside an if statement, so some renders skip it" },
       ],
     },
     {
@@ -1043,7 +1043,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 25, message: "Hook React.useState is called inside a callback passed to task.defer, not at the top level of the component" },
+        { line: 3, column: 25, message: "Hook React.useState is called inside a callback passed to task.defer" },
       ],
     },
     {
@@ -1090,7 +1090,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 4, column: 5, message: "Hook React.useState and 3 more are called inside if statement, so the hooks may be skipped on some renders" },
+        { line: 4, column: 5, message: "Hook React.useState and 3 more are inside an if statement, so some renders skip them" },
       ],
     },
     {
@@ -1108,7 +1108,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 4, column: 5, message: "Hook React.useState and 2 more are called inside if statement, so the hooks may be skipped on some renders" },
+        { line: 4, column: 5, message: "Hook React.useState and 2 more are inside an if statement, so some renders skip them" },
       ],
     },
     {
@@ -1163,7 +1163,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 39, message: "Hook React.useState is called inside if expression, so the hook may be skipped on some renders" },
+        { line: 3, column: 39, message: "Hook React.useState is inside an if expression, so some renders skip it" },
       ],
     },
     {
@@ -1386,8 +1386,8 @@ ruleTester("react-luau/rules-of-hooks", {
         `,
       },
       errors: [
-        { line: 6, column: 13, file: "Component.luau", message: /^Hook useScale and 1 more are called inside if statement/ },
-        { line: 10, column: 37, file: "Component.luau", message: /^Hook useOther and 1 more are called inside if expression/ },
+        { line: 6, column: 13, file: "Component.luau", message: /^Hook useScale and 1 more are inside an if statement/ },
+        { line: 10, column: 37, file: "Component.luau", message: /^Hook useOther and 1 more are inside an if expression/ },
       ],
     },
     {
@@ -1435,7 +1435,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 10, message: "Hook React.useState is called inside repeat statement which can run a different number of times on each render" },
+        { line: 3, column: 10, message: "Hook React.useState is inside a repeat statement, so the number of calls can change between renders" },
       ],
     },
     {
@@ -1474,7 +1474,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 38, message: "Hook React.useState is called inside short-circuit expression, so the hook may be skipped on some renders" },
+        { line: 3, column: 38, message: "Hook React.useState is inside an and/or expression, so some renders skip it" },
       ],
     },
     {
@@ -1486,7 +1486,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 26, message: "Hook React.useState is called inside while statement which can run a different number of times on each render" },
+        { line: 3, column: 26, message: "Hook React.useState is inside a while statement, so the number of calls can change between renders" },
       ],
     },
     {
@@ -1502,7 +1502,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 5, message: "Hook React.useBinding is called inside for statement which can run a different number of times on each render" },
+        { line: 3, column: 5, message: "Hook React.useBinding is inside a for statement, so the number of calls can change between renders" },
       ],
     },
     {
@@ -1518,7 +1518,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 5, column: 5, message: "Hook useThing is called inside if statement, so the hook may be skipped on some renders" },
+        { line: 5, column: 5, message: "Hook useThing is inside an if statement, so some renders skip it" },
       ],
     },
     {
@@ -1546,7 +1546,7 @@ ruleTester("react-luau/rules-of-hooks", {
         `,
       },
       errors: [
-        { line: 3, column: 39, message: "Hook React.useMemo is called inside if expression, so the hook may be skipped on some renders", file: "ExportedComponent.luau" },
+        { line: 3, column: 39, message: "Hook React.useMemo is inside an if expression, so some renders skip it", file: "ExportedComponent.luau" },
         { line: 7, column: 17, file: "ExportedComponent.luau" },
       ],
     },
@@ -1615,7 +1615,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 2, column: 45, message: "Hook React.useContext is called inside a pcall callback, so an error can skip it on some renders" },
+        { line: 2, column: 45, message: "Hook React.useContext is inside a pcall callback, so an error can skip it" },
       ],
     },
     {
@@ -1642,7 +1642,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 5, column: 35, message: "Hook useValue is called inside short-circuit expression, so the hook may be skipped on some renders" },
+        { line: 5, column: 35, message: "Hook useValue is inside an and/or expression, so some renders skip it" },
       ],
     },
     {
@@ -1666,7 +1666,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 79, message: "Hook React.useCallback is called inside short-circuit expression, so the hook may be skipped on some renders" },
+        { line: 3, column: 79, message: "Hook React.useCallback is inside an and/or expression, so some renders skip it" },
       ],
     },
     {
@@ -1692,8 +1692,8 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { file: "Component.luau", line: 9, column: 9, message: "Hook useLabel is called inside a callback passed to task.spawn, not at the top level of the component", severity: "error" },
-        { file: "Component.luau", line: 14, column: 23, message: "Hook React.useState is called inside a nested function, not at the top level of the component", severity: "error" },
+        { file: "Component.luau", line: 9, column: 9, message: "Hook useLabel is called inside a callback passed to task.spawn", severity: "error" },
+        { file: "Component.luau", line: 14, column: 23, message: "Hook React.useState is called inside a nested function", severity: "error" },
       ],
     },
     {
@@ -1724,7 +1724,7 @@ ruleTester("react-luau/rules-of-hooks", {
         `,
       },
       errors: [
-        { file: "BadReactComponent.luau", line: 5, column: 5, message: "Hook useOuter is called inside if statement, so the hook may be skipped on some renders" },
+        { file: "BadReactComponent.luau", line: 5, column: 5, message: "Hook useOuter is inside an if statement, so some renders skip it" },
       ],
     },
   ],

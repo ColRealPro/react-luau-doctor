@@ -53,8 +53,8 @@ ruleTester("react-luau/no-parent-sync-effect", {
         {
           line: 5,
           column: 7,
-          message: "This effect passes props.open back to the parent through props.setActive after render",
-          help: "Call props.setActive in the event handler that changes props.open and remove this effect",
+          message: "This effect passes props.open back to the parent through props.setActive",
+          help: "Call props.setActive in the event handler that changes props.open, and delete this effect",
         },
       ],
     },

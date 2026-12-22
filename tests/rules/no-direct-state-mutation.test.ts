@@ -76,7 +76,7 @@ ruleTester("react-luau/no-direct-state-mutation", {
         end
       `,
       errors: [
-        { line: 3, column: 3, message: "items is a state table, and this changes it directly" },
+        { line: 3, column: 3, message: "This changes the state table items directly" },
       ],
     },
     {
@@ -115,7 +115,7 @@ ruleTester("react-luau/no-direct-state-mutation", {
         `,
       },
       errors: [
-        { line: 5, column: 3, message: "state is a state table, and this changes it directly", file: "Component.luau" },
+        { line: 5, column: 3, message: "This changes the state table state directly", file: "Component.luau" },
       ],
     },
     {
@@ -134,8 +134,8 @@ ruleTester("react-luau/no-direct-state-mutation", {
         end
       `,
       errors: [
-        { line: 5, column: 5, message: "items is a state table, and this changes it directly" },
-        { line: 7, column: 5, message: "selected is a state table, and this changes it directly" },
+        { line: 5, column: 5, message: "This changes the state table items directly" },
+        { line: 7, column: 5, message: "This changes the state table selected directly" },
       ],
     },
     {
@@ -178,7 +178,7 @@ ruleTester("react-luau/no-direct-state-mutation", {
         `,
       },
       errors: [
-        { line: 8, column: 5, message: "points is a state table, and this changes it directly" },
+        { line: 8, column: 5, message: "This changes the state table points directly" },
       ],
     },
   ],

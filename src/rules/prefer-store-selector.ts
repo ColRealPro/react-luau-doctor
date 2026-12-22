@@ -139,8 +139,8 @@ export const preferStoreSelector: RuleDefinition = {
 
   guidance: {
     explanation:
-      "A hook that returns a fresh copy of its whole store rerenders the component on every store change, even when the fields it reads stay the same",
-    help: "Select the fields the component reads with a hook that only updates when the selected value changes",
+      "This hook returns the whole store, so the component rerenders when any field changes, even fields it never uses",
+    help: "Use a store hook that takes a selector, a function that returns only the fields you need",
   },
 
   run(context) {
@@ -160,9 +160,9 @@ export const preferStoreSelector: RuleDefinition = {
       if (position >= 0 && readsThroughArgument(context, call, position)) {
         diagnostics.push({
           node: args[position].namedChildren.find((child) => child.type === "parameters") ?? call,
-          message: `This selector returns the whole state, so ${path}() updates on every store change`,
+          message: "This selector returns the whole state",
           summary: "Select only the fields this component reads",
-          help: "Return the field the component needs from the selector, and call the hook once per field if it needs several",
+          help: "Return only the field you need, and call the hook once per field",
         });
         continue;
       }
@@ -190,12 +190,12 @@ export const preferStoreSelector: RuleDefinition = {
 
       diagnostics.push({
         node: identifierNode(declaration, name) ?? declaration,
-        message: `This ${kind} only reads ${fieldText} but rerenders on every ${snapshot.hook}() store change`,
+        message: `This ${kind} only reads ${fieldText} but rerenders for every ${snapshot.hook}() change`,
         summary: `Select ${fieldText} instead of the whole store`,
-        explanation: `${snapshot.hook}() returns a new copy of its store whenever any part of it changes, so this ${kind} rerenders even when ${fieldText} ${fields.length === 1 ? "stays" : "stay"} the same`,
+        explanation: `${snapshot.hook}() returns the whole store, so this ${kind} rerenders when any field changes, even fields it never uses`,
         help: sibling
-          ? `Read ${fields.length === 1 ? "it" : "each field"} through a selector, for example with ${sibling}, so it only updates when the selected value changes`
-          : `Read ${fields.length === 1 ? "it" : "each field"} with a hook that takes a selector and only updates when the selected value changes`,
+          ? `Read ${fields.length === 1 ? "it" : "each field"} with ${sibling}`
+          : `Read ${fields.length === 1 ? "it" : "each field"} with a hook that takes a selector`,
       });
     }
 

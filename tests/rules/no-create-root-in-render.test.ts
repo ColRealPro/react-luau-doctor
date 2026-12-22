@@ -51,7 +51,7 @@ ruleTester("react-luau/no-create-root-in-render", {
         end
       `,
       errors: [
-        { line: 3, column: 3, message: "ReactRoblox.createRoot() is called during component render" },
+        { line: 3, column: 3, message: "ReactRoblox.createRoot() is called during render" },
       ],
     },
   ],

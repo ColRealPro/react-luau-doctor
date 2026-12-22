@@ -178,8 +178,8 @@ function enclosingLoop(node: SyntaxNode): SyntaxNode | null {
   return null;
 }
 
-const explanation = "React uses keys to tell which child is which. When the list is filtered, sorted or shifted, a position can hold a different item, and the child there keeps the old item's state, animations and refs";
-const help = "Key each child by something stable about its item, such as children[item.id], and keep the order with LayoutOrder";
+const explanation = "React uses the key to remember which child is which. When items move, the same index belongs to a different item, so state, typed text and animations end up on the wrong item";
+const help = "Use an id from the item as the key, and set LayoutOrder to control the order";
 
 export const noArrayIndexAsKey: RuleDefinition = {
   id: "react-luau/no-array-index-as-key",

@@ -818,16 +818,16 @@ export function renderWhyDiagnostic(
   const width = Math.min(textWidth, MAX_TEXT_WIDTH);
 
   const lines: string[] = [
-    `${whySeverityPaint(colorized, diagnostic.severity, diagnostic.severity)} ${whyPaint(colorized, diagnostic.rule, WHY_ANSI.bold)}`,
+    `${whySeverityPaint(colorized, diagnostic.severity, diagnostic.severity)} ${whyPaint(colorized, diagnostic.rule, WHY_ANSI.bold)}${whyPaint(colorized, " · ", WHY_ANSI.dim)}${whyPaint(colorized, diagnostic.category, WHY_THEME.category)}`,
     whyPaint(
       colorized,
       `${diagnostic.file}:${diagnostic.location.line}:${diagnostic.location.column}`,
       WHY_ANSI.dim,
     ),
     "",
-    ...wrapWhyWords(diagnostic.message, width),
-    "",
     renderWhyCodeFrame(sourceText, diagnostic, colorized),
+    "",
+    ...wrapWhyWords(diagnostic.message, width),
   ];
 
   const section = (title: string, content: string[]): void => {

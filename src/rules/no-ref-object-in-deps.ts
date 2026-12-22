@@ -47,8 +47,8 @@ export const noRefObjectInDeps: RuleDefinition = {
   description: "A ref object is the same table on every render, so listing it never makes a hook run again",
 
   guidance: {
-    explanation: "useRef returns the same table on every render, so listing it never makes the hook run again. The hook keeps what ref.current held the first time, even after the ref points to another Instance",
-    help: "Keep the Instance in state by passing the state setter as the ref, and list that state. If the hook only needs to run once, remove the ref from the list",
+    explanation: "Replacing ref.current leaves the ref table itself unchanged. React sees the same dependency as before, so the hook stays connected to the old Instance",
+    help: "Keep the Instance in state by passing the setter as the ref, and list that state instead",
   },
 
   run(context) {
@@ -75,17 +75,13 @@ export const noRefObjectInDeps: RuleDefinition = {
         const name = ref.text;
         if (!readsCurrentUpFront(callback, name)) continue;
 
-        const consequence = hook === "useMemo"
-          ? `this memo keeps what ${name}.current held during its first render, which is nil for a ref that is not attached yet`
-          : `this ${hook} does not run again when ${name}.current changes and keeps what it read the first time`;
-
         diagnostics.push({
           node: ref,
-          message: `${name} is a ref object, which never changes, so ${consequence}`,
+          message: `${name} is a ref, so listing it never runs this ${hook} again`,
           explanation: onlyRefs
-            ? `The list only has refs, so ${hook} runs once as if the list were empty`
+            ? `The table only has refs, so ${hook} runs once as if it were empty`
             : undefined,
-          help: `Keep the Instance in state by passing the state setter as the ref, and list that state. If ${hook} only needs to run once, remove ${name} from the list`,
+          help: `Store the Instance in state by passing the setter as the ref, and list that state. If ${hook} should only run once, remove ${name}`,
         });
       }
     }

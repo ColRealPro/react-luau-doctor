@@ -73,7 +73,7 @@ ruleTester("react-luau/no-ref-on-function-component", {
         `,
       },
       errors: [
-        { line: 5, column: 78, message: "Plain is a function component without React.forwardRef, so this ref is never set", file: "Component.luau" },
+        { line: 5, column: 78, message: "Plain does not forward its ref, so this ref stays nil", file: "Component.luau" },
       ],
     },
     {
@@ -93,7 +93,7 @@ ruleTester("react-luau/no-ref-on-function-component", {
         `,
       },
       errors: [
-        { line: 5, column: 81, message: "Memoized is a function component without React.forwardRef, so this ref is never set", file: "Component.luau" },
+        { line: 5, column: 81, message: "Memoized does not forward its ref, so this ref stays nil", file: "Component.luau" },
       ],
     },
     {
@@ -109,7 +109,7 @@ ruleTester("react-luau/no-ref-on-function-component", {
         return Component
       `,
       errors: [
-        { line: 6, column: 78, message: "Local is a function component without React.forwardRef, so this ref is never set", file: "Component.luau" },
+        { line: 6, column: 78, message: "Local does not forward its ref, so this ref stays nil", file: "Component.luau" },
       ],
     },
   ],

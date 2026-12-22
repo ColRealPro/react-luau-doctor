@@ -62,8 +62,8 @@ ruleTester("react-luau/no-effect-with-fresh-deps", {
         end
       `,
       errors: [
-        { line: 11, message: "React.useMemo depends on percent that can be a new binding when the component renders" },
-        { line: 12, message: "useBindingEffect depends on an inline value that can be a new binding when the component renders" },
+        { line: 11, message: "React.useMemo depends on percent, which is a new binding on every render" },
+        { line: 12, message: "useBindingEffect depends on an inline value, which is a new binding on every render" },
       ],
     },
     {
@@ -87,7 +87,7 @@ ruleTester("react-luau/no-effect-with-fresh-deps", {
         end
       `,
       errors: [
-        { line: 3, column: 52, message: "React.useEffect depends on options that can be a new table when the component renders" },
+        { line: 3, column: 52, message: "React.useEffect depends on options, which is a new table on every render" },
       ],
     },
     {
@@ -104,9 +104,9 @@ ruleTester("react-luau/no-effect-with-fresh-deps", {
         end
       `,
       errors: [
-        { file: "Component.luau", line: 7, column: 60, message: "React.useEffect depends on alias that can be a new table when the component renders", severity: "error" },
-        { file: "Component.luau", line: 7, column: 67, message: "React.useEffect depends on params that can be a new object when the component renders", severity: "error" },
-        { file: "Component.luau", line: 7, column: 75, message: "React.useEffect depends on an inline value that can be a new table when the component renders", severity: "error" },
+        { file: "Component.luau", line: 7, column: 60, message: "React.useEffect depends on alias, which is a new table on every render", severity: "error" },
+        { file: "Component.luau", line: 7, column: 67, message: "React.useEffect depends on params, which is a new object on every render", severity: "error" },
+        { file: "Component.luau", line: 7, column: 75, message: "React.useEffect depends on an inline value, which is a new table on every render", severity: "error" },
       ],
     },
   ],

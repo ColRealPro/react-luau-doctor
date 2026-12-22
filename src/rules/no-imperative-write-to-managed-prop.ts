@@ -128,8 +128,8 @@ export const noImperativeWriteToManagedProp: RuleDefinition = {
 
   guidance: {
     explanation:
-      "React-Luau reapplies a host prop whenever its value changes between renders. Writing the same property through ref.current in an effect or handler works until the next render that changes the prop, which overwrites the written value, so the two drift apart",
-    help: "Pick one owner for the property: compute it during render or drive it with a binding, or stop setting it as a prop",
+      "React and this code both set the same property. React does not know about this write, so the value set here is lost the next time the prop changes",
+    help: "Let only one of them control the property. Either calculate the value in the prop, or remove the prop and set it through the ref",
   },
 
   run(context) {
@@ -166,7 +166,7 @@ export const noImperativeWriteToManagedProp: RuleDefinition = {
           diagnostics.push({
             node: target,
             highlights: [fieldNameNode(field)],
-            message: `${property.text} is written through ${owner.name}.current, but the ${element.className} also sets ${property.text} as a prop, so the next render that changes it overwrites this write`,
+            message: `${property.text} is set here and as a prop on the ${element.className}`,
           });
         }
       }

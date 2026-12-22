@@ -36,7 +36,7 @@ ruleTester("react-luau/rerender-lazy-ref-init", {
         end
       `,
       errors: [
-        { line: 3, column: 33, message: "buildCache runs on every render, but useRef only uses its first result" },
+        { line: 3, column: 33, message: "buildCache runs on every render, but useRef only keeps the first result" },
       ],
     },
   ],

@@ -17,7 +17,7 @@ end, { instance })`,
     after: `React.useEffect(function()
 \treturn props.register(instance)
 end, { instance })`,
-    note: "register adds the value in the parent and returns a function that removes it, so unmounted children leave the list",
+    note: "props.register returns the function that removes the value",
   };
 }
 
@@ -28,8 +28,8 @@ export const noPropMutation: RuleDefinition = {
   description: "Component props should be treated as immutable inputs",
 
   guidance: {
-    explanation: "The parent still uses this table. Changing it here does not rerender anything, and the parent sees the change without having made it",
-    help: "Make a new local value instead, or give the parent a callback so it can change its own state",
+    explanation: "Props are the parent's data. React does not notice a change made here, so the UI does not update, and every other component that uses the same table now has the changed data too",
+    help: "Put the new value in a local instead, and clone a table before you change it. To change the parent's data, call a function from the parent that updates its own state",
   },
 
   run(context) {
@@ -100,8 +100,8 @@ export const noPropMutation: RuleDefinition = {
         highlights: [mutatedArgument],
         message: `${path} changes a table that came from ${propsName}`,
         help: refValue
-          ? "Give the parent a callback prop that registers the value and returns a function to unregister it, then call that function from the effect cleanup"
-          : "Clone the table before changing it, or give the parent a callback so it can change its own state",
+          ? "Give the parent a callback that adds the value and returns a function to remove it. Return that function from the effect"
+          : "Clone the table before changing it",
         ...(refValue ? { fixPreview: registerPreview(mutatedArgument.sourceText.trim()) } : {}),
       });
     }

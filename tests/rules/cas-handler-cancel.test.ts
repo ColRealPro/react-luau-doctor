@@ -69,7 +69,7 @@ ruleTester("react-luau/cas-handler-cancel", {
         {
           line: 5,
           column: 10,
-          message: "The effect cleanup unbinds this action, which calls the handler with Cancel while the input is held, and this branch then runs props.onRelease as if it were released",
+          message: "Unbinding this action mid-press runs props.onRelease",
         },
       ],
     },

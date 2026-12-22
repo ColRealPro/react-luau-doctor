@@ -36,7 +36,7 @@ ruleTester("react-luau/rerender-lazy-state-init", {
         end
       `,
       errors: [
-        { line: 3, column: 36, message: "buildCache runs on every render, but useState only uses its first result" },
+        { line: 3, column: 36, message: "buildCache runs on every render, but useState only keeps the first result" },
       ],
     },
   ],

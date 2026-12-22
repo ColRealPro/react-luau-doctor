@@ -85,9 +85,9 @@ ruleTester("react-luau/no-impure-read-in-render", {
         end
       `,
       errors: [
-        { line: 3, column: 20, message: "UserInputService:GetMouseLocation reads live input during render, so the value only updates when something else rerenders", severity: "warning" },
-        { line: 5, column: 21, message: "os.clock reads the current time inside a useMemo callback, which runs during render, so the value only updates when something else rerenders" },
-        { line: 9, column: 37, message: "workspace:GetServerTimeNow reads the current time during render, so the value only updates when something else rerenders" },
+        { line: 3, column: 20, message: "UserInputService:GetMouseLocation reads live input during render", severity: "warning" },
+        { line: 5, column: 21, message: "os.clock reads the time inside useMemo" },
+        { line: 9, column: 37, message: "workspace:GetServerTimeNow reads the time during render" },
       ],
     },
   ],

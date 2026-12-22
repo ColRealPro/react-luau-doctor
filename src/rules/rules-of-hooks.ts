@@ -212,7 +212,7 @@ function dynamicHookModeFixPreview(
     kind: "pattern",
     before: `local value = ${hookName}(${argumentText})`,
     after: `local mode = React.useState(${argumentText})\nlocal value = ${hookName}(mode)`,
-    note: "This keeps the first value. If it has to change, give the component a key that changes with it, so React starts the component over",
+    note: "This keeps the first value. To allow changes, give the component a key that changes with it",
   };
 }
 
@@ -1093,7 +1093,6 @@ function conditionalFixPreview(kind: string, hookName: string): FixPreview {
       kind: "pattern",
       before: `local result = enabled and renderChild(${hookName}())`,
       after: `local value = ${hookName}()\nlocal result = enabled and renderChild(value)`,
-      note: "The hook now runs on every render, and only its result is conditional",
     };
   }
 
@@ -1102,7 +1101,6 @@ function conditionalFixPreview(kind: string, hookName: string): FixPreview {
       kind: "pattern",
       before: `if enabled then\n\tReact.useEffect(function()\n\t\tperformWork()\n\tend, {})\nend`,
       after: `React.useEffect(function()\n\tif enabled then\n\t\tperformWork()\n\tend\nend, { enabled })`,
-      note: "The hook now runs on every render, and the condition decides what it does",
     };
   }
 
@@ -1111,7 +1109,6 @@ function conditionalFixPreview(kind: string, hookName: string): FixPreview {
       kind: "pattern",
       before: `for _, item in items do\n\tlocal value = ${hookName}(item)\nend`,
       after: `local function Item(props)\n\tlocal value = ${hookName}(props.item)\n\treturn renderItem(value)\nend\n\nfor _, item in items do\n\tchildren[item.id] = React.createElement(Item, {\n\t\titem = item,\n\t})\nend`,
-      note: "Each Item calls its hook once, no matter how many items there are",
     };
   }
 
@@ -1120,7 +1117,6 @@ function conditionalFixPreview(kind: string, hookName: string): FixPreview {
       kind: "pattern",
       before: `while condition do\n\tlocal value = ${hookName}()\nend`,
       after: `local value = ${hookName}()\n\nwhile condition do\n\t-- use value here\nend`,
-      note: "The hook now runs once per render",
     };
   }
 
@@ -1128,7 +1124,6 @@ function conditionalFixPreview(kind: string, hookName: string): FixPreview {
     kind: "pattern",
     before: `if enabled then\n\tlocal value = ${hookName}()\nend`,
     after: `local value = ${hookName}()\n\nif enabled then\n\t-- use value here\nend`,
-    note: "The hook now runs on every render, and only its result is conditional",
   };
 }
 
@@ -1137,7 +1132,6 @@ function earlyReturnFixPreview(hookName: string): FixPreview {
     kind: "pattern",
     before: `if not ready then\n\treturn nil\nend\n\nlocal value = ${hookName}()`,
     after: `local value = ${hookName}()\n\nif not ready then\n\treturn nil\nend`,
-    note: "Every render now calls the same hooks",
   };
 }
 
@@ -1225,14 +1219,13 @@ function nestedCallbackDiagnostic(
 
   return {
     node: callNameNode(call),
-    message: `Hook ${path} is called inside ${where}, not at the top level of the ${ownerKind}`,
+    message: `Hook ${path} is called inside ${where}`,
     summary: `${path} is called inside ${where}`,
-    help: `Call the hook at the top level of the ${ownerKind} and use its result inside the callback`,
+    help: `Call the hook at the top of the ${ownerKind} and use its result inside the callback`,
     fixPreview: {
       kind: "pattern",
       before: `local items = React.useMemo(function()\n\tlocal value = ${path}()\n\treturn build(value)\nend, {})`,
       after: `local value = ${path}()\nlocal items = React.useMemo(function()\n\treturn build(value)\nend, { value })`,
-      note: "React only tracks hooks called while the component or hook itself runs",
     },
   };
 }
@@ -1246,9 +1239,9 @@ export const rulesOfHooks: RuleDefinition = {
     "Hooks must run in the same order on every render of a React component or custom hook",
 
   guidance: {
-    explanation: "React tells hooks apart by the order they are called in. If one is skipped or runs an extra time, the hooks after it get the wrong state or React throws an error",
-    summary: "Hook calls must stay in the same order between renders",
-    help: "Call hooks at the top level of the component or custom hook, before any early return",
+    explanation: "React tells hooks apart only by the order they are called in. If one render skips a hook, every hook after it gets the state of a different hook, which mixes up values or throws an error",
+    summary: "Hooks must run in the same order on every render",
+    help: "Call hooks at the top of a component or custom hook, outside conditions and loops and above any early return",
   },
 
   run(context) {
@@ -1319,8 +1312,8 @@ export const rulesOfHooks: RuleDefinition = {
         if (protectedCall) {
           diagnostics.push({
             node: callNameNode(call),
-            message: `Hook ${path} is called inside a ${protectedCall} callback, so an error can skip it on some renders`,
-            help: `Call the hook at the top level and wrap only the code that can fail in ${protectedCall}`,
+            message: `Hook ${path} is inside a ${protectedCall} callback, so an error can skip it`,
+            help: `Call the hook at the top level, and only wrap code that can fail in ${protectedCall}`,
           });
 
           continue;
@@ -1340,7 +1333,6 @@ export const rulesOfHooks: RuleDefinition = {
             kind: "pattern",
             before: `local value = ${path}()\n\nlocal function helper()\n\treturn value\nend`,
             after: `local function useHelper()\n\tlocal value = ${path}()\n\treturn value\nend`,
-            note: "Components and other hooks can now call useHelper",
           },
         });
 
@@ -1465,16 +1457,16 @@ export const rulesOfHooks: RuleDefinition = {
           controlFlow.type === "repeat_statement";
 
         reportCause(controlFlow, call, (hooks, plural) => loopLike
-          ? `Hook ${hooks} ${plural ? "are" : "is"} called inside ${kind} which can run a different number of times on each render`
-          : `Hook ${hooks} ${plural ? "are" : "is"} called inside ${kind}, so ${plural ? "the hooks" : "the hook"} may be skipped on some renders`, {
+          ? `Hook ${hooks} ${plural ? "are" : "is"} inside a ${kind}, so the number of calls can change between renders`
+          : `Hook ${hooks} ${plural ? "are" : "is"} inside an ${kind === "short-circuit expression" ? "and/or expression" : kind}, so some renders skip ${plural ? "them" : "it"}`, {
 
           summary: loopLike
-            ? `${path} may run a different number of times between renders`
-            : `${path} may be skipped on some renders`,
+            ? `${path} can run a different number of times`
+            : `Some renders skip ${path}`,
 
           help: loopLike
-            ? "Make a component for one item, call the hook in it, and render that component in the loop"
-            : "Always call the hook at the top level, and put the condition around the code that uses its result",
+            ? "Make a component for one item, call the hook there, and render it in the loop"
+            : "Call the hook every time, and put the condition after it",
 
           fixPreview: conditionalFixPreview(kind, path),
         });
@@ -1501,7 +1493,7 @@ export const rulesOfHooks: RuleDefinition = {
 
       if (skippingReturn) {
         reportCause(skippingReturn, call, (hooks) => `Hook ${hooks} comes after an early return, so some renders skip it`, {
-          help: "Move the hook above the early return",
+          help: "Move the hook above the return",
           fixPreview: earlyReturnFixPreview(path),
         });
       }

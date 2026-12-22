@@ -244,8 +244,8 @@ export const noLayoutMeasurementRestartingEffect: RuleDefinition = {
 
   guidance: {
     explanation:
-      "AbsoluteSize, AbsolutePosition and TextBounds change every frame while an ancestor UIScale or size tween animates. An effect that depends on one restarts its loop or tween on each of those frames, so the animation keeps starting over",
-    help: "Keep the measurement in a ref that the loop reads each time it needs it, and remove it from the dependencies",
+      "React stops this effect and starts it again each time the measured size changes. While a parent is resized or animated that happens every frame, so the animation keeps going back to the start and never finishes",
+    help: "Keep the measurement in a ref and read it inside the loop. The loop then uses the newest size without restarting",
   },
 
   run(context) {
@@ -285,10 +285,10 @@ export const noLayoutMeasurementRestartingEffect: RuleDefinition = {
       diagnostics.push({
         node: measuredDeps[0],
         highlights: measuredDeps.slice(1),
-        message: `This effect restarts its ${animation} whenever ${nameText} ${verb}, which follows ${properties.join(" and ")}`,
+        message: `This effect restarts its ${animation} whenever ${nameText} ${verb}`,
         summary: `A resize restarts this ${animation}`,
-        explanation: `${properties.join(" and ")} changes every frame while an ancestor UIScale or size tween animates, so the cleanup cancels the ${animation} and the effect starts it again each frame`,
-        help: `Store ${nameText} in a ref the ${animation} reads when it needs the latest value, and remove ${names.length === 1 ? "it" : "them"} from the dependencies`,
+        explanation: `React stops this effect and starts it again each time ${properties.join(" or ")} changes. While a parent is resized or animated that happens every frame, so the ${animation} keeps going back to the start and never finishes`,
+        help: `Keep ${nameText} in a ref and read the ref inside the ${animation}, so it uses the newest size without restarting`,
       });
     }
 

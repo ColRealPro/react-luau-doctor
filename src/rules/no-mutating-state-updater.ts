@@ -58,9 +58,9 @@ export const noMutatingStateUpdater: RuleDefinition = {
   description: "Do not mutate previous state inside a state updater",
 
   guidance: {
-    explanation: "The updater gets the current state table. If it changes that table and returns it, React sees the same table as before and may not rerender",
+    explanation: "React finds out that state changed by comparing the old table with the new one. Editing the old table in place leaves no difference to find, so React can skip the update and keep showing old data",
 
-    help: "Copy the table, change the copy and return it. Copy any nested table you change too",
+    help: "Clone the table, change the clone and return it",
   },
 
   run(context) {
@@ -133,7 +133,7 @@ export const noMutatingStateUpdater: RuleDefinition = {
 
         diagnostics.push({
           node: node.type === "function_call" ? callNameNode(node) : mutated,
-          message: `This updater changes the current state table through ${mutated.sourceText}`,
+          message: `This updater changes the old state through ${mutated.sourceText}`,
         });
       }
     }
