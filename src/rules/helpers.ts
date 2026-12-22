@@ -34,6 +34,13 @@ export function identifierNode(node: SyntaxNode, name: string): SyntaxNode | nul
   return null;
 }
 
+/** The whitespace that starts the line `node` begins on */
+export function lineIndent(context: RuleContext, node: SyntaxNode): string {
+  const line = context.source.split(/\r?\n/, node.startPosition.row + 1)[node.startPosition.row] ?? "";
+
+  return line.match(/^[ \t]*/)![0];
+}
+
 export function callNameNode(call: SyntaxNode): SyntaxNode {
   return call.childForFieldName("name") ?? call;
 }

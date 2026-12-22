@@ -11,7 +11,7 @@ end)`,
 \ttable.insert(nextItems, item)
 \treturn nextItems
 end)`,
-    note: "Copy any nested table being changed as well",
+    note: "Copy nested tables too if you change them",
   },
 
   "react-luau/no-derived-state-in-updater": {
@@ -35,19 +35,19 @@ end`,
 \t\treturn appendItem(previous, item)
 \tend)
 end`,
-    note: "Fast clicks run several updaters before the next render. They all saw the same count, so the limit could be passed. #previous counts every earlier click",
+    note: "#previous already includes every earlier click",
   },
 
   "react-luau/no-call-component-as-function": {
     before: `local child = Child({ value = value })`,
     after: `local child = React.createElement(Child, { value = value })`,
-    note: "Give the child its own component identity and hook lifecycle",
+    note: "React now keeps Child's state and hooks separate from the caller's",
   },
 
   "react-luau/no-create-binding-in-render": {
     before: `local value, setValue = React.createBinding(0)`,
     after: `local value, setValue = React.useBinding(0)`,
-    note: "Keep the binding and updater stable across renders",
+    note: "value is the same binding on every render",
   },
 
   "react-luau/no-binding-getvalue-in-render": {
@@ -55,7 +55,7 @@ end`,
     after: `Text = value:map(function(current)
 \treturn tostring(current)
 end)`,
-    note: "Map the binding so later updates reach the prop",
+    note: "The property now follows the binding without a render",
   },
 
   "react-luau/usememo-must-return": {
@@ -65,7 +65,7 @@ end, { input })`,
     after: `local result = React.useMemo(function()
 \treturn calculateValue(input)
 end, { input })`,
-    note: "Return the calculated value instead of discarding it",
+    note: "Without the return, result is always nil",
   },
 
   "react-luau/no-memo-without-deps": {
@@ -75,7 +75,7 @@ end)`,
     after: `local sorted = React.useMemo(function()
 \treturn sortItems(items)
 end, { items })`,
-    note: "List every value the callback reads so the result only changes when they do",
+    note: "The list is now only sorted again when items changes",
   },
 
   "react-luau/no-setter-as-event-handler": {
@@ -97,46 +97,43 @@ end, { items })`,
     after: `return React.createElement("Frame", {
 \tVisible = true,
 })`,
-    note: "Close the props table before closing the call. Parse errors can also come from unsupported syntax. Inspect the reported location before applying a repair",
+    note: "This props table was never closed",
   },
 
   "react-luau/rules-of-hooks": {
-    before: `if enabled then
-\tlocal value = React.useMemo(function()
-\t\treturn computeValue()
-\tend, {})
+    before: `if props.open then
+\tlocal size, setSize = React.useState(0)
 end`,
-    after: `local value = React.useMemo(function()
-\treturn computeValue()
-end, {})
+    after: `local size, setSize = React.useState(0)
 
-if enabled then
-\t-- use value here
+if props.open then
+\t-- use size here
 end`,
-    note: "Keep hook calls at the top level, then branch on their results",
+    note: "The hook now runs on every render, and only its result is conditional",
   },
 
   "react-luau/exhaustive-deps": {
     before: `React.useEffect(function()
-\tprint(value)
+\tprint(props.score)
 end, {})`,
     after: `React.useEffect(function()
-\tprint(value)
-end, { value })`,
-    note: "Make the dependency table match the reactive values captured by the hook callback",
+\tprint(props.score)
+end, { props.score })`,
+    note: "The effect now runs again when the score changes",
   },
 
   "react-luau/effect-needs-cleanup": {
     before: `React.useEffect(function()
-\tlocal connection = signal:Connect(onChanged)
+\tsignal:Connect(onChanged)
 end, { signal, onChanged })`,
     after: `React.useEffect(function()
 \tlocal connection = signal:Connect(onChanged)
+
 \treturn function()
 \t\tconnection:Disconnect()
 \tend
 end, { signal, onChanged })`,
-    note: "Return cleanup from the same effect that creates the owned resource",
+    note: "React runs the returned function before the effect runs again and when the component unmounts",
   },
 
   "react-luau/no-discarded-cleanup": {
@@ -162,7 +159,7 @@ end, {})`,
 \t\tend
 \tend
 end, {})`,
-    note: "task.spawn drops what its function returns, so keep the connection where the effect cleanup can reach it",
+    note: "task.spawn drops what its function returns, so the connection is kept where the cleanup can reach it",
   },
 
   "react-luau/no-unparented-instance": {
@@ -198,7 +195,7 @@ end, { player })`,
 \t\ttask.cancel(thread)
 \tend
 end, { player })`,
-    note: "The effect returns right away, and cleanup stops the wait if the player changes first",
+    note: "The effect now finishes right away, and the cleanup stops the wait if the player changes first",
   },
 
   "react-luau/no-unguarded-async-set-state": {
@@ -225,17 +222,17 @@ end, { store })`,
 \t\tconnection:Disconnect()
 \tend
 end, { store })`,
-    note: "Only the newest request sets state, and cleanup makes any request still waiting outdated",
+    note: "Only the newest request sets the state",
   },
 
   "react-luau/no-derived-state-effect": {
-    before: `local value, setValue = React.useState(0)
+    before: `local fullName, setFullName = React.useState("")
 
 React.useEffect(function()
-\tsetValue(input * scale)
-end, { input, scale })`,
-    after: `local value = input * scale`,
-    note: "Compute render-known derived values during render instead of synchronizing another state cell",
+\tsetFullName(props.first .. " " .. props.last)
+end, { props.first, props.last })`,
+    after: `local fullName = props.first .. " " .. props.last`,
+    note: "The name is always up to date, and the component renders once instead of twice",
   },
 
   "react-luau/no-snapshot-overwriting-edits": {
@@ -281,7 +278,7 @@ end)`,
     after: `task.delay(1, function()
 \tsetProgress({ target = props.value })
 end)`,
-    note: "Every call now reaches the tween, even when the value is the same as last time",
+    note: "Every call now reaches setProgress, even when the value is the same as last time",
   },
 
   "react-luau/no-layout-measurement-restarting-effect": {
@@ -300,7 +297,10 @@ React.useEffect(function()
 end, { bounds })`,
     after: `local bounds = useMeasure(textRef, "TextBounds")
 local latestBounds = React.useRef(bounds)
-latestBounds.current = bounds
+
+React.useEffect(function()
+\tlatestBounds.current = bounds
+end, { bounds })
 
 React.useEffect(function()
 \tlocal thread = task.spawn(function()
@@ -313,19 +313,19 @@ React.useEffect(function()
 \t\ttask.cancel(thread)
 \tend
 end, {})`,
-    note: "The loop keeps running while the text resizes and reads the newest size each frame",
+    note: "The loop keeps running while the text resizes and always reads the newest size",
   },
 
   "react-luau/no-self-updating-effect": {
     before: `React.useEffect(function()
 \tsetCount(count + 1)
 end, { count })`,
-    after: `local function increment()
+    after: `[React.Event.Activated] = function()
 \tsetCount(function(previous)
 \t\treturn previous + 1
 \tend)
-end`,
-    note: "Move the update to the event that owns it, or add a real convergence guard when an effect is required",
+end,`,
+    note: "The count now goes up once per click instead of over and over",
   },
 
   "react-luau/no-effect-with-fresh-deps": {
@@ -338,49 +338,65 @@ end, { options })`,
 \tlocal options = { enabled = enabled }
 \tapplyOptions(options)
 end, { enabled })`,
-    note: "Depend on stable reactive inputs rather than an object or function recreated every render",
+    note: "The effect now only runs when enabled changes",
   },
 
   "react-luau/no-mutable-in-deps": {
     before: `React.useEffect(function()
-\tuseValue(ref.current)
-end, { ref.current })`,
+\tinputRef.current:CaptureFocus()
+end, { inputRef.current })`,
     after: `React.useEffect(function()
-\tuseValue(ref.current)
+\tinputRef.current:CaptureFocus()
 end, {})`,
-    note: "This effect reads the ref after mount only. A ref mutation cannot schedule another effect. Use state or a subscription if changes must trigger work. Keep other reactive dependencies in the table",
+    note: "Effects run after React sets the ref, so it is ready to read. Keep listing any other values the effect uses",
   },
 
   "react-luau/prefer-binding-over-state": {
-    before: `local value, setValue = React.useState(0)`,
-    after: `local value, setValue = React.useBinding(0)`,
-    note: "Use a Binding when updates only need to flow into Binding-aware visual consumers",
+    before: `local position, setPosition = React.useState(0)
+
+return React.createElement("Frame", {
+\tPosition = UDim2.fromOffset(position, 0),
+})`,
+    after: `local position, setPosition = React.useBinding(0)
+
+return React.createElement("Frame", {
+\tPosition = position:map(function(value)
+\t\treturn UDim2.fromOffset(value, 0)
+\tend),
+})`,
+    note: "setPosition works the same way, but the component no longer rerenders",
   },
 
   "react-luau/prefer-binding-over-state-candidate": {
-    before: `local value, setValue = React.useState(0)
-signal:Connect(setValue)
--- value is used for presentation`,
-    after: `local value, setValue = React.useBinding(0)
-signal:Connect(setValue)
--- keep separate React state too if structure depends on it`,
-    note: "Use a Binding when this is really an external presentation stream. Keep or split React state when the event represents semantic UI state or needs reconciliation",
+    before: `local health, setHealth = React.useState(1)
+
+return React.createElement("Frame", {
+\tSize = UDim2.fromScale(health, 1),
+})`,
+    after: `local health, setHealth = React.useBinding(1)
+
+return React.createElement("Frame", {
+\tSize = health:map(function(value)
+\t\treturn UDim2.fromScale(value, 1)
+\tend),
+})`,
+    note: "setHealth works the same way, but the component no longer rerenders",
   },
 
   "react-luau/rerender-unstable-memo-props": {
     before: `return React.createElement(MemoizedButton, {
 \tonClick = function()
-\t\tdoSomething()
+\t\tselect(props.id)
 \tend,
 })`,
     after: `local onClick = React.useCallback(function()
-\tdoSomething()
-end, {})
+\tselect(props.id)
+end, { props.id })
 
 return React.createElement(MemoizedButton, {
 \tonClick = onClick,
 })`,
-    note: "Stabilize identity only when the memoized child is worth skipping. Moving construction into the child or removing ineffective memoization can also be better",
+    note: "Use React.useMemo the same way for tables. Every prop has to stay the same for the memo to skip a render",
   },
 
   "react-luau/rerender-high-frequency-state": {
@@ -404,7 +420,7 @@ end, { readTransparency })
 return React.createElement("Frame", {
 \tBackgroundTransparency = transparency,
 })`,
-    note: "A Binding updates this host property without scheduling component renders. Keep state for values that control child structure, and keep the subscription cleanup",
+    note: "The property still updates every frame, but the component no longer rerenders",
   },
 
   "react-luau/no-expensive-binding-map": {
@@ -419,7 +435,7 @@ end)`,
 Offset = time:map(function(now)
 \treturn Vector2.new(now % 1, 0)
 end)`,
-    note: "Build the ColorSequence once and move the gradient with Offset, which only needs a Vector2 each frame",
+    note: "The ColorSequence is built once, and only a Vector2 is made each frame",
     kind: "pattern",
   },
 
@@ -428,17 +444,17 @@ end)`,
 \treturn value * 2
 end, { value })`,
     after: `local doubled = value * 2`,
-    note: "Compute cheap derived values directly when stable identity is not observed",
+    note: "Numbers, strings and booleans are equal when their values are, so they do not need a memo to stay the same",
   },
 
   "react-luau/rerender-unnecessary-usecallback": {
-    before: `local functionName = React.useCallback(function()
-\tdoSomething()
+    before: `local onActivated = React.useCallback(function()
+\topenMenu()
 end, {})`,
-    after: `local function functionName()
-\tdoSomething()
+    after: `local function onActivated()
+\topenMenu()
 end`,
-    note: "Use a normal local function when nothing observes the callback's identity",
+    note: "Keep useCallback when the function goes to a memoized child or a dependency table",
   },
 
   "react-luau/rerender-static-discovery-in-render": {
@@ -451,7 +467,7 @@ end`,
 local function Component()
 \treturn renderModules(modules)
 end`,
-    note: "Move truly static discovery to module scope. If the source can change, cache or subscribe to the real changing input instead",
+    note: "The search now runs once when the module loads",
   },
 
   "react-luau/rerender-repeated-collection-scan": {
@@ -466,18 +482,14 @@ end`,
 \tbuildRow(item)
 \tbuildLookup(item)
 end`,
-    note: "Combine passes when they iterate the same collection and can safely share one traversal",
+    note: "One loop does both jobs",
   },
 
   "react-luau/rerender-static-state": {
-    before: `local value, setValue = React.useState(computeValue())
--- setValue is never used`,
-    after: `local valueRef = React.useRef(nil)
-if valueRef.current == nil then
-\tvalueRef.current = computeValue()
-end
-local value = valueRef.current`,
-    note: "This preserves a pure, non-nil initial value without a state setter. Derive a local value directly only when recomputing on every render is intended",
+    before: `local width, setWidth = React.useState(props.columns * 40)
+-- setWidth is never used`,
+    after: `local width = props.columns * 40`,
+    note: "width now follows props.columns. To keep the first value on purpose, write local width = React.useState(...)",
   },
 
   "react-luau/prefer-use-ref-for-mutable-cell": {
@@ -485,7 +497,7 @@ local value = valueRef.current`,
 \treturn { current = initialValue }
 end, {})`,
     after: `local cell = React.useRef(initialValue)`,
-    note: "useRef directly expresses a stable mutable current cell",
+    note: "cell.current works the same way",
   },
 
   "react-luau/rerender-functional-setstate": {
@@ -493,7 +505,7 @@ end, {})`,
     after: `setCount(function(previous)
 \treturn previous + 1
 end)`,
-    note: "Use the previous value supplied by React when a retained callback computes the next state from old state",
+    note: "previous is always the newest value, even when the callback was made in an earlier render",
   },
 
   "react-luau/rerender-lazy-state-init": {
@@ -501,7 +513,7 @@ end)`,
     after: `local value, setValue = React.useState(function()
 \treturn buildExpensiveValue()
 end)`,
-    note: "Pass a lazy initializer function so expensive construction only runs when the state is first created",
+    note: "React only runs the function on the first render",
   },
 
   "react-luau/rerender-lazy-ref-init": {
@@ -510,7 +522,7 @@ end)`,
 if valueRef.current == nil then
 \tvalueRef.current = buildExpensiveValue()
 end`,
-    note: "Use nil-guarded lazy initialization only for pure construction. Owned resources with cleanup usually belong in an effect",
+    note: "buildExpensiveValue only runs while the ref is empty",
   },
 
   "react-luau/prefer-store-selector": {
@@ -530,28 +542,32 @@ return React.createElement(Banner, {
   },
 
   "react-luau/rerender-state-only-in-handlers": {
-    before: `local value, setValue = React.useState(0)
+    before: `local pressedAt, setPressedAt = React.useState(0)
 
-local function onInput()
-\tprint(value)
-end`,
-    after: `local valueRef = React.useRef(0)
+local function onPress()
+\tsetPressedAt(os.clock())
+end
 
-local function onInput()
-\tprint(valueRef.current)
+local function onRelease()
+\tprint(os.clock() - pressedAt)
 end`,
-    note: "Use a ref when updates do not need to participate in rendering or hook dependencies",
+    after: `local pressedAt = React.useRef(0)
+
+local function onPress()
+\tpressedAt.current = os.clock()
+end
+
+local function onRelease()
+\tprint(os.clock() - pressedAt.current)
+end`,
+    note: "Pressing no longer rerenders the component",
   },
 
   "react-luau/no-set-state-in-render": {
-    before: `local value, setValue = React.useState(0)
-setValue(nextValue)`,
-    after: `local value, setValue = React.useState(0)
-
-React.useEffect(function()
-\tsetValue(nextValue)
-end, { nextValue })`,
-    note: "Move the update to the event or effect that owns it. Prefer deriving the value directly when no state synchronization is needed",
+    before: `local total, setTotal = React.useState(0)
+setTotal(props.price * props.count)`,
+    after: `local total = props.price * props.count`,
+    note: "To start over when a prop changes, give the component a key that changes with it instead of setting state",
   },
 
   "react-luau/no-direct-state-mutation": {
@@ -560,7 +576,7 @@ setItems(items)`,
     after: `local nextItems = table.clone(items)
 nextItems[index] = nextItem
 setItems(nextItems)`,
-    note: "Create a new table identity before updating React state",
+    note: "Copy nested tables too if you change them",
   },
 
   "react-luau/no-ref-current-in-render": {
@@ -568,7 +584,7 @@ setItems(nextItems)`,
     after: `React.useEffect(function()
 \tlatest.current = value
 end, { value })`,
-    note: "When committed-versus-uncommitted values matter, update the latest-value ref after commit",
+    note: "The ref now only holds values that reached the screen",
   },
 
   "react-luau/no-create-context-in-render": {
@@ -581,24 +597,25 @@ end`,
 local function Component()
 \treturn React.createElement(Context.Provider)
 end`,
-    note: "Create the Context once at module scope so its identity is stable",
+    note: "Every render now uses the same context",
   },
 
   "react-luau/no-nested-component-definition": {
-    before: `local function Parent()
-\tlocal function Child()
-\t\treturn React.createElement("Frame")
+    before: `local function List(props)
+\tlocal function Row()
+\t\treturn React.createElement("TextLabel", { Text = props.title })
 \tend
-\treturn React.createElement(Child)
+
+\treturn React.createElement(Row)
 end`,
-    after: `local function Child()
-\treturn React.createElement("Frame")
+    after: `local function Row(props)
+\treturn React.createElement("TextLabel", { Text = props.title })
 end
 
-local function Parent()
-\treturn React.createElement(Child)
+local function List(props)
+\treturn React.createElement(Row, { title = props.title })
 end`,
-    note: "Move component definitions out of render so React sees a stable component identity",
+    note: "Row is now the same component on every render, so it keeps its Instances and state",
   },
 
   "react-luau/no-random-key": {
@@ -608,31 +625,31 @@ end`,
     after: `React.createElement(Row, {
 \tkey = item.id,
 })`,
-    note: "Use identity that remains stable for the lifetime of the logical item",
+    note: "The row keeps its key for as long as the item exists",
   },
 
   "react-luau/no-yield-in-render": {
-    before: `local function Component(props)
-\tlocal result = props.remote:InvokeServer()
-\treturn React.createElement("TextLabel", { Text = tostring(result) })
+    before: `local function Username(props)
+\tlocal name = Players:GetNameFromUserIdAsync(props.userId)
+
+\treturn React.createElement("TextLabel", { Text = name })
 end`,
-    after: `local function Component(props)
-\tlocal result, setResult = React.useState("Loading...")
+    after: `local function Username(props)
+\tlocal name, setName = React.useState("...")
+
 \tReact.useEffect(function()
-\t\tlocal active = true
-\t\ttask.spawn(function()
-\t\t\tlocal ok, value = pcall(function()
-\t\t\t\treturn props.remote:InvokeServer()
-\t\t\tend)
-\t\t\tif active then
-\t\t\t\tsetResult(if ok then tostring(value) else "Request failed")
-\t\t\tend
+\t\tlocal thread = task.spawn(function()
+\t\t\tsetName(Players:GetNameFromUserIdAsync(props.userId))
 \t\tend)
-\t\treturn function() active = false end
-\tend, { props.remote })
-\treturn React.createElement("TextLabel", { Text = result })
+
+\t\treturn function()
+\t\t\ttask.cancel(thread)
+\t\tend
+\tend, { props.userId })
+
+\treturn React.createElement("TextLabel", { Text = name })
 end`,
-    note: "Start yielding work after commit and ignore stale results after cleanup. This does not cancel the server request. Production data loading may also need retries or request deduplication",
+    note: "The label shows ... right away and updates when the name arrives. The cleanup stops an old request if userId changes first",
   },
 
   "react-luau/no-impure-read-in-render": {
@@ -655,31 +672,33 @@ end`,
   "react-luau/no-task-spawn-in-render": {
     before: `local function Component()
 \ttask.spawn(doWork)
+
 \treturn React.createElement("Frame")
 end`,
     after: `local function Component()
 \tReact.useEffect(function()
 \t\tlocal thread = task.spawn(doWork)
+
 \t\treturn function()
-\t\t\tif coroutine.status(thread) ~= "dead" then
-\t\t\t\ttask.cancel(thread)
-\t\t\tend
+\t\t\ttask.cancel(thread)
 \t\tend
-\tend, { doWork })
+\tend, {})
+
 \treturn React.createElement("Frame")
 end`,
-    note: "Schedule work from the effect or event that owns the side effect, not while rendering",
+    note: "The work now starts once, after the component shows up, and stops when it unmounts",
   },
 
   "react-luau/no-side-effects-in-render": {
     before: `local connection = signal:Connect(onChanged)`,
     after: `React.useEffect(function()
 \tlocal connection = signal:Connect(onChanged)
+
 \treturn function()
 \t\tconnection:Disconnect()
 \tend
 end, { signal, onChanged })`,
-    note: "Move imperative work into an owned effect with cleanup. Disconnect subscriptions, destroy owned Instances, and cancel tweens. Prefer React.createElement for React-owned Instances",
+    note: "The effect connects once the component shows up, and disconnects when it unmounts",
   },
 
   "react-luau/no-create-root-in-render": {
@@ -689,7 +708,7 @@ end, { signal, onChanged })`,
 end`,
     after: `local root = ReactRoblox.createRoot(container)
 root:render(element)`,
-    note: "Create and own roots outside component render. A component should not imperatively create another React root while rendering",
+    note: "The root is made once, when the UI starts",
   },
 
   "react-luau/no-function-host-prop": {
@@ -731,13 +750,13 @@ end)`,
   },
 
   "react-luau/no-binding-in-deps": {
-    before: `React.useEffect(function()
-\tprint(size:getValue())
+    before: `local text = React.useMemo(function()
+\treturn tostring(size:getValue())
 end, { size })`,
-    after: `local sizeText = size:map(function(value)
+    after: `local text = size:map(function(value)
 \treturn tostring(value)
 end)`,
-    note: "Keep the value in state instead if the hook must run again when it changes",
+    note: "text is now a binding too, so pass it straight to a prop",
   },
 
   "react-luau/no-ref-object-in-deps": {
@@ -765,13 +784,13 @@ end, { frame })`,
     after: `return React.createElement("Frame", {}, {
 \tLabel = React.createElement("TextLabel"),
 })`,
-    note: "The child table key already names the instance, so a Name with the same value adds nothing",
+    note: "The Instance is still named Label, after its key",
   },
 
   "react-luau/no-prop-mutation": {
     before: `props.value = normalize(props.value)`,
     after: `local value = normalize(props.value)`,
-    note: "Treat props as immutable and derive a local value or update state in the owner",
+    note: "The parent's table stays as it was",
   },
 
   "react-luau/no-getvalue-in-binding-map": {
@@ -809,7 +828,7 @@ end)`,
 end, function(prev, next)
 \treturn prev.amount == next.amount and prev.color == next.color
 end)`,
-    note: "Comparing a prop that never changes costs nothing, so compare every prop the component renders from",
+    note: "Compare every prop the component renders from",
   },
 
   "react-luau/no-element-mutation": {
@@ -899,7 +918,7 @@ return React.createElement("TextLabel", {
 \tref = ref,
 \tPosition = props.position + UDim2.fromOffset(props.offset, 0),
 })`,
-    note: "Give the property one owner, either render or the imperative code",
+    note: "Only render sets the property now, so nothing overwrites it",
   },
 
   "react-luau/unstable-context-value": {
@@ -913,7 +932,7 @@ end, { user, theme })
 return React.createElement(Context.Provider, {
 \tvalue = contextValue,
 })`,
-    note: "Memoize the provider value when consumer updates depend on table identity",
+    note: "The value now only changes when user or theme does",
   },
 };
 

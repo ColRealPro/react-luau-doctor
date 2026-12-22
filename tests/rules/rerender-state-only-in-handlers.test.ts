@@ -101,7 +101,7 @@ ruleTester("react-luau/rerender-state-only-in-handlers", {
         end
       `,
       errors: [
-        { line: 2, column: 9, message: "handlerOnly is updated as React state but is never read by the component's render path or hook arguments" },
+        { line: 2, column: 9, message: "handlerOnly is state, but the component never uses it to render" },
       ],
     },
     {
@@ -116,7 +116,7 @@ ruleTester("react-luau/rerender-state-only-in-handlers", {
         end
       `,
       errors: [
-        { line: 2, column: 9, message: "offset is React state that is only read inside a Binding:map callback", help: "Make this value a binding with React.useBinding and combine it with React.joinBindings so updates skip rerendering. A ref would leave the mapped value stale", fixPreview: {"kind":"pattern","before":"local offset, setOffset = React.useState(initial)\nlocal position = progress:map(function(value)\n\treturn UDim2.fromOffset(offset, value)\nend)","after":"local offset, setOffset = React.useBinding(initial)\nlocal position = React.joinBindings({ progress, offset }):map(function(values)\n\treturn UDim2.fromOffset(values[2], values[1])\nend)","note":"setOffset keeps working the same way, but updates the binding without rerendering"} },
+        { line: 2, column: 9, message: "offset is React state that is only read inside a Binding:map callback", help: "Use React.useBinding for it and combine the two with React.joinBindings, so changing it does not rerender. A ref would leave the mapped value out of date", fixPreview: {"kind":"pattern","before":"local offset, setOffset = React.useState(initial)\nlocal position = progress:map(function(value)\n\treturn UDim2.fromOffset(offset, value)\nend)","after":"local offset, setOffset = React.useBinding(initial)\nlocal position = React.joinBindings({ progress, offset }):map(function(values)\n\treturn UDim2.fromOffset(values[2], values[1])\nend)","note":"setOffset keeps working the same way, but updates the binding without rerendering"} },
       ],
     },
   ],

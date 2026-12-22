@@ -4,8 +4,7 @@ import {
   fixPreviewTitle,
   previewLineMatches,
 } from "./fix-preview";
-import { rulesById } from "./rules";
-import type { Diagnostic, Severity } from "./types";
+import type { Diagnostic, Location, Severity } from "./types";
 
 export const WHY_ANSI = {
   reset: "\u001b[0m",
@@ -48,6 +47,9 @@ export const WHY_THEME = {
   addedLabelBackground: whyBgRgb(28, 83, 50),
   removedLabelBackground: whyBgRgb(103, 45, 50),
 };
+
+// Longer lines are hard to read back in wide terminals
+const MAX_TEXT_WIDTH = 96;
 
 export function whyPaint(enabled: boolean, value: string, ...codes: string[]): string {
   if (!enabled || codes.length === 0) return value;
@@ -601,12 +603,6 @@ export function wrapWhyWords(value: string, width: number): string[] {
   return lines.length > 0 ? lines : [""];
 }
 
-function whyDiagnosticRanges(diagnostic: Diagnostic): Diagnostic["location"][] {
-  return diagnostic.highlights && diagnostic.highlights.length > 0
-    ? diagnostic.highlights
-    : [diagnostic.location];
-}
-
 function expandWhyTabs(value: string, tabWidth = 4): string {
   let result = "";
   let column = 0;
@@ -629,18 +625,48 @@ function whyVisualColumn(line: string, column: number): number {
   return expandWhyTabs(line.slice(0, Math.max(0, column - 1))).length + 1;
 }
 
+interface FrameInterval {
+  start: number;
+  end: number;
+}
+
+// A range over many lines is marked on its first line only, so the frame stays short
+function firstLineOf(range: Location, source: string[]): Location {
+  if (range.endLine === range.line) return range;
+
+  return {
+    ...range,
+    endLine: range.line,
+    endColumn: (source[range.line - 1] ?? "").length + 1,
+  };
+}
+
+function whyFrameRanges(diagnostic: Diagnostic, source: string[]): Location[] {
+  const reported = diagnostic.location;
+  const highlights = diagnostic.highlights ?? [];
+
+  const covered = highlights.some(
+    (range) => range.line <= reported.endLine && range.endLine >= reported.line,
+  );
+
+  return (covered ? highlights : [reported, ...highlights]).map((range) =>
+    firstLineOf(range, source),
+  );
+}
+
 function whyFrameIntervals(
-  ranges: Diagnostic["location"][],
-  sourceLength: number,
-): Array<{ start: number; end: number }> {
+  ranges: Location[],
+  source: string[],
+  reportedLine: number,
+): FrameInterval[] {
   const intervals = ranges
     .map((range) => ({
       start: Math.max(1, range.line - 2),
-      end: Math.min(sourceLength, range.endLine + 2),
+      end: Math.min(source.length, range.line + 2),
     }))
-    .sort((a, b) => a.start - b.start || a.end - b.end);
+    .sort((a, b) => a.start - b.start);
 
-  const merged: Array<{ start: number; end: number }> = [];
+  const merged: FrameInterval[] = [];
 
   for (const interval of intervals) {
     const previous = merged.at(-1);
@@ -650,13 +676,28 @@ function whyFrameIntervals(
     else merged.push({ ...interval });
   }
 
-  return merged;
+  const isBlank = (line: number): boolean => !source[line - 1]?.trim();
+
+  for (const interval of merged) {
+    while (interval.start < interval.end && isBlank(interval.start))
+      interval.start += 1;
+    while (interval.end > interval.start && isBlank(interval.end))
+      interval.end -= 1;
+  }
+
+  // The reported code comes first, then the code it leads to
+  const holdsReported = (interval: FrameInterval): boolean =>
+    interval.start <= reportedLine && interval.end >= reportedLine;
+
+  return merged.sort(
+    (a, b) => Number(holdsReported(b)) - Number(holdsReported(a)) || a.start - b.start,
+  );
 }
 
 function whyCaretForLine(
   sourceLine: string,
   line: number,
-  ranges: Diagnostic["location"][],
+  ranges: Location[],
 ): string | null {
   const expanded = expandWhyTabs(sourceLine);
 
@@ -706,8 +747,13 @@ function renderWhyCodeFrame(
   colorized: boolean,
 ): string {
   const source = sourceText.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "?").split(/\r?\n/);
-  const ranges = whyDiagnosticRanges(diagnostic);
-  const intervals = whyFrameIntervals(ranges, source.length);
+  const ranges = whyFrameRanges(diagnostic, source);
+
+  const intervals = whyFrameIntervals(
+    ranges,
+    source,
+    diagnostic.location.line,
+  );
 
   const width = String(
     Math.max(...intervals.map((interval) => interval.end), 1),
@@ -718,7 +764,7 @@ function renderWhyCodeFrame(
   intervals.forEach((interval, intervalIndex) => {
     if (intervalIndex > 0) {
       lines.push(
-        `${whyPaint(colorized, "…", WHY_ANSI.dim, WHY_THEME.gutter)} ${" ".repeat(width)} ${whyPaint(colorized, "|", WHY_ANSI.dim, WHY_THEME.gutter)} ${whyPaint(colorized, "…", WHY_ANSI.dim, WHY_THEME.gutter)}`,
+        `  ${whyPaint(colorized, "…".padStart(width), WHY_ANSI.dim, WHY_THEME.gutter)}`,
       );
     }
 
@@ -729,7 +775,7 @@ function renderWhyCodeFrame(
 
       const marker = active
         ? whyPaint(colorized, ">", WHY_ANSI.bold, WHY_ANSI.red)
-        : whyPaint(colorized, "|", WHY_ANSI.dim, WHY_THEME.gutter);
+        : " ";
 
       const number = whyPaint(
         colorized,
@@ -741,7 +787,7 @@ function renderWhyCodeFrame(
       const code = highlightLuauLine(expandWhyTabs(sourceLine), colorized);
 
       lines.push(
-        `${marker} ${number} ${whyPaint(colorized, "|", WHY_ANSI.dim, WHY_THEME.gutter)} ${code}`,
+        `${marker} ${number} ${whyPaint(colorized, "|", WHY_ANSI.dim, WHY_THEME.gutter)} ${code}`.trimEnd(),
       );
 
       if (caretText) {
@@ -762,90 +808,44 @@ function renderWhyCodeFrame(
   return lines.join("\n");
 }
 
-function whySeverityMeaning(severity: Severity): string {
-  if (severity === "error")
-    return "This can cause incorrect behavior or violate React's rules and should normally be fixed";
-
-  if (severity === "warning")
-    return "This pattern is very likely to be a real issue in the code shown and is normally worth fixing";
-
-  return "This may be intentional. Doctor found a plausible improvement, but the right choice depends on how this value or pattern is meant to affect rendering";
-}
-
 export function renderWhyDiagnostic(
   sourceText: string,
   diagnostic: Diagnostic,
   colorized: boolean,
   textWidth = 118,
 ): string {
-  const rule = rulesById.get(diagnostic.rule);
-  if (!rule) throw new Error(`Unknown rule: ${diagnostic.rule}`);
-  const presentation = presentationFor(diagnostic);
+  const { explanation, help, example, caveat } = presentationFor(diagnostic);
+  const width = Math.min(textWidth, MAX_TEXT_WIDTH);
 
   const lines: string[] = [
-    whyPaint(colorized, diagnostic.rule, WHY_ANSI.bold, WHY_ANSI.magenta),
+    `${whySeverityPaint(colorized, diagnostic.severity, diagnostic.severity)} ${whyPaint(colorized, diagnostic.rule, WHY_ANSI.bold)}`,
     whyPaint(
       colorized,
       `${diagnostic.file}:${diagnostic.location.line}:${diagnostic.location.column}`,
-      WHY_ANSI.bold,
+      WHY_ANSI.dim,
     ),
-    [
-      `${whyPaint(colorized, "Severity", WHY_ANSI.bold)}: ${whySeverityPaint(colorized, diagnostic.severity, diagnostic.severity)}`,
-      `${whyPaint(colorized, "Category", WHY_ANSI.bold)}: ${whyPaint(colorized, diagnostic.category, WHY_ANSI.bold, WHY_THEME.category)}`,
-    ].join(whyPaint(colorized, " | ", WHY_ANSI.dim)),
+    "",
+    ...wrapWhyWords(diagnostic.message, width),
     "",
     renderWhyCodeFrame(sourceText, diagnostic, colorized),
-    "",
-    whySectionTitle(colorized, "Why this fired"),
-    ...wrapWhyWords(diagnostic.message, textWidth),
   ];
 
-  if (
-    presentation.explanation !== diagnostic.message &&
-    presentation.explanation !== rule.description
-  ) {
-    lines.push("", ...wrapWhyWords(presentation.explanation, textWidth));
-  }
+  const section = (title: string, content: string[]): void => {
+    lines.push("", whySectionTitle(colorized, title), ...content);
+  };
 
-  lines.push(
-    "",
-    whySectionTitle(colorized, "What the rule checks"),
-    ...wrapWhyWords(rule.description, textWidth),
-    "",
-    whySectionTitle(colorized, "Confidence"),
-    ...wrapWhyWords(whySeverityMeaning(diagnostic.severity), textWidth),
-  );
+  if (explanation)
+    section("Why it matters", wrapWhyWords(explanation, width));
 
-  if (presentation.help) {
-    lines.push(
-      "",
-      whySectionTitle(colorized, "How to fix"),
-      ...wrapWhyWords(presentation.help, textWidth),
+  if (help) section("How to fix", wrapWhyWords(help, width));
+
+  if (example)
+    section(
+      fixPreviewTitle(example),
+      renderWhyFixPreview(example, colorized, width),
     );
-  }
 
-  const fixPreview = presentation.example;
-
-  if (fixPreview) {
-    const previewTitle = fixPreviewTitle(fixPreview);
-
-    lines.push(
-      "",
-      whySectionTitle(colorized, previewTitle),
-      ...renderWhyFixPreview(fixPreview, colorized, textWidth),
-    );
-  }
-
-  if (presentation.caveat) {
-    lines.push(
-      "",
-      whySectionTitle(
-        colorized,
-        "When the current approach may be intentional",
-      ),
-      ...wrapWhyWords(presentation.caveat, textWidth),
-    );
-  }
+  if (caveat) section("Keep in mind", wrapWhyWords(caveat, width));
 
   return `${lines.join("\n")}\n`;
 }

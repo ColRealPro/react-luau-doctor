@@ -162,7 +162,7 @@ ruleTester("react-luau/no-prop-mutation", {
         end
       `,
       errors: [
-        { line: 2, column: 3, message: "Component mutates props directly" },
+        { line: 2, column: 3, message: "This changes props, which belong to the parent" },
       ],
     },
     {
@@ -214,10 +214,10 @@ ruleTester("react-luau/no-prop-mutation", {
         `,
       },
       errors: [
-        { line: 12, column: 3, message: "outer mutates an argument derived from props", file: "Component.luau" },
-        { line: 13, column: 3, message: "Mutator.mutate mutates an argument derived from props", file: "Component.luau" },
-        { line: 14, column: 3, message: "wrappedMutate mutates an argument derived from props", file: "Component.luau" },
-        { line: 15, column: 3, message: "table.insert mutates an argument derived from props", file: "Component.luau" },
+        { line: 12, column: 3, message: "outer changes a table that came from props", file: "Component.luau" },
+        { line: 13, column: 3, message: "Mutator.mutate changes a table that came from props", file: "Component.luau" },
+        { line: 14, column: 3, message: "wrappedMutate changes a table that came from props", file: "Component.luau" },
+        { line: 15, column: 3, message: "table.insert changes a table that came from props", file: "Component.luau" },
       ],
     },
     {
@@ -249,10 +249,10 @@ ruleTester("react-luau/no-prop-mutation", {
         end
       `,
       errors: [
-        { line: 4, column: 5, message: "table.sort mutates an argument derived from props" },
+        { line: 4, column: 5, message: "table.sort changes a table that came from props" },
         { line: 5, column: 5 },
         { line: 7, column: 5 },
-        { line: 13, column: 5, message: "table.remove mutates an argument derived from props" },
+        { line: 13, column: 5, message: "table.remove changes a table that came from props" },
         { line: 22, column: 49 },
       ],
     },
@@ -311,7 +311,7 @@ ruleTester("react-luau/no-prop-mutation", {
         { line: 4, column: 5 },
         { line: 5, column: 5 },
         { line: 13, column: 5 },
-        { line: 19, column: 5, message: "table.clear mutates an argument derived from props" },
+        { line: 19, column: 5, message: "table.clear changes a table that came from props" },
         { line: 24, column: 5 },
         { line: 27, column: 5 },
         { line: 31, column: 5 },
@@ -365,7 +365,7 @@ ruleTester("react-luau/no-prop-mutation", {
           return React.createElement("TextLabel", props)
         end
       `,
-      errors: [{ line: 6, column: 7, message: "Component mutates props directly" }],
+      errors: [{ line: 6, column: 7, message: "This changes props, which belong to the parent" }],
     },
     {
       name: "writes through local aliases of props members are prop mutations",
@@ -382,8 +382,8 @@ ruleTester("react-luau/no-prop-mutation", {
         end
       `,
       errors: [
-        { line: 4, column: 3, message: "Component mutates props directly" },
-        { line: 7, column: 5, message: "Component mutates props directly" },
+        { line: 4, column: 3, message: "This changes props, which belong to the parent" },
+        { line: 7, column: 5, message: "This changes props, which belong to the parent" },
       ],
     },
     {
@@ -412,7 +412,7 @@ ruleTester("react-luau/no-prop-mutation", {
         end
         return Component
       `,
-      errors: [{ line: 6, column: 30, message: "assign mutates an argument derived from props" }],
+      errors: [{ line: 6, column: 30, message: "assign changes a table that came from props" }],
     },
   ],
 });

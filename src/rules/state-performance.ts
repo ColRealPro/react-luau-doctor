@@ -2,6 +2,7 @@ import type { SyntaxNode } from "../syntax";
 
 import type {
   DiagnosticInput,
+  FixPreview,
   FunctionInfo,
   RuleContext,
   RuleDefinition,
@@ -21,6 +22,7 @@ import {
   identifierNode,
   isBindingShadowedBetween,
   isTableKeyName,
+  lineIndent,
   stateBindingsFor,
 } from "./helpers";
 
@@ -473,6 +475,11 @@ export const rerenderFunctionalSetstate: RuleDefinition = {
   description:
     "Use the functional state setter form when deferred callbacks update from the previous state value",
 
+  guidance: {
+    explanation: "The callback keeps the value from the render that created it. If it runs twice before the next render, both runs start from the same old value and one update is lost",
+    help: "Pass the setter a function, which gets the newest value",
+  },
+
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
 
@@ -511,12 +518,12 @@ export const rerenderFunctionalSetstate: RuleDefinition = {
         diagnostics.push({
           node: callNameNode(call),
           severity: lifetime === "custom-hook" ? "suggestion" : "warning",
-          message: `${binding.setterName}() reads ${binding.valueName} from a captured callback value`,
+          message: `${binding.setterName}() uses ${binding.valueName}, which can be out of date by the time this callback runs`,
 
           help:
             lifetime === "custom-hook"
-              ? `Use ${binding.setterName}(function(previous) return ... end) if the custom hook can retain this callback across renders`
-              : `Use ${binding.setterName}(function(previous) return ... end) when the next value depends on previous state`,
+              ? `Use ${binding.setterName}(function(previous) return ... end) if the hook keeps this callback between renders`
+              : `Use ${binding.setterName}(function(previous) return ... end), which gets the newest value`,
         });
       }
     }
@@ -525,6 +532,17 @@ export const rerenderFunctionalSetstate: RuleDefinition = {
   },
 };
 
+function lazyInitializerPreview(context: RuleContext, call: SyntaxNode, initializer: SyntaxNode): FixPreview {
+  const indent = lineIndent(context, initializer);
+  const value = initializer.sourceText.replaceAll("\n", "\n\t");
+
+  return {
+    kind: "exact",
+    before: call.sourceText,
+    after: call.sourceText.replace(initializer.sourceText, () => `function()\n${indent}\treturn ${value}\n${indent}end`),
+  };
+}
+
 export const rerenderLazyStateInit: RuleDefinition = {
   id: "react-luau/rerender-lazy-state-init",
   category: "Performance",
@@ -532,6 +550,11 @@ export const rerenderLazyStateInit: RuleDefinition = {
 
   description:
     "Expensive useState initializers should use React's lazy initializer form",
+
+  guidance: {
+    explanation: "Luau runs the call before useState does, so the work happens on every render even though React only keeps the first result",
+    help: "Wrap it in a function, which React only runs on the first render",
+  },
 
   run(context) {
     const diagnostics = [];
@@ -563,9 +586,9 @@ export const rerenderLazyStateInit: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(eagerCall),
-        message: `${eagerPath || "This initializer call"} is evaluated every render before useState can reuse the existing state`,
+        message: `${eagerPath || "This initializer call"} runs on every render, but useState only uses its first result`,
+        fixPreview: lazyInitializerPreview(context, call, initializer),
         summary: `${eagerPath || "This initializer"} runs every render. Pass an initializer function to useState`,
-        help: "Wrap expensive initial state creation in function() ... end so it only runs when the state is first initialized",
       });
     }
 
@@ -580,6 +603,11 @@ export const rerenderLazyRefInit: RuleDefinition = {
 
   description:
     "Avoid eagerly rebuilding expensive values passed to useRef on every render",
+
+  guidance: {
+    explanation: "Luau runs the call before useRef does, so the work happens on every render even though React only keeps the first result",
+    help: "Start the ref with nil and fill it the first time it is empty. Create Instances, connections and anything else that needs cleanup in an effect instead",
+  },
 
   run(context) {
     const diagnostics = [];
@@ -605,8 +633,7 @@ export const rerenderLazyRefInit: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(initializer),
-        message: `${eagerPath || "This initializer call"} is rebuilt before useRef returns the existing ref on every render`,
-        help: "Initialize the ref from a predictable nil-guarded render pattern when construction is pure, or create owned resources in an effect with cleanup. Do not put side-effectful resource creation into useRef just to silence this warning",
+        message: `${eagerPath || "This initializer call"} runs on every render, but useRef only uses its first result`,
       });
     }
 
@@ -623,10 +650,10 @@ export const rerenderStateOnlyInHandlers: RuleDefinition = {
     "State that is only read from callbacks may be mutable data rather than rendered state",
 
   guidance: {
-    explanation:
-      "This state is written, but the component does not read it while rendering or preparing hooks",
+    explanation: "Every change rerenders the component, but nothing it renders uses the value",
 
-    help: "Use a ref when callbacks need the latest value without rerendering. Keep state if a write must update the UI or an effect dependency",
+    help: "Keep it in a ref, which callbacks can read and change without a render",
+    caveat: "Keep the state if an effect has to run, or the UI has to change, when it does",
   },
 
   run(context) {
@@ -653,7 +680,7 @@ export const rerenderStateOnlyInHandlers: RuleDefinition = {
 
             message: `${binding.valueName} is React state that is only read inside a Binding:map callback`,
             summary: `${binding.valueName} only feeds a Binding:map. Make it a binding instead`,
-            help: "Make this value a binding with React.useBinding and combine it with React.joinBindings so updates skip rerendering. A ref would leave the mapped value stale",
+            help: "Use React.useBinding for it and combine the two with React.joinBindings, so changing it does not rerender. A ref would leave the mapped value out of date",
             fixPreview: {
               kind: "pattern" as const,
               before: `local ${binding.valueName}, ${binding.setterName} = React.useState(initial)
@@ -675,9 +702,8 @@ end)`,
             identifierNode(binding.declaration, binding.valueName) ??
             binding.declaration,
 
-          message: `${binding.valueName} is updated as React state but is never read by the component's render path or hook arguments`,
+          message: `${binding.valueName} is state, but the component never uses it to render`,
           summary: `${binding.valueName} isn't read during render. Use a ref if updates needn't rerender`,
-          help: "When a value is only read by event or signal callbacks, consider useRef so updates do not rerender the component. Keep useState when the update intentionally invalidates rendering or feeds a hook dependency",
         });
       }
     }
@@ -708,6 +734,11 @@ export const noDirectStateMutation: RuleDefinition = {
   category: "State",
   severity: "warning",
   description: "Do not mutate table state in place",
+
+  guidance: {
+    explanation: "React compares the old and new table to decide if it has to rerender. This is still the same table, so the change can be missed",
+    help: "Copy the table with table.clone, change the copy, and pass it to the setter",
+  },
 
   run(context) {
     const diagnostics = [];
@@ -792,9 +823,9 @@ export const noDirectStateMutation: RuleDefinition = {
               ? callNameNode(node)
               : assignmentTargetNode(node),
 
-          message: `${binding.valueName} is React state backed by a table and is mutated in place`,
-          summary: `${binding.valueName} is mutated in place. Create a new table before updating state`,
-          help: `Create a new table and pass the new identity to ${binding.setterName}. In-place mutation can leave React with the same state identity and makes update ordering harder to reason about`,
+          message: `${binding.valueName} is a state table, and this changes it directly`,
+          summary: `${binding.valueName} is changed directly. Change a copy and set that instead`,
+          help: `Copy the table with table.clone, change the copy, and pass it to ${binding.setterName}`,
         });
       }
     }

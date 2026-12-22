@@ -9,9 +9,8 @@ export const useMemoMustReturn: RuleDefinition = {
   description: "Memo calculations must return their computed value",
 
   guidance: {
-    explanation:
-      "A memo callback without a returned value makes useMemo return nil",
-    help: "Return the calculated value — use an effect if the callback is intended to perform a side effect",
+    explanation: "useMemo gives back whatever its callback returns, so without a return the result is always nil",
+    help: "Return the calculated value. If the callback is meant to do something instead, use an effect",
   },
 
   run(context) {
@@ -40,7 +39,6 @@ export const useMemoMustReturn: RuleDefinition = {
         {
           node: callNameNode(call),
           message: "This useMemo callback returns no value",
-          help: "Return the computed value from the memo callback",
         },
       ];
     });

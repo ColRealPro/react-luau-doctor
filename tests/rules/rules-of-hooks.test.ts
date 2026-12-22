@@ -700,7 +700,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
         return Hooks
       `,
-      errors: [{ line: 4, message: /earlier reachable return/ }],
+      errors: [{ line: 4, message: /after an early return/ }],
     },
     {
       name: "hooks in callbacks inside a component are still reported",
@@ -791,10 +791,10 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 6, message: /earlier reachable return/ },
-        { line: 12, message: /earlier reachable return/ },
-        { line: 18, message: /earlier reachable return/ },
-        { line: 24, message: /earlier reachable return/ },
+        { line: 6, message: /after an early return/ },
+        { line: 12, message: /after an early return/ },
+        { line: 18, message: /after an early return/ },
+        { line: 24, message: /after an early return/ },
       ],
     },
     {
@@ -811,7 +811,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 7, column: 5, message: "Hook React.useCallback is called inside for statement whose size or iteration order may change between renders. If that happens, React will see a different hook sequence" },
+        { line: 7, column: 5, message: "Hook React.useCallback is called inside for statement which can run a different number of times on each render" },
       ],
     },
     {
@@ -899,7 +899,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 5, message: "Hook React.useState is called inside for statement whose size or iteration order may change between renders. If that happens, React will see a different hook sequence", fixPreview: {"kind":"pattern","before":"for _, item in items do\n\tlocal value = React.useState(item)\nend","after":"local function Item(props)\n\tlocal value = React.useState(props.item)\n\treturn renderItem(value)\nend\n\nfor _, item in items do\n\tchildren[item.id] = React.createElement(Item, {\n\t\titem = item,\n\t})\nend","note":"When collection size can change, move the hook into a child component so each component instance owns a fixed hook sequence"} },
+        { line: 3, column: 5, message: "Hook React.useState is called inside for statement which can run a different number of times on each render", fixPreview: {"kind":"pattern","before":"for _, item in items do\n\tlocal value = React.useState(item)\nend","after":"local function Item(props)\n\tlocal value = React.useState(props.item)\n\treturn renderItem(value)\nend\n\nfor _, item in items do\n\tchildren[item.id] = React.createElement(Item, {\n\t\titem = item,\n\t})\nend","note":"Each Item calls its hook once, no matter how many items there are"} },
       ],
     },
     {
@@ -919,7 +919,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 9, column: 17, message: "Hook useComponent is called inside for statement whose size or iteration order may change between renders. If that happens, React will see a different hook sequence" },
+        { line: 9, column: 17, message: "Hook useComponent is called inside for statement which can run a different number of times on each render" },
       ],
     },
     {
@@ -933,7 +933,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 5, column: 10, message: "Hook React.useCallback may run after an earlier reachable return, so some renders can execute fewer hooks" },
+        { line: 5, column: 10, message: "Hook React.useCallback comes after an early return, so some renders skip it" },
       ],
     },
     {
@@ -958,7 +958,7 @@ ruleTester("react-luau/rules-of-hooks", {
         `,
       },
       errors: [
-        { line: 4, column: 34, message: "Hook useObservedValue receives hook-topology mode binding from binding, which is updated between renders and can make the custom hook execute a different hook sequence", file: "Component.luau" },
+        { line: 4, column: 34, message: "Hook useObservedValue calls different hooks depending on binding, and binding can change between renders", file: "Component.luau" },
       ],
     },
     {
@@ -983,7 +983,7 @@ ruleTester("react-luau/rules-of-hooks", {
         `,
       },
       errors: [
-        { line: 4, column: 46, message: "Hook useObservedValue receives hook-topology mode options.binding from binding, which is updated between renders and can make the custom hook execute a different hook sequence", file: "Component.luau" },
+        { line: 4, column: 46, message: "Hook useObservedValue calls different hooks depending on options.binding, and binding can change between renders", file: "Component.luau" },
       ],
     },
     {
@@ -1192,7 +1192,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 7, column: 3, message: "Hook React.useState may run after an earlier reachable return, so some renders can execute fewer hooks" },
+        { line: 7, column: 3, message: "Hook React.useState comes after an early return, so some renders skip it" },
       ],
     },
     {
@@ -1435,7 +1435,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 10, message: "Hook React.useState is called inside repeat statement whose size or iteration order may change between renders. If that happens, React will see a different hook sequence" },
+        { line: 3, column: 10, message: "Hook React.useState is called inside repeat statement which can run a different number of times on each render" },
       ],
     },
     {
@@ -1486,7 +1486,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 26, message: "Hook React.useState is called inside while statement whose size or iteration order may change between renders. If that happens, React will see a different hook sequence" },
+        { line: 3, column: 26, message: "Hook React.useState is called inside while statement which can run a different number of times on each render" },
       ],
     },
     {
@@ -1502,7 +1502,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 5, message: "Hook React.useBinding is called inside for statement whose size or iteration order may change between renders. If that happens, React will see a different hook sequence" },
+        { line: 3, column: 5, message: "Hook React.useBinding is called inside for statement which can run a different number of times on each render" },
       ],
     },
     {

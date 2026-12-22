@@ -36,9 +36,8 @@ export const noBindingInDeps: RuleDefinition = {
   description: "Bindings keep the same identity when their value changes, so they cannot make a hook run again",
 
   guidance: {
-    explanation:
-      "A binding is one object for the component's lifetime. Listing it as a dependency never changes the dependencies, so a hook that reads binding:getValue() keeps its first value",
-    help: "Map the binding for host properties with Binding:map, or keep the value in state if the hook must run again when it changes",
+    explanation: "A binding is the same object for as long as the component exists, even when its value changes. Listing it never makes the hook run again, so the hook keeps the first value it read",
+    help: "Use binding:map(...) to drive a prop from it, or keep the value in state if the hook has to run when it changes",
   },
 
   run(context) {
@@ -61,7 +60,6 @@ export const noBindingInDeps: RuleDefinition = {
         diagnostics.push({
           node: value,
           message: `${value.text} is a binding, so this ${hook.replace("React.", "")} does not run again when ${value.text} changes`,
-          help: "Map the binding for host properties with Binding:map, or keep the value in state if the hook must run again when it changes",
         });
       }
     }

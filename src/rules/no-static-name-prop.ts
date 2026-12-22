@@ -47,6 +47,12 @@ export const noStaticNameProp: RuleDefinition = {
   category: "Roblox",
   severity: "warning",
   description: "Drop a static Name prop that repeats the child's table key",
+
+  guidance: {
+    explanation: "React already names each Instance after its key in the children table",
+    help: "Remove the Name prop",
+  },
+
   run(context) {
     const diagnostics = [];
 
@@ -66,7 +72,6 @@ export const noStaticNameProp: RuleDefinition = {
         diagnostics.push({
           node: fieldNameNode(field),
           message: `Name repeats the child key ${key}, which already names this instance`,
-          help: "Remove the Name prop. React names a host instance after its key in the parent's children table",
         });
       }
     }

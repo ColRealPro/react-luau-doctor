@@ -94,8 +94,8 @@ ruleTester("react-luau/no-ref-current-in-render", {
         end
       `,
       errors: [
-        { line: 4, message: "renders.current is mutated during component render" },
-        { line: 5, message: "history.current is mutated during component render" },
+        { line: 4, message: "renders.current is changed during component render" },
+        { line: 5, message: "history.current is changed during component render" },
       ],
     },
     {
@@ -132,8 +132,8 @@ ruleTester("react-luau/no-ref-current-in-render", {
         end
       `,
       errors: [
-        { line: 6, column: 7, message: "mirrored.current mirrors its latest render value during render", severity: "suggestion" },
-        { line: 10, column: 5, message: "imperative.current is mutated during component render", severity: "warning" },
+        { line: 6, column: 7, message: "mirrored.current is set to the latest value during render", severity: "suggestion" },
+        { line: 10, column: 5, message: "imperative.current is changed during component render", severity: "warning" },
       ],
     },
     {
@@ -154,7 +154,7 @@ ruleTester("react-luau/no-ref-current-in-render", {
         end
       `,
       errors: [
-        { line: 10, column: 5, message: "id.current is mutated during component render" },
+        { line: 10, column: 5, message: "id.current is changed during component render" },
       ],
     },
     {

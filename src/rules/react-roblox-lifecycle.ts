@@ -7,6 +7,12 @@ export const noCreateRootInRender: RuleDefinition = {
   category: "Render",
   severity: "error",
   description: "Do not create ReactRoblox roots during component render",
+
+  guidance: {
+    explanation: "Every render makes another root, which draws another copy of the UI",
+    help: "Create the root once, where the UI starts. If a component really needs its own root, create it in an effect and unmount it in the cleanup",
+  },
+
   run(context) {
     const diagnostics = [];
 
@@ -18,7 +24,6 @@ export const noCreateRootInRender: RuleDefinition = {
       diagnostics.push({
         node: callNameNode(call),
         message: "ReactRoblox.createRoot() is called during component render",
-        help: "Own top-level roots outside component render. When a component intentionally creates a separate root, create it in an effect and unmount that exact root in cleanup",
       });
     }
 

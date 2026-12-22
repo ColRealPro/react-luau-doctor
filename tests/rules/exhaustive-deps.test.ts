@@ -1,3 +1,4 @@
+import { expect } from "bun:test";
 import { dedent, ruleTester } from "../helpers/rule-tester";
 
 ruleTester("react-luau/exhaustive-deps", {
@@ -930,7 +931,7 @@ ruleTester("react-luau/exhaustive-deps", {
         }
       `,
       errors: [
-        { line: 2, column: 54, message: "React.useEffect uses dynamic unpack(...) dependencies, so exhaustive dependency analysis is partial", severity: "suggestion" },
+        { line: 2, column: 54, message: "React.useEffect builds its dependency table with unpack(...), so Doctor cannot check all of it", severity: "suggestion" },
         { line: 10, column: 8, message: "React.useEffect captures memoized value memoizedCallback, memoizedValue without listing them directly, but their memo dependencies are already covered", severity: "suggestion" },
         { line: 11, column: 56, message: "React.useEffect dependency table is missing memoizedValue", severity: "warning" },
         { line: 16, column: 53, message: "React.useEffect dependency table is missing props.total (from isComplete)", severity: "warning" },
@@ -1053,6 +1054,25 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
       errors: [{ line: 6, message: "React.useEffect dependency table is missing props.hidden (from open), props.id (from report)" }],
+    },
+    {
+      name: "the preview adds missing values to the table from the code",
+      code: dedent`
+        local function Component(props)
+          React.useEffect(function() print(props.id) end, {})
+          React.useEffect(function() print(props.id, props.name) end, { props.id })
+          React.useEffect(function() print(props.id, props.name) end, {
+            props.id,
+          })
+          React.useEffect(function() print(props.id, props.name) end, { props.id --[[ kept ]] })
+        end
+      `,
+      errors: [
+        { line: 2, fixPreview: expect.objectContaining({ kind: "review", before: "{}", after: "{ props.id }" }) },
+        { line: 3, fixPreview: expect.objectContaining({ before: "{ props.id }", after: "{ props.id, props.name }" }) },
+        { line: 4, fixPreview: expect.objectContaining({ after: "{\n    props.id,\n    props.name,\n  }" }) },
+        { line: 7, fixPreview: undefined },
+      ],
     },
   ],
 });

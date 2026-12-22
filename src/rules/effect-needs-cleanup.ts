@@ -519,7 +519,7 @@ function cleanupHelp(resources: Resource[], details: string[]): string {
   } else if (labels.size === 1 && labels.has("parented Instance")) {
     action = "Destroy the Instance in returned cleanup, or a copy is left behind each time the effect runs again and after unmount";
   } else {
-    action = "Release the owned resources in returned cleanup";
+    action = "Release them in the function the effect returns";
   }
 
   return [...details, action].join(". ");
@@ -540,7 +540,7 @@ function cleanupFixPreview(resources: Resource[], context: RuleContext): FixPrev
 return function()
 	RunService:UnbindFromRenderStep(${bindingName})
 end`,
-      note: "Unbind the same RenderStep name when the effect reruns or unmounts",
+      note: "React runs the returned function before the effect runs again and when the component unmounts",
     };
   }
 
@@ -565,7 +565,7 @@ end)`;
 return function()
 	task.cancel(thread)
 end`,
-      note: "Cancel scheduled work only when it must not outlive this effect. Short fire-and-forget work may intentionally remain uncancelled",
+      note: "Short work that is meant to finish on its own can stay as it is",
     };
   }
 
@@ -578,7 +578,7 @@ end`,
 return function()
 	ContextActionService:UnbindAction(actionName)
 end`,
-      note: "Unbind the same action name in the effect cleanup",
+      note: "React runs the returned function before the effect runs again and when the component unmounts",
     };
   }
 
@@ -634,19 +634,19 @@ end`,
 return function()
 	root:unmount()
 end`,
-      note: "Unmount roots created by the effect when ownership ends",
+      note: "React runs the returned function before the effect runs again and when the component unmounts",
     };
   }
 
   return {
     kind: "pattern",
-    before: `local connection = signal:Connect(onChanged)`,
+    before: `signal:Connect(onChanged)`,
     after: `local connection = signal:Connect(onChanged)
 
 return function()
 	connection:Disconnect()
 end`,
-    note: "Return cleanup from the same effect that acquires the resource",
+    note: "React runs the returned function before the effect runs again and when the component unmounts",
   };
 }
 
@@ -1428,6 +1428,12 @@ export const effectNeedsCleanup: RuleDefinition = {
   category: "Effects",
   severity: "warning",
   description: "Effects that create owned resources or outliving tasks should return matching cleanup",
+
+  guidance: {
+    explanation: "React only undoes what the returned cleanup undoes. Without it, this keeps going after the component unmounts, and each time the effect runs again it adds another one",
+    help: "Return a function from the effect that undoes what it started",
+  },
+
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
     const effects = effectCallbacks(context);

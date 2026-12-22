@@ -315,9 +315,8 @@ export const noSnapshotOverwritingEdits: RuleDefinition = {
   description: "Effects should not copy a store snapshot into state that handlers edit, since every store change discards those edits",
 
   guidance: {
-    explanation:
-      "A hook that copies its store on every change returns a new table even when the fields an effect reads are unchanged. An effect that depends on it re-runs on unrelated updates and overwrites state the user is editing",
-    help: "Depend on the fields the effect reads, or select them with a hook that only changes when they do",
+    explanation: "The hook returns a new table on every store change, even when the fields this effect uses stay the same. The effect then runs again and replaces what the user was editing",
+    help: "List only the fields the effect uses, or select them with a hook that only changes when they do",
     caveat: "A field dependency only changes when the store replaces that field's table. If the store mutates nested tables in place, select the field with a hook that copies it",
   },
 
@@ -423,7 +422,7 @@ export const noSnapshotOverwritingEdits: RuleDefinition = {
           highlights: overwritten,
           message: `${snapshot} is a new table after every ${hook}() store change, so this effect keeps overwriting ${stateText} and discards edits from ${editorText}`,
           summary: `Unrelated store changes reset ${stateText}`,
-          explanation: `${hook}() copies its whole store each time any part of it changes. This effect depends on ${snapshot}, so it re-runs on those unrelated changes and replaces ${stateText}, which ${editorText} also update`,
+          explanation: `${hook}() copies its whole store each time any part of it changes. This effect depends on ${snapshot}, so it re-runs on those unrelated changes and replaces ${stateText}, which undoes changes from ${editorText}`,
 
           help: fields
             ? `Depend on ${listText(fields)} instead of ${snapshot}, or select ${fields.length === 1 ? "it" : "them"} with a hook that only changes when ${fields.length === 1 ? "it does" : "they do"}`

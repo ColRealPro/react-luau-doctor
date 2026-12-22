@@ -3,6 +3,7 @@ import type { SyntaxNode } from "../syntax";
 import { variableListTargets } from "../ast/walk";
 
 import type {
+  FixPreview,
   FunctionInfo,
   RuleContext,
   RuleDefinition,
@@ -465,9 +466,9 @@ function describeEffectTrace(trace: SourceEffectStep[]): string | null {
     .slice(0, -1)
     .map((step, index) => `${step.name} calls ${trace[index + 1].name} at ${stepLocation(step)}`);
 
-  const change = `${last.name} changes state outside the render at ${stepLocation(last)}${last.code ? ` (\`${last.code}\`)` : ""}`;
+  const change = `${last.name} makes the change at ${stepLocation(last)}${last.code ? ` (\`${last.code}\`)` : ""}`;
 
-  return `Doctor followed the code behind this call. ${[...calls, change].join(", then ")}. If React abandons this render, that change still happens`;
+  return `${[...calls, change].join(", then ")}. ${SIDE_EFFECT_EXPLANATION}`;
 }
 
 const RENDER_EFFECT_PATTERNS = [
@@ -544,6 +545,7 @@ function reachedDiagnostic(
   phase: "render" | "useMemo",
   found: ReachedCall[],
   what: string,
+  consequence: string,
 ) {
   const evidence = innermostCalls(found);
   const first = evidence[0];
@@ -555,7 +557,7 @@ function reachedDiagnostic(
     node: reportedCallNode(context, site),
     highlights: evidence.map((reached) => callNameNode(reached.call)),
     message: `${name} runs ${where} and calls ${path}, which ${what}`,
-    explanation: `Doctor followed the code behind this call. ${describeReach(context, first)}`,
+    explanation: `${describeReach(context, first)}. ${consequence}`,
   };
 }
 
@@ -664,16 +666,105 @@ function isScheduledTask(context: RuleContext, call: SyntaxNode): boolean {
   return path === "task.spawn" || path === "task.defer" || path === "task.delay";
 }
 
-function yieldReason(context: RuleContext, call: SyntaxNode): string | null {
+function canYield(context: RuleContext, call: SyntaxNode): boolean {
   const path = context.resolveCallPath(context.getCallPath(call) ?? "");
-  const known = knownYieldReason(path, call, context);
-  if (known) return `The bundled Roblox yield metadata recognizes ${known} as a yielding API`;
 
-  return /:(?:expect|await)$/.test(path) ? `${path.replace(/^.*:/, ":")}() waits for the promise to settle` : null;
+  return /:(?:expect|await)$/.test(path) || knownYieldReason(path, call, context) !== null;
 }
+
+function yieldHelp(context: RuleContext, call: SyntaxNode): string | undefined {
+  if (!/:GetTextBoundsAsync$/.test(context.getCallPath(call) ?? "")) return undefined;
+
+  return "Measure the text in an effect and keep the result in state. If the text only has to fit, TextWrapped, TextTruncate or AutomaticSize on the TextLabel does that without measuring";
+}
+
+// Values from the component that a call's arguments read, or null when an argument is too complex to show
+function argumentValues(context: RuleContext, call: SyntaxNode, component: FunctionInfo): string[] | null {
+  const values = new Set<string>();
+  const locals = context.model.componentLocals.get(component.node.id);
+
+  for (const argument of context.callArguments(call)) {
+    if (["string", "number", "true", "false", "nil"].includes(argument.type)) continue;
+
+    const text = argument.text;
+    if (!/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(text)) return null;
+
+    const root = text.split(".")[0];
+    if (component.parameters.includes(root) || locals?.has(root)) values.add(text);
+  }
+
+  return [...values];
+}
+
+/** Moves `local value = load(...)` into an effect, using the names from the code when they are short enough to read */
+function loadInEffectPreview(context: RuleContext, call: SyntaxNode, phase: "render" | "useMemo"): FixPreview | undefined {
+  const component = context.containingComponent(call);
+  const returned = call.parent?.type === "expression_list" && call.parent.parent?.type === "return_statement";
+  const memo = phase === "useMemo" && returned ? context.nearestFunction(call)?.node.parent?.parent : null;
+  const value = phase === "useMemo" ? memo : call;
+  const list = value?.parent;
+
+  if (!component || !value || list?.type !== "expression_list" || list.namedChildren.length !== 1) return undefined;
+  if (list.parent?.parent?.type !== "variable_declaration") return undefined;
+
+  const { names } = declarationParts(list.parent.parent);
+  const source = call.sourceText;
+  const values = argumentValues(context, call, component);
+
+  if (names.length !== 1 || !values || source.length > 80 || source.includes("\n")) return undefined;
+
+  const name = names[0];
+  const setter = `set${name[0].toUpperCase()}${name.slice(1)}`;
+  const dependencies = values.length > 0 ? `{ ${values.join(", ")} }` : "{}";
+
+  const before = phase === "useMemo"
+    ? `local ${name} = ${context.getCallPath(value) ?? "React.useMemo"}(function()\n\treturn ${source}\nend, ${dependencies})`
+    : `local ${name} = ${source}`;
+
+  return {
+    kind: "pattern",
+    before,
+    after: `local ${name}, ${setter} = React.useState(nil)
+
+React.useEffect(function()
+\tlocal thread = task.spawn(function()
+\t\t${setter}(${source})
+\tend)
+
+\treturn function()
+\t\ttask.cancel(thread)
+\tend
+end, ${dependencies})`,
+    note: `${name} is nil until the wait is over, so render a placeholder until then`,
+  };
+}
+
+const YIELD_EXPLANATION =
+  "React renders everything on one thread, so your whole UI stops updating until this is done waiting";
+
+const SIDE_EFFECT_EXPLANATION =
+  "React can run a render more than once or throw it away, so this can happen twice, or for a component that never shows up";
 
 const MEMO_HELP =
   "React can throw away a memoized value and run the callback again. Create the resource in an effect, release it in that effect's cleanup, and store it in state if render needs it";
+
+const MEMO_PREVIEW: FixPreview = {
+  kind: "pattern",
+  before: `local light = React.useMemo(function()
+\tlocal light = Instance.new("PointLight")
+\tlight.Parent = props.part
+\treturn light
+end, { props.part })`,
+  after: `React.useEffect(function()
+\tlocal light = Instance.new("PointLight")
+\tlight.Parent = props.part
+
+\treturn function()
+\t\tlight:Destroy()
+\tend
+end, { props.part })`,
+  note: "The effect makes one light when the component shows up, and removes it when it unmounts",
+};
 
 function hasNestedKnownRenderSideEffect(
   call: SyntaxNode,
@@ -706,20 +797,25 @@ export const noYieldInRender: RuleDefinition = {
   severity: "error",
   description: "React render functions must not yield",
 
+  guidance: {
+    explanation: YIELD_EXPLANATION,
+    help: "Do the waiting in an effect and keep the result in state. Show a placeholder until it arrives",
+  },
+
   run(context) {
     const diagnostics = [];
 
     for (const { call, phase, reached } of renderCalls(context)) {
       const path = context.resolveCallPath(context.getCallPath(call) ?? "");
-      const reason = yieldReason(context, call);
 
-      if (!reason) {
-        const evidence = reached.filter((entry) => yieldReason(context, entry.call));
+      if (!canYield(context, call)) {
+        const evidence = reached.filter((entry) => canYield(context, entry.call));
 
         if (evidence.length > 0)
           diagnostics.push({
-            ...reachedDiagnostic(context, call, phase, evidence, "can yield"),
-            help: "Move yielding work outside render, usually into an effect or an external data-loading boundary",
+            ...reachedDiagnostic(context, call, phase, evidence, "can yield", YIELD_EXPLANATION),
+            help: yieldHelp(context, innermostCalls(evidence)[0].call),
+            fixPreview: loadInEffectPreview(context, call, phase),
           });
 
         continue;
@@ -731,7 +827,11 @@ export const noYieldInRender: RuleDefinition = {
           phase === "useMemo"
             ? `${path} can yield inside a useMemo callback, which runs during render`
             : `${path} can yield during component render`,
-        help: `Move yielding work outside render, usually into an effect or an external data-loading boundary. ${reason}`,
+        explanation: /:(?:expect|await)$/.test(path)
+          ? `${path.replace(/^.*:/, ":")}() waits for the promise to finish. ${YIELD_EXPLANATION}`
+          : undefined,
+        help: yieldHelp(context, call),
+        fixPreview: loadInEffectPreview(context, call, phase),
       });
     }
 
@@ -746,10 +846,9 @@ export const noTaskSpawnInRender: RuleDefinition = {
   description: "Do not schedule asynchronous work during render",
 
   guidance: {
-    explanation:
-      "Work started during render can continue even if React abandons that render",
+    explanation: SIDE_EFFECT_EXPLANATION,
 
-    help: "Start the task from the event that requests it, or from an effect if it belongs to the mounted component. Cancel effect-owned work in cleanup",
+    help: "Start it in the event handler that needs it, or in an effect that cancels it in its cleanup",
   },
 
   run(context) {
@@ -763,8 +862,7 @@ export const noTaskSpawnInRender: RuleDefinition = {
 
         if (evidence.length > 0)
           diagnostics.push({
-            ...reachedDiagnostic(context, call, phase, evidence, "schedules work"),
-            help: "Move the scheduled work into an effect or the event that actually owns the side effect",
+            ...reachedDiagnostic(context, call, phase, evidence, "schedules work", SIDE_EFFECT_EXPLANATION),
           });
 
         continue;
@@ -777,7 +875,6 @@ export const noTaskSpawnInRender: RuleDefinition = {
             ? `${path} schedules work inside a useMemo callback, which runs during render`
             : `${path} schedules work during component render`,
         summary: `${path} schedules work during render`,
-        help: "Move the scheduled work into an effect or the event that actually owns the side effect",
       });
     }
 
@@ -794,7 +891,8 @@ export const noSideEffectsInRender: RuleDefinition = {
     "Do not create Instances, start tweens, subscribe, or perform other externally observable side effects during component render",
 
   guidance: {
-    help: "Move this work to an event handler or an effect. Clean up resources started by an effect",
+    explanation: SIDE_EFFECT_EXPLANATION,
+    help: "Move it to the event handler that should cause it, or to an effect that undoes it in its cleanup. If this builds UI, use React.createElement instead",
   },
 
   run(context) {
@@ -826,10 +924,9 @@ export const noSideEffectsInRender: RuleDefinition = {
 
         if (evidence.length > 0)
           diagnostics.push({
-            ...reachedDiagnostic(context, call, phase, evidence, "performs a side effect"),
-            help: phase === "useMemo"
-              ? MEMO_HELP
-              : "Call this function from an effect or event handler instead, and clean up what it starts when its owner is cleaned up",
+            ...reachedDiagnostic(context, call, phase, evidence, "performs a side effect", SIDE_EFFECT_EXPLANATION),
+            help: phase === "useMemo" ? MEMO_HELP : undefined,
+            fixPreview: phase === "useMemo" ? MEMO_PREVIEW : undefined,
           });
 
         continue;
@@ -844,7 +941,7 @@ export const noSideEffectsInRender: RuleDefinition = {
 
         message:
           inferredFromSource && !knownPattern
-            ? `${path} runs during render, and code it calls eventually changes state outside the current render`
+            ? `${path} runs during render and changes something outside this component`
             : phase === "useMemo"
               ? `${path} performs a side effect inside a useMemo callback, which runs during render`
               : `${path} performs a side effect directly during component render`,
@@ -853,16 +950,15 @@ export const noSideEffectsInRender: RuleDefinition = {
 
         explanation:
           inferredFromSource && !knownPattern
-            ? (inferred?.trace && describeEffectTrace(inferred.trace)) ??
-              "Doctor is not judging this call by its name. It followed the code behind the call and found a mutation that can affect existing state outside this render. That means the call can change the app even if React later abandons this render"
-            : `${path} performs work outside React's render calculation`,
+            ? (inferred?.trace && describeEffectTrace(inferred.trace)) ?? undefined
+            : undefined,
 
         help:
-          inferredFromSource && !knownPattern
-            ? "Move this call into an effect, event handler, or another committed lifecycle boundary so an abandoned render cannot still change application state"
-            : phase === "useMemo"
-              ? MEMO_HELP
-              : "Move imperative work into an effect or event handler with explicit ownership and cleanup. Use React.createElement for React-owned Instances. Destroy imperative Instances, cancel tweens, and disconnect subscriptions when their owner is cleaned up",
+          phase === "useMemo" && knownPattern
+            ? MEMO_HELP
+            : inferredFromSource && !knownPattern
+              ? "Call it from the event handler that should cause the change, or from an effect"
+              : undefined,
 
         fixPreview:
           inferredFromSource && !knownPattern
@@ -870,9 +966,11 @@ export const noSideEffectsInRender: RuleDefinition = {
                 kind: "pattern" as const,
                 before: call.sourceText,
                 after: `local function handleChange()\n\t${call.sourceText}\nend`,
-                note: "Connect this handler to the event that causes the change. Use an effect instead when a prop or state change should trigger it",
+                note: "Connect the handler to the event that should cause the change. Use an effect if a prop or state change should cause it",
               }
-            : undefined,
+            : phase === "useMemo"
+              ? MEMO_PREVIEW
+              : undefined,
       });
     }
 

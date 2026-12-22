@@ -64,7 +64,7 @@ ruleTester("react-luau/rerender-unnecessary-usememo", {
         end
       `,
       errors: [
-        { line: 2, column: 20, message: "useMemo caches a trivial derived value", category: "Performance" },
+        { line: 2, column: 20, message: "useMemo is not worth it for a calculation this small", category: "Performance" },
       ],
     },
   ],

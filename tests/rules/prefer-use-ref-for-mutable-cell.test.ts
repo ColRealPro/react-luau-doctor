@@ -37,7 +37,7 @@ ruleTester("react-luau/prefer-use-ref-for-mutable-cell", {
         end
       `,
       errors: [
-        { line: 2, column: 26, message: "parentFrameRef uses useMemo to create a { current = ... } mutable cell", category: "Hooks" },
+        { line: 2, column: 26, message: "parentFrameRef uses useMemo to build what useRef already gives you", category: "Hooks" },
       ],
     },
   ],

@@ -26,6 +26,12 @@ export const noPropMutation: RuleDefinition = {
   category: "State",
   severity: "error",
   description: "Component props should be treated as immutable inputs",
+
+  guidance: {
+    explanation: "The parent still uses this table. Changing it here does not rerender anything, and the parent sees the change without having made it",
+    help: "Make a new local value instead, or give the parent a callback so it can change its own state",
+  },
+
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
     const instancePropsByComponent = new Map<number, Set<string>>();
@@ -60,8 +66,7 @@ export const noPropMutation: RuleDefinition = {
 
           diagnostics.push({
             node: target,
-            message: `Component mutates ${propsName} directly`,
-            help: "Treat props as immutable. Derive a local value, clone a table you own, or update state in the owner instead",
+            message: `This changes ${propsName}, which belong to the parent`,
           });
         }
         continue;
@@ -93,10 +98,10 @@ export const noPropMutation: RuleDefinition = {
       diagnostics.push({
         node: callNameNode(node),
         highlights: [mutatedArgument],
-        message: `${path} mutates an argument derived from ${propsName}`,
+        message: `${path} changes a table that came from ${propsName}`,
         help: refValue
           ? "Give the parent a callback prop that registers the value and returns a function to unregister it, then call that function from the effect cleanup"
-          : "Treat props as immutable. Clone the table before passing it to a mutating helper, or move the mutation into the owner that controls the value",
+          : "Clone the table before changing it, or give the parent a callback so it can change its own state",
         ...(refValue ? { fixPreview: registerPreview(mutatedArgument.sourceText.trim()) } : {}),
       });
     }

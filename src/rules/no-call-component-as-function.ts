@@ -15,10 +15,9 @@ export const noCallComponentAsFunction: RuleDefinition = {
     "Render components with React.createElement instead of calling them directly",
 
   guidance: {
-    explanation:
-      "A direct call gives the child no separate component identity and runs its hooks as part of the caller",
+    explanation: "React does not know this is a component, so it gets no state of its own and its hooks run as part of the caller. Skipping or repeating the call then breaks the caller's hooks",
 
-    help: "Pass the component function and its props to React.createElement",
+    help: "Pass the component and its props to React.createElement",
   },
 
   run(context) {
@@ -71,7 +70,6 @@ export const noCallComponentAsFunction: RuleDefinition = {
         {
           node: callNameNode(call),
           message: `${name!.text} is called directly instead of rendered as a component`,
-          help: "Use React.createElement(component, props) so React owns the component's hooks and identity",
         },
       ];
     });

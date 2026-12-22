@@ -121,7 +121,7 @@ ruleTester("react-luau/no-derived-state-effect", {
         end
       `,
       errors: [
-        { line: 3, column: 30, message: "setDoubled() stores a value derived from props inside an effect", fixPreview: {"kind":"pattern","before":"setDoubled(props.count --[[ raw ]] * 2)","after":"local doubled = props.count --[[ raw ]] * 2","note":"Remove the state pair and the setter call if the effect has no other work. Keep state when the delay is intentional"} },
+        { line: 3, column: 30, message: "setDoubled() stores a value derived from props inside an effect", fixPreview: {"kind":"pattern","before":"setDoubled(props.count --[[ raw ]] * 2)","after":"local doubled = props.count --[[ raw ]] * 2","note":"Remove the useState line for doubled too, and the effect if it does nothing else"} },
       ],
     },
   ],

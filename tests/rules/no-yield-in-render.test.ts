@@ -107,7 +107,7 @@ ruleTester("react-luau/no-yield-in-render", {
         end
       `,
       errors: [
-        { line: 9, column: 12, message: "measure runs inside a useMemo callback, which runs during render, and calls TextService:GetTextBoundsAsync, which can yield", explanation: "Doctor followed the code behind this call. measure calls TextService:GetTextBoundsAsync at line 5" },
+        { line: 9, column: 12, message: "measure runs inside a useMemo callback, which runs during render, and calls TextService:GetTextBoundsAsync, which can yield", explanation: "measure calls TextService:GetTextBoundsAsync at line 5. React renders everything on one thread, so your whole UI stops updating until this is done waiting", fixPreview: {"kind":"pattern","before":"local size = React.useMemo(function()\n\treturn measure(props.text)\nend, { props.text })","after":"local size, setSize = React.useState(nil)\n\nReact.useEffect(function()\n\tlocal thread = task.spawn(function()\n\t\tsetSize(measure(props.text))\n\tend)\n\n\treturn function()\n\t\ttask.cancel(thread)\n\tend\nend, { props.text })","note":"size is nil until the wait is over, so render a placeholder until then"} },
         { line: 11, column: 18, message: "TextService:GetTextBoundsAsync can yield during component render" },
       ],
     },

@@ -93,6 +93,12 @@ export const noRandomKey: RuleDefinition = {
   category: "Components",
   severity: "error",
   description: "React child keys must not be regenerated on each render",
+
+  guidance: {
+    explanation: "React uses keys to tell which child is which. With a new key every render it destroys the child and builds a new one, losing its state and animations",
+    help: "Use an id that belongs to the item, such as a UserId or a record id",
+  },
+
   run(context) {
     const diagnostics = [];
 
@@ -122,8 +128,7 @@ export const noRandomKey: RuleDefinition = {
 
         diagnostics.push({
           node: keyExpression,
-          message: `React key is created from ${description}, so its identity can change every render`,
-          help: "Use stable identity from the item itself, such as UserId, an immutable record ID, or another persistent key. Changing keys remounts children and breaks preserved state or exit-animation identity",
+          message: `React key is created from ${description}, so it can change on every render`,
         });
       }
     }

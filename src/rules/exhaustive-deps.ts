@@ -1,5 +1,5 @@
 import type { SyntaxNode } from "../syntax";
-import type { DiagnosticInput, FunctionInfo, HookValue, HookValueIdentity, RuleContext, RuleDefinition } from "../types";
+import type { FixPreview, DiagnosticInput, FunctionInfo, HookValue, HookValueIdentity, RuleContext, RuleDefinition } from "../types";
 import { calledHookSummary, forwardedParameters } from "../ast/hook-returns";
 import { isRenderCreatedBinding } from "../ast/value-identity";
 import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode, variableListTargets } from "../ast/walk";
@@ -656,11 +656,38 @@ function ordinal(value: number): string {
   return ["first", "second", "third", "fourth", "fifth"][value - 1] ?? `#${value}`;
 }
 
+function missingDependencyPreview(depsNode: SyntaxNode, missing: string[]): FixPreview | undefined {
+  const table = depsNode.type === "table_constructor" ? depsNode : depsNode.parent;
+  const before = table?.sourceText ?? "";
+  // Values after a multi-value expression or a comment would not land where they look like they do
+  if (table?.type !== "table_constructor" || /\.\.\.|unpack|--/.test(before)) return undefined;
+
+  const listed = before.slice(1, -1).replace(/[\s,;]+$/, "");
+  const indent = listed.match(/\n[ \t]*(?=[^\n]*$)/)?.[0];
+  const added = missing.join(`,${indent ?? " "}`);
+  const closing = indent ? `,${before.slice(before.lastIndexOf("\n")).replace("\r", "")}` : " }";
+
+  return {
+    kind: "review",
+    before,
+    after: listed.trim()
+      ? `{${listed},${indent ?? " "}${added}${closing}`
+      : `{ ${added} }`,
+    note: "If one of these is a function or table created during render, create it inside the callback instead. Listing it would make the hook run on every render",
+  };
+}
+
 export const exhaustiveDeps: RuleDefinition = {
   id: "react-luau/exhaustive-deps",
   category: "Hooks",
   severity: "warning",
   description: "React hook dependency tables should include captured reactive render values",
+
+  guidance: {
+    explanation: "The callback keeps the values from the render that created it. When a value that is not listed changes, the hook does not run again and keeps using the old one",
+    help: "List every prop, state and local value the callback uses",
+  },
+
   run(context: RuleContext) {
     const diagnostics: DiagnosticInput[] = [];
     const derivedDependenciesByOwner = new Map<number, Map<string, Set<string>>>();
@@ -774,8 +801,8 @@ export const exhaustiveDeps: RuleDefinition = {
         diagnostics.push({
           node: depsNode,
           severity: "suggestion",
-          message: `${path} uses dynamic unpack(...) dependencies, so exhaustive dependency analysis is partial`,
-          help: "The analyzer cannot prove which values unpack(...) contributes. Review the explicit dependencies and the custom hook contract",
+          message: `${path} builds its dependency table with unpack(...), so Doctor cannot check all of it`,
+          help: "Doctor cannot see which values unpack(...) adds. Check that they cover everything the callback uses",
         });
         return;
       }
@@ -820,7 +847,8 @@ export const exhaustiveDeps: RuleDefinition = {
         diagnostics.push({
           node: depsNode,
           message: `${path} dependency table is missing ${named.join(", ")}`,
-          help: missingHelp?.(reactiveMissing) ?? `Add ${reactiveMissing.join(", ")} to the dependency table, or stop capturing ${reactiveMissing.length === 1 ? "that value" : "those values"} in the callback`,
+          help: missingHelp?.(reactiveMissing) ?? `Add ${reactiveMissing.join(", ")} to the dependency table, or stop using ${reactiveMissing.length === 1 ? "it" : "them"} in the callback`,
+          fixPreview: missingDependencyPreview(depsNode, reactiveMissing),
         });
       }
 
@@ -829,7 +857,8 @@ export const exhaustiveDeps: RuleDefinition = {
           node: depsNode,
           severity: "suggestion",
           message: `${path} captures memoized value ${transitivelyCoveredMemoized.join(", ")} without listing ${transitivelyCoveredMemoized.length === 1 ? "it directly" : "them directly"}, but ${transitivelyCoveredMemoized.length === 1 ? "its memo dependencies are" : "their memo dependencies are"} already covered`,
-          help: "The producing memo dependencies are already covered. Listing the memoized value directly can make the dependency relationship clearer",
+          explanation: "Nothing is outdated today, because everything this value is made from is already listed. That stops being true if its own dependencies change later",
+          help: `Add ${transitivelyCoveredMemoized.join(", ")} to the dependency table`,
         });
       }
 

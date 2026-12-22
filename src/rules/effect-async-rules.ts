@@ -1,5 +1,5 @@
 import type { SyntaxNode } from "../syntax";
-import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
+import type { FixPreview, DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
 import { resolveLocalFunction, unwrapExpression } from "../ast/local-values";
 import { parameterBindingNames, variableListTargets } from "../ast/walk";
 import { knownYieldReason } from "../roblox-semantics";
@@ -59,7 +59,7 @@ function yieldsIn(context: RuleContext, fn: FunctionInfo): ReachedCall[] {
 }
 
 const YIELD_EXPLANATION =
-  "React runs effects one after another on its scheduler's thread, so while this effect waits, no other effect, update or render in the app can run. The effect's cleanup is not registered until it resumes, and development builds that catch yields throw an error instead";
+  "React runs effects one at a time, so while this one waits, the rest of your UI stops updating. Its cleanup also does not exist until the wait is over";
 
 export const noYieldInEffect: RuleDefinition = {
   id: "react-luau/no-yield-in-effect",
@@ -69,7 +69,7 @@ export const noYieldInEffect: RuleDefinition = {
 
   guidance: {
     explanation: YIELD_EXPLANATION,
-    help: "Wait in a thread started with task.spawn, cancel it in the effect's cleanup, and check the effect is still current before setting state",
+    help: "Move the waiting code into task.spawn and cancel that thread in the effect's cleanup",
   },
 
   run(context) {
@@ -93,7 +93,7 @@ export const noYieldInEffect: RuleDefinition = {
               node: reportedCallNode(context, site),
               highlights: entries.map((entry) => callNameNode(entry.call)),
               message: `${calledLocalName(context, site)} runs inside an effect and calls ${path}, which can yield`,
-              explanation: `Doctor followed the code behind this call. ${describeReach(context, first)}. ${YIELD_EXPLANATION}`,
+              explanation: `${describeReach(context, first)}. ${YIELD_EXPLANATION}`,
             }
           : {
               node: callNameNode(first.call),
@@ -104,6 +104,25 @@ export const noYieldInEffect: RuleDefinition = {
 
     return diagnostics;
   },
+};
+
+const CANCEL_THREAD_PREVIEW: FixPreview = {
+  kind: "pattern",
+  before: `React.useEffect(function()
+\ttask.spawn(function()
+\t\tsetProfile(loadProfile(userId))
+\tend)
+end, { userId })`,
+  after: `React.useEffect(function()
+\tlocal thread = task.spawn(function()
+\t\tsetProfile(loadProfile(userId))
+\tend)
+
+\treturn function()
+\t\ttask.cancel(thread)
+\tend
+end, { userId })`,
+  note: "Cancelling the thread stops an old request from setting state",
 };
 
 const SCHEDULERS = new Set(["task.spawn", "task.defer", "task.delay"]);
@@ -307,7 +326,8 @@ export const noUnguardedAsyncSetState: RuleDefinition = {
   description: "State set after an effect's thread or handler yields must check the effect is still current",
 
   guidance: {
-    help: "Set a cancelled flag in the effect's cleanup, or bump a counter each time the work starts, and check it after waiting and before setting state. Cancel spawned threads in cleanup with task.cancel",
+    explanation: "An old result can arrive after a newer one and replace it, so the UI ends up showing outdated data",
+    help: "Cancel spawned threads in the effect's cleanup. For event handlers, count the requests and only set state from the newest one",
   },
 
   run(context) {
@@ -353,8 +373,12 @@ export const noUnguardedAsyncSetState: RuleDefinition = {
               ? `${setter} runs after ${path} yields in a thread the effect never cancels, so an outdated result can land after newer state`
               : `${setter} runs after ${path} yields in an event handler, so an outdated result can land after newer state`,
             explanation: kind === "thread"
-              ? "If the effect's dependencies change while this thread waits, the cleanup runs and a new thread starts, but this one still finishes and sets state from the old values. Nothing checks that the effect is still current"
-              : "Disconnecting the handler in cleanup does not stop a call that is already waiting, and a later event can finish first. The older call then sets state last. Nothing checks that its result is still wanted",
+              ? "If the effect runs again while this thread is waiting, both threads finish and either one can set state last. The UI can end up showing the old result"
+              : "Two events can be waiting at once, and the older one can finish last and replace the newer result. Disconnecting in cleanup does not stop a call that is already waiting",
+            help: kind === "thread"
+              ? "Keep the thread and cancel it in the effect's cleanup"
+              : "Count the requests and only set state when this one is still the newest",
+            fixPreview: kind === "thread" ? CANCEL_THREAD_PREVIEW : undefined,
           });
         }
       }

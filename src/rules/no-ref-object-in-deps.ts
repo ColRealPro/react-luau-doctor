@@ -47,9 +47,8 @@ export const noRefObjectInDeps: RuleDefinition = {
   description: "A ref object is the same table on every render, so listing it never makes a hook run again",
 
   guidance: {
-    explanation:
-      "useRef returns one table for the component's whole life. A hook that lists it and reads ref.current right away keeps what ref.current held the first time, even after the ref points to a different instance",
-    help: "Keep the instance in state with a callback ref and list that state, or list the value that decides which instance renders. If the hook only needs to run once, remove the ref from the list",
+    explanation: "useRef returns the same table on every render, so listing it never makes the hook run again. The hook keeps what ref.current held the first time, even after the ref points to another Instance",
+    help: "Keep the Instance in state by passing the state setter as the ref, and list that state. If the hook only needs to run once, remove the ref from the list",
   },
 
   run(context) {
@@ -86,7 +85,7 @@ export const noRefObjectInDeps: RuleDefinition = {
           explanation: onlyRefs
             ? `The list only has refs, so ${hook} runs once as if the list were empty`
             : undefined,
-          help: `Keep the instance in state with a callback ref and list that state, or list the value that decides which instance renders. If ${hook} only needs to run once, remove ${name} from the list`,
+          help: `Keep the Instance in state by passing the state setter as the ref, and list that state. If ${hook} only needs to run once, remove ${name} from the list`,
         });
       }
     }

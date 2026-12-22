@@ -64,7 +64,7 @@ function bindingModeFixPreview(
 
   const derivationNote = directlySubstitutable
     ? ""
-    : ". Also convert visual derivations of the returned value to Binding:map (or React.joinBindings for multiple Bindings); changing this argument alone is not a complete fix";
+    : ". Calculations that use the value have to move into binding:map(...) or React.joinBindings too";
 
   if (parameterIndex < args.length) {
     const after = replaceWithinNode(call, args[parameterIndex], desired);
@@ -78,8 +78,8 @@ function bindingModeFixPreview(
 
       note:
         (summary.bindingModeParameterName
-          ? `Switch the ${summary.bindingModeParameterName} parameter to the hook's Binding mode`
-          : "Switch this call to the hook's Binding mode") + derivationNote,
+          ? `${summary.bindingModeParameterName} makes the hook return a binding`
+          : "This makes the hook return a binding") + derivationNote,
     };
   }
 
@@ -105,8 +105,8 @@ function bindingModeFixPreview(
 
       note:
         (summary.bindingModeParameterName
-          ? `Enable the hook's Binding mode through the ${summary.bindingModeParameterName} parameter without changing omitted optional arguments`
-          : "Enable the hook's Binding mode without changing omitted optional arguments") +
+          ? `${summary.bindingModeParameterName} makes the hook return a binding`
+          : "This makes the hook return a binding") +
         derivationNote,
     };
   }
@@ -740,7 +740,7 @@ function importedHookFixPreview(
     kind: "exact",
     before: owner.node.sourceText,
     after,
-    note: "Enable the hook's Binding mode and map the derived visual properties from the returned Binding",
+    note: "The hook now returns a binding, and the calculated properties follow it through map",
   };
 }
 
@@ -1517,27 +1517,6 @@ function hookCallSitesAreBindingCompatible(
   return callSites > 0;
 }
 
-function selectorFieldName(
-  call: SyntaxNode,
-  context: RuleContext,
-): string | null {
-  const selector = context.callArguments(call)[0];
-
-  if (!selector || selector.type !== "function_definition") return null;
-
-  const text = selector.text;
-
-  return (
-    text.match(
-      /\breturn\s+[A-Za-z_][A-Za-z0-9_]*\.([A-Za-z_][A-Za-z0-9_]*)\b/,
-    )?.[1] ??
-    text.match(
-      /\breturn\s+[A-Za-z_][A-Za-z0-9_]*\[\s*["']([^"']+)["']\s*\]/,
-    )?.[1] ??
-    null
-  );
-}
-
 function callDefinitelyUsesBindingMode(
   summary: BindingCandidateHookSummary,
   call: SyntaxNode,
@@ -2062,11 +2041,10 @@ export const preferBindingOverState: RuleDefinition = {
     "Prefer React.useBinding when proven external presentation streams do not need React reconciliation",
 
   guidance: {
-    explanation:
-      "A Binding can update these values without rerendering the component, and every use of the value only needs that kind of update. React state is therefore doing extra reconciliation work here",
+    explanation: "Every state change rerenders this component and its children. A binding sends the new value straight to the property without a render",
 
-    caveat:
-      "Keep React state if changing the value must rebuild component structure rather than only update Roblox Instance properties or other Binding-aware consumers",
+    caveat: "Keep the state if a change has to add, remove or swap components, or make an effect run",
+    help: "Use React.useBinding instead of useState, and binding:map(...) where the value is used in a calculation",
   },
 
   run(context) {
@@ -2130,14 +2108,14 @@ export const preferBindingOverState: RuleDefinition = {
         );
 
       const message = hostFeedback
-        ? `${path} mirrors ${observedProperty} through React state even though every analyzed use is presentation-only, so the measurement rerenders this consumer without needing reconciliation`
+        ? `${path} keeps ${observedProperty} in state and it only sets properties here, so every change rerenders this component for no reason`
         : likelyContinuousProperty
-          ? `${path} mirrors continuously mutable ${observedProperty} through React state, and ${localName} only feeds presentation updates that do not need reconciliation`
-          : `${path} returns state updated from a high-frequency source, and ${localName} only feeds presentation updates that do not need React reconciliation`;
+          ? `${path} keeps ${observedProperty} in state, and ${localName} only sets properties here, so every change rerenders this component for no reason`
+          : `${path} updates its state very often, and ${localName} only sets properties here, so every update rerenders this component for no reason`;
 
       const help = hasBindingMode
-        ? `Use the hook's Binding-returning mode${summary.bindingModeParameterName ? ` by passing ${summary.bindingWhenTruthy ? "true" : "false"} for ${summary.bindingModeParameterName}` : ""}. Binding:map can keep pure visual derivations outside the render cycle`
-        : "Prefer a Binding-returning hook API so continuous presentation updates can reach host properties without rerendering the consumer";
+        ? `Get a binding from the hook instead${summary.bindingModeParameterName ? ` by passing ${summary.bindingWhenTruthy ? "true" : "false"} for ${summary.bindingModeParameterName}` : ""}, and use binding:map(...) where the value is used in a calculation`
+        : "Have the hook return a binding, or add a version that does";
 
       diagnostics.push({
         node: callNameNode(call),
@@ -2213,18 +2191,17 @@ export const preferBindingOverState: RuleDefinition = {
 
           message:
             likelyContinuousProperty && !update.highFrequency
-              ? `Hook state ${binding.valueName} mirrors continuously mutable ${properties} and is only consumed by presentation properties at analyzed call sites`
-              : `Hook state ${binding.valueName} is updated from a high-frequency source and is only consumed by presentation properties at analyzed call sites`,
+              ? `${binding.valueName} follows ${properties}, and every component that uses this hook only sets properties with it`
+              : `${binding.valueName} updates very often, and every component that uses this hook only sets properties with it`,
 
-          help: "Consider returning a Binding, or adding a Binding-returning variant of this hook, so continuous presentation updates do not rerender every consumer",
+          help: "Return a binding from this hook, or add a version that does, so updates do not rerender every component that uses it",
         });
       } else if (strongHostFeedback && !update.highFrequency) {
         const properties = [...update.hostFeedbackProperties].sort().join(", ");
 
         diagnostics.push({
           node: callNameNode(binding.call),
-          message: `State ${binding.valueName} mirrors ${properties} and only feeds presentation updates, so React reconciliation is acting as an unnecessary host-property feedback step`,
-          help: "Prefer React.useBinding for this host feedback path. Use Binding:map for pure visual derivations and keep React state only when a change needs to affect component structure or React effects",
+          message: `${binding.valueName} follows ${properties} and only sets properties, so every change rerenders the component for no reason`,
 
           fixPreview: allReadsDirectlyBindingSubstitutable(
             binding.valueName,
@@ -2241,8 +2218,7 @@ export const preferBindingOverState: RuleDefinition = {
 
         diagnostics.push({
           node: callNameNode(binding.call),
-          message: `State ${binding.valueName} mirrors continuously mutable ${properties} and only feeds presentation updates that do not need React reconciliation`,
-          help: "Prefer React.useBinding so external visual property changes can reach presentation without routing every update through component state",
+          message: `${binding.valueName} follows ${properties} and only sets properties, so every change rerenders the component for no reason`,
 
           fixPreview: allReadsDirectlyBindingSubstitutable(
             binding.valueName,
@@ -2257,8 +2233,7 @@ export const preferBindingOverState: RuleDefinition = {
       } else {
         diagnostics.push({
           node: callNameNode(binding.call),
-          message: `State ${binding.valueName} is updated from a high-frequency callback and only feeds presentation updates that do not need React reconciliation`,
-          help: "Prefer React.useBinding so continuous visual updates can reach host properties without rerendering the component",
+          message: `${binding.valueName} updates very often and only sets properties, so every update rerenders the component for no reason`,
 
           fixPreview: allReadsDirectlyBindingSubstitutable(
             binding.valueName,
@@ -2286,11 +2261,10 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
     "Surface lower-confidence state-to-Binding opportunities that need developer review",
 
   guidance: {
-    explanation:
-      "A Binding can update visual values without rerendering the component. Doctor found an external reactive mirror or presentation branch, but it cannot fully prove the source's update pressure, conversion safety, or that every consumer can leave React state",
+    explanation: "A binding can update properties without rerendering the component. Doctor cannot tell how often this value changes, or if everything that uses it can take a binding",
 
-    caveat:
-      "Keep React state when the external event represents semantic UI state, changes component structure, drives hook/effect behavior, or is infrequent enough that a Binding would only make the code harder to follow. Mixed cases can split visual Binding updates from the smaller value that truly needs reconciliation",
+    caveat: "Keep the state if the value rarely changes, decides which components show, or makes an effect run",
+    help: "Use React.useBinding if this changes often and only sets properties",
   },
 
   run(context) {
@@ -2371,31 +2345,31 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
       let help: string;
 
       if (presentationOnly && hasBindingMode) {
-        message = `${path} has a Binding-returning mode and ${localName} is only used for presentation, but Doctor cannot prove the updates are frequent enough to make the Binding version clearly preferable`;
+        message = `${path} can return a binding, and ${localName} only sets properties here`;
 
         help =
-          "Consider the Binding mode when this value changes often enough that avoiding reconciliation matters. Ordinary React state may be clearer for infrequent semantic updates";
+          "Get a binding from the hook if this value changes often";
       } else if (presentationOnly && strongHostFeedback) {
-        message = `${path} mirrors ${observedProperty} through React state only for presentation, but the hook does not expose a proven low-friction Binding mode`;
+        message = `${path} keeps ${observedProperty} in state, and it only sets properties here`;
 
         help =
-          "Consider a Binding-returning variant if this host feedback path is performance-sensitive. Keep state when the simpler API is more valuable than avoiding occasional rerenders";
+          "Add a version of the hook that returns a binding if this changes often";
       } else if (presentationOnly && mirrorsExternalValue) {
-        message = `${path} mirrors an external reactive value through React state, and ${localName} is only used for presentation`;
+        message = `${path} keeps an outside value in state, and ${localName} only sets properties here`;
 
         help =
-          "Consider a Binding-returning hook API if this source changes often enough that rerendering is unnecessary. Doctor cannot prove the source's update pressure, so ordinary state may still be the clearer choice";
+          "Add a version of the hook that returns a binding if this changes often";
       } else if (visualEffectBridge) {
-        message = `${path} mirrors ${observedProperty} through React state, and the dependent React effect only derives presentation state or Bindings from ${localName}`;
+        message = `${path} keeps ${observedProperty} in state, and the effect that uses ${localName} only works out other visual values from it`;
 
         help = hasBindingMode
-          ? "Consider the hook's Binding mode and move the visual derivation into Binding:map/joinBindings so the measurement does not need an intermediate React rerender"
-          : "Consider a Binding-returning hook variant if this visual feedback path is performance-sensitive; the current effect appears to use React state only as an intermediate presentation step";
+          ? "Get a binding from the hook, and replace the effect with binding:map(...) or React.joinBindings"
+          : "Add a version of the hook that returns a binding if this changes often, and replace the effect with binding:map(...)";
       } else {
-        message = `${path} updates ${localName} through React state and some consumers are presentation-only, but other consumers may still require React reconciliation`;
+        message = `Some uses of ${localName} from ${path} only set properties, but others may need the component to rerender`;
 
         help =
-          "Inspect whether the presentation branch can move to a Binding while structural or effect-driven consumers keep React state. Avoid replacing the value wholesale when React still needs to react to it";
+          "Use a binding for the properties, and keep state for the part that decides what renders or makes effects run";
       }
 
       diagnostics.push({
@@ -2460,7 +2434,6 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
       // the presentation path.
       if (!presentationOnly) continue;
 
-      const field = selectorFieldName(call, context);
       const key = `state-api:${call.startIndex}:${call.endIndex}:${localName}`;
 
       if (seen.has(key)) continue;
@@ -2469,8 +2442,8 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(call),
-        message: `${path} subscribes ${localName} through React state${field ? ` for ${field}` : ""}, while ${bindingAlternative} is also available and every analyzed consumer is presentation-only`,
-        help: `Consider ${bindingAlternative} when this value updates frequently enough that avoiding reconciliation matters; state remains reasonable for ordinary semantic store updates`,
+        message: `${localName} only sets properties here, and ${bindingAlternative} can give it to you as a binding instead of state`,
+        help: `Use ${bindingAlternative} if this value changes often`,
 
         fixPreview: allReadsDirectlyBindingSubstitutable(
           localName,
@@ -2533,14 +2506,12 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
 
         seen.add(key);
 
-        const measurement = strongHostFeedback
-          ? "a presentation measurement"
-          : "an external reactive value";
+        const source = strongHostFeedback ? "a measurement" : "an outside value";
 
         diagnostics.push({
           node: callNameNode(binding.call),
-          message: `Hook state ${binding.valueName} mirrors ${measurement} and is only consumed by presentation properties at analyzed call sites, but converting it requires changing the hook API`,
-          help: "Consider adding a Binding-returning variant when this reactive path updates often enough that avoiding reconciliation matters; keeping the state API is reasonable when ordinary React state is simpler",
+          message: `${binding.valueName} follows ${source}, and every component that uses this hook only sets properties with it`,
+          help: "Add a version of this hook that returns a binding if the value changes often",
         });
 
         continue;
@@ -2571,8 +2542,8 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
 
         diagnostics.push({
           node: callNameNode(binding.call),
-          message: `State ${binding.valueName} mirrors an external reactive value and only feeds presentation updates, but Doctor cannot prove the source changes frequently enough for Binding to be clearly preferable`,
-          help: "Consider React.useBinding when this source is a stream of presentation values rather than semantic React state. Keep useState when the external event represents an infrequent UI state transition",
+          message: `${binding.valueName} follows an outside value and only sets properties`,
+          help: "Use React.useBinding if this value changes often",
         });
 
         continue;
@@ -2597,8 +2568,8 @@ export const preferBindingOverStateCandidate: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(binding.call),
-        message: `State ${binding.valueName} has presentation-oriented consumers, but other uses still appear to need React reconciliation`,
-        help: "Inspect whether the presentation branch can move to React.useBinding while structural consumers keep a smaller semantic state value. Splitting the responsibilities can remove hot-path rerenders without forcing Binding semantics onto the whole value",
+        message: `Some uses of ${binding.valueName} only set properties, but others need the component to rerender`,
+        help: "Use React.useBinding for the properties, and keep state for the part that decides what renders",
       });
     }
 

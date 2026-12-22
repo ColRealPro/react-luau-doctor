@@ -190,6 +190,12 @@ export const noRefCurrentInRender: RuleDefinition = {
   category: "Render",
   severity: "warning",
   description: "Avoid mutating ref.current during render except for predictable initialization or deliberate latest-value mirrors",
+
+  guidance: {
+    explanation: "React can start a render and throw it away. A ref changed in that render keeps the change, so later code sees a value that never reached the screen",
+    help: "Change the ref in an event handler or an effect. Filling an empty ref once, like if ref.current == nil then, is fine",
+  },
+
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
 
@@ -214,13 +220,13 @@ export const noRefCurrentInRender: RuleDefinition = {
         message: readBack
           ? `${refName}.current is written and read during render`
           : latestValueMirror
-          ? `${refName}.current mirrors its latest render value during render`
-          : `${refName}.current is mutated during ${owner.isHook ? "hook" : "component"} render`,
+          ? `${refName}.current is set to the latest value during render`
+          : `${refName}.current is changed during ${owner.isHook ? "hook" : "component"} render`,
         help: readBack
-          ? "React can throw a render away without committing it, and the ref keeps that value for the next one. Keep a previous value in state, or write the ref in an effect"
+          ? "Keep the previous value in state, or set the ref in an effect"
           : latestValueMirror
-          ? "A latest-value ref can expose an uncommitted render value to imperative callbacks. Update it after commit when that distinction matters"
-          : "Move ref writes into the event, effect, or ref callback that owns the mutation. A nil-guarded one-time lazy initialization pattern remains allowed for pure construction",
+          ? "Set it in an effect, so callbacks only see values that reached the screen"
+          : "Change the ref in an event handler or an effect. Filling an empty ref once, like if ref.current == nil then, is fine",
       });
     }
 

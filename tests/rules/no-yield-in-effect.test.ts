@@ -72,7 +72,7 @@ ruleTester("react-luau/no-yield-in-effect", {
           line: 12,
           column: 7,
           message: "onCharacter runs inside an effect and calls character:WaitForChild, which can yield",
-          explanation: "Doctor followed the code behind this call. onCharacter calls build at line 9, then build calls character:WaitForChild at line 2. React runs effects one after another on its scheduler's thread, so while this effect waits, no other effect, update or render in the app can run. The effect's cleanup is not registered until it resumes, and development builds that catch yields throw an error instead",
+          explanation: "onCharacter calls build at line 9, then build calls character:WaitForChild at line 2. React runs effects one at a time, so while this one waits, the rest of your UI stops updating. Its cleanup also does not exist until the wait is over",
           highlights: [{ line: 2, column: 16, endLine: 2, endColumn: 38 }],
         },
       ],

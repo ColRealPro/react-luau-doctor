@@ -54,7 +54,7 @@ ruleTester("react-luau/no-task-spawn-in-render", {
         end
       `,
       errors: [
-        { line: 8, column: 3, message: "start runs during render and calls task.delay, which schedules work", explanation: "Doctor followed the code behind this call. start calls later at line 6, then later calls task.delay at line 2" },
+        { line: 8, column: 3, message: "start runs during render and calls task.delay, which schedules work", explanation: "start calls later at line 6, then later calls task.delay at line 2. React can run a render more than once or throw it away, so this can happen twice, or for a component that never shows up" },
       ],
     },
   ],

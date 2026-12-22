@@ -191,6 +191,7 @@ export async function analyzeReactFile(
           severity,
           {
             ...finding,
+            help: finding.help ?? rule.guidance?.help,
 
             severity:
               configuredSeverity && configuredSeverity !== "off"

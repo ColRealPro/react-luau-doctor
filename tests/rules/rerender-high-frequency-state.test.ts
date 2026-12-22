@@ -106,7 +106,7 @@ ruleTester("react-luau/rerender-high-frequency-state", {
         end
       `,
       errors: [
-        { line: 3, column: 39, message: "currentTime has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes", category: "Performance" },
+        { line: 3, column: 39, message: "setCurrentTime runs every frame, so the component can rerender every frame while currentTime changes", category: "Performance" },
       ],
     },
     {
@@ -145,8 +145,8 @@ ruleTester("react-luau/rerender-high-frequency-state", {
         end
       `,
       errors: [
-        { line: 3, message: "progress has a state setter called from a loop that waits one frame per pass and may cause frequent rerenders when its value changes" },
-        { line: 4, message: /^angle has a state setter called from a loop/ },
+        { line: 3, message: "setProgress runs in a loop that waits one frame, so the component can rerender every frame while progress changes" },
+        { line: 4, message: /^setAngle runs in a loop that waits one frame/ },
       ],
     },
   ],

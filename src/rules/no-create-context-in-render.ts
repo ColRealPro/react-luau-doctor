@@ -6,6 +6,12 @@ export const noCreateContextInRender: RuleDefinition = {
   category: "Render",
   severity: "error",
   description: "React contexts must have stable identity and should not be created during render",
+
+  guidance: {
+    explanation: "Every render makes a different context, so components that read the old one stop getting the value and everything below the provider is rebuilt",
+    help: "Create the context once, outside the component",
+  },
+
   run(context) {
     const diagnostics = [];
 
@@ -19,7 +25,6 @@ export const noCreateContextInRender: RuleDefinition = {
       diagnostics.push({
         node: callNameNode(call),
         message: `React.createContext() is called during ${owner.isHook ? "hook" : "component"} render${owner.name ? ` in ${owner.name}` : ""}`,
-        help: "Create the context once at module scope so providers and consumers keep the same context identity",
       });
     }
 

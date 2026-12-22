@@ -58,10 +58,9 @@ export const noMutatingStateUpdater: RuleDefinition = {
   description: "Do not mutate previous state inside a state updater",
 
   guidance: {
-    explanation:
-      "An updater receives existing React state, including its nested tables — mutating it changes previous state and returning the same table can prevent an update",
+    explanation: "The updater gets the current state table. If it changes that table and returns it, React sees the same table as before and may not rerender",
 
-    help: "Create a new table and copy any nested table you need to change before returning the new state",
+    help: "Copy the table, change the copy and return it. Copy any nested table you change too",
   },
 
   run(context) {
@@ -134,8 +133,7 @@ export const noMutatingStateUpdater: RuleDefinition = {
 
         diagnostics.push({
           node: node.type === "function_call" ? callNameNode(node) : mutated,
-          message: `This updater mutates previous state through ${mutated.sourceText}`,
-          help: "Copy the table being changed and return new state — copying only the outer table does not copy nested tables",
+          message: `This updater changes the current state table through ${mutated.sourceText}`,
         });
       }
     }

@@ -164,8 +164,7 @@ export const memoComparatorMissingProp: RuleDefinition = {
   description: "A React.memo comparator should compare every prop the component renders from",
 
   guidance: {
-    explanation:
-      "When the comparator returns true, React keeps the old render — a prop the component reads but the comparator never checks can change without the component updating",
+    explanation: "When the comparator returns true, React keeps the old render. A prop it never compares can change without the component updating",
 
     help: "Compare the missing props in the comparator, or remove the comparator to use React.memo's shallow comparison",
     caveat:

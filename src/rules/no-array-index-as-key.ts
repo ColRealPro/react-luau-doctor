@@ -178,7 +178,7 @@ function enclosingLoop(node: SyntaxNode): SyntaxNode | null {
   return null;
 }
 
-const explanation = "React-Lua uses each children table key as the element key. When a list is filtered, sorted, or shifted, the same position can hold a different item on the next render, and the child there keeps the previous item's state, springs, refs, and mount effects";
+const explanation = "React uses keys to tell which child is which. When the list is filtered, sorted or shifted, a position can hold a different item, and the child there keeps the old item's state, animations and refs";
 const help = "Key each child by something stable about its item, such as children[item.id], and keep the order with LayoutOrder";
 
 export const noArrayIndexAsKey: RuleDefinition = {
@@ -186,6 +186,7 @@ export const noArrayIndexAsKey: RuleDefinition = {
   category: "Components",
   severity: "warning",
   description: "Catch children keyed by position in a list that gets filtered, sorted, or shifted",
+  guidance: { explanation, help },
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
     let resolveKind: ReturnType<typeof collectionKeyKindResolver> | undefined;

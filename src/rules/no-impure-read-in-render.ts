@@ -1,5 +1,5 @@
 import type { SyntaxNode } from "../syntax";
-import type { FunctionInfo, RuleContext, RuleDefinition } from "../types";
+import type { FixPreview, FunctionInfo, RuleContext, RuleDefinition } from "../types";
 import { isUnboundIdentifier } from "../ast/local-values";
 import { hasRobloxReceiver, isHighFrequencyRobloxCall, knownYieldReason } from "../roblox-semantics";
 import { callNameNode, stateBindingsFor } from "./helpers";
@@ -108,6 +108,39 @@ function rerendersOnClock(context: RuleContext, component: FunctionInfo): boolea
   return result;
 }
 
+const RANDOM_PRESENTATION = {
+  explanation: "Any prop or state change rerenders the component, and each render picks again",
+  help: "Pick the value once with React.useState(function() ... end), or in the event that needs a new one",
+  fixPreview: {
+    kind: "pattern" as const,
+    before: "local tilt = math.random(-5, 5)",
+    after: `local tilt = React.useState(function()
+\treturn math.random(-5, 5)
+end)`,
+    note: "React only runs the function on the first render, so tilt stays the same after that",
+  },
+};
+
+const CLOCK_PREVIEW: FixPreview = {
+  kind: "pattern",
+  before: "local timeLeft = props.endTime - os.clock()",
+  after: `local timeLeft, setTimeLeft = React.useState(0)
+
+React.useEffect(function()
+\tlocal thread = task.spawn(function()
+\t\twhile true do
+\t\t\tsetTimeLeft(props.endTime - os.clock())
+\t\t\ttask.wait(1)
+\t\tend
+\tend)
+
+\treturn function()
+\t\ttask.cancel(thread)
+\tend
+end, { props.endTime })`,
+  note: "The value now updates every second instead of only when something else rerenders",
+};
+
 export const noImpureReadInRender: RuleDefinition = {
   id: "react-luau/no-impure-read-in-render",
   category: "Render",
@@ -115,9 +148,8 @@ export const noImpureReadInRender: RuleDefinition = {
   description: "Render must not read the clock, live input or random values directly",
 
   guidance: {
-    explanation:
-      "React only runs render again when props, state or context change. A value read from the clock or the mouse during render is a snapshot that goes stale, and jumps to a new value whenever something unrelated rerenders",
-    help: "Read the value in the event handler or effect that needs it and store it in state, or drive it from a binding updated every frame",
+    explanation: "React only renders again when props, state or context change. Until then this value is out of date, and it jumps when something unrelated rerenders",
+    help: "Read it in the event handler or effect that needs it and keep it in state, or drive a binding from it every frame",
   },
 
   run(context) {
@@ -140,7 +172,8 @@ export const noImpureReadInRender: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(call),
-        help: kind === "random" ? "Pick the value once with React.useState(function() ... end) or React.useMemo, or in the event that needs a new one" : undefined,
+        ...(kind === "random" ? RANDOM_PRESENTATION : {}),
+        ...(kind === "clock" ? { fixPreview: CLOCK_PREVIEW } : {}),
         message: kind === "random"
           ? `${path} picks a new value on every render, so the result changes whenever anything rerenders`
           : kind === "clock"

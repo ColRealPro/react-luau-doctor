@@ -35,6 +35,9 @@
 ### Changed
 
 - Rules are regrouped so no category is a catch-all. Correctness is split into Render, State, Components, Bindings and Luau, Architecture is folded into Components, and Roblox-specific rules moved to Roblox. If your config `categories` or `--category` used Correctness or Architecture, switch to the new names, which the error now lists
+- `why` starts with the problem, always shows the line you asked about before the code it leads to, and drops the sections that only repeated the rule
+- Explanations, fixes and examples are rewritten in plain language and follow React's own advice. Several fixes now use your code, like the dependency table with the missing values added, or a wait in render moved into an effect
+- Every finding in a scan now says how to fix it
 - `rules list` groups rules under a heading for each category, shows whether each severity comes from the defaults or your project config, and keeps each description to one line
 - If several findings come from the same mistake, the score only counts it once. You still see every finding, and the summary tells you how many were grouped
 - Scanning a folder now skips hidden folders like `.worktrees`

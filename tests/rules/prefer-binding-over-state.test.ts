@@ -683,7 +683,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         `,
       },
       errors: [
-        { line: 4, column: 17, message: "useTrackedHostValue returns state updated from a high-frequency source, and value only feeds presentation updates that do not need React reconciliation", file: "Consumer.luau" },
+        { line: 4, column: 17, message: "useTrackedHostValue updates its state very often, and value only sets properties here, so every update rerenders this component for no reason", file: "Consumer.luau" },
       ],
     },
     {
@@ -705,7 +705,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         end
       `,
       errors: [
-        { line: 3, column: 33, message: "State position is updated from a high-frequency callback and only feeds presentation updates that do not need React reconciliation" },
+        { line: 3, column: 33, message: "position updates very often and only sets properties, so every update rerenders the component for no reason" },
       ],
     },
     {
@@ -737,7 +737,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         `,
       },
       errors: [
-        { line: 4, column: 24, message: "useObservedMetric mirrors AbsoluteSize through React state even though every analyzed use is presentation-only, so the measurement rerenders this consumer without needing reconciliation", file: "StateConsumer.luau" },
+        { line: 4, column: 24, message: "useObservedMetric keeps AbsoluteSize in state and it only sets properties here, so every change rerenders this component for no reason", file: "StateConsumer.luau" },
       ],
     },
     {
@@ -782,7 +782,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         `,
       },
       errors: [
-        { line: 4, column: 20, message: "useMousePosition returns state updated from a high-frequency source, and position only feeds presentation updates that do not need React reconciliation", file: "Component.luau" },
+        { line: 4, column: 20, message: "useMousePosition updates its state very often, and position only sets properties here, so every update rerenders this component for no reason", file: "Component.luau" },
       ],
     },
     {
@@ -797,7 +797,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         end
       `,
       errors: [
-        { line: 2, column: 41, message: "State absoluteSize mirrors AbsoluteSize and only feeds presentation updates, so React reconciliation is acting as an unnecessary host-property feedback step" },
+        { line: 2, column: 41, message: "absoluteSize follows AbsoluteSize and only sets properties, so every change rerenders the component for no reason" },
       ],
     },
     {
@@ -814,7 +814,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         end
       `,
       errors: [
-        { line: 2, column: 41, message: "State cameraCFrame mirrors continuously mutable CFrame and only feeds presentation updates that do not need React reconciliation" },
+        { line: 2, column: 41, message: "cameraCFrame follows CFrame and only sets properties, so every change rerenders the component for no reason" },
       ],
     },
     {
@@ -850,7 +850,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
         end
       `,
       errors: [
-        { line: 3, column: 25, message: "Hook state size is updated from a high-frequency source and is only consumed by presentation properties at analyzed call sites" },
+        { line: 3, column: 25, message: "size updates very often, and every component that uses this hook only sets properties with it" },
       ],
     },
     {
@@ -884,7 +884,7 @@ ruleTester("react-luau/prefer-binding-over-state", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Consumer.luau", line: 4, column: 20, message: "useObservedValue returns state updated from a high-frequency source, and rotation only feeds presentation updates that do not need React reconciliation", severity: "warning" },
+        { file: "Consumer.luau", line: 4, column: 20, message: "useObservedValue updates its state very often, and rotation only sets properties here, so every update rerenders this component for no reason", severity: "warning" },
       ],
     },
   ],

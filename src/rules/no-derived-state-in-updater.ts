@@ -424,8 +424,7 @@ export const noDerivedStateInUpdater: RuleDefinition = {
     "State updaters should not read values computed from the state they update",
 
   guidance: {
-    explanation:
-      "A state updater can run several times before React re-renders, for example when a button is clicked quickly, and each run gets the newest state. A value computed from that state with useMemo or an effect is only recomputed after the re-render, so every run reads the same outdated value",
+    explanation: "Fast clicks can run an updater several times before the next render. Each run gets the newest state, but a value calculated with useMemo or an effect stays the same until that render, so every run checks the same old value",
 
     help: "Compute the value from the updater's argument instead",
   },
@@ -488,7 +487,7 @@ export const noDerivedStateInUpdater: RuleDefinition = {
         diagnostics.push({
           node,
           message: `${read} can be out of date here because it is only recomputed from ${source} after a render`,
-          explanation: `Fast clicks can call ${setter} several times before React re-renders. React runs each queued update in order and passes it the newest ${source} as ${previous ?? "its argument"}, so it already includes the earlier updates. ${read} is only recomputed from ${source} after the re-render, so every queued update reads the same old ${read} and a check that should stop a later update lets it through`,
+          explanation: `Fast clicks can call ${setter} several times before the next render. Each call gets the newest ${source} as ${previous ?? "its argument"}, but ${read} stays the same until that render, so a check on it can let too many updates through`,
           help: replacement
             ? `Compute it from ${previous} inside the updater: ${inlined}`
             : previous

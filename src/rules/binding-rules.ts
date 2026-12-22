@@ -147,10 +147,9 @@ export const noCreateBindingInRender: RuleDefinition = {
   description: "Preserve binding identity across function component renders",
 
   guidance: {
-    explanation:
-      "React.createBinding creates a new binding and initial value on every render",
+    explanation: "Each render makes a new binding that starts over at its first value, and anything still using the old one stops updating",
 
-    help: "Use React.useBinding to preserve the binding and updater across renders",
+    help: "Use React.useBinding, which returns the same binding on every render",
   },
 
   run(context) {
@@ -169,7 +168,6 @@ export const noCreateBindingInRender: RuleDefinition = {
         {
           node: callNameNode(call),
           message: "React.createBinding creates a new binding on every render",
-          help: "Use React.useBinding so rerenders preserve the binding and its current value",
         },
       ];
     });
@@ -184,12 +182,10 @@ export const noBindingGetValueInRender: RuleDefinition = {
     "Do not read binding snapshots during render except in hook initialization arguments",
 
   guidance: {
-    explanation:
-      "getValue returns a snapshot without subscribing — later binding updates do not rerender the component or update props built from that snapshot",
+    explanation: "getValue reads the binding once. The binding can change later without a render, so the UI keeps showing the old value",
 
-    help: "Pass the binding directly to the prop or use binding:map(function(value) return ... end)",
-    caveat:
-      "Snapshots in the first argument to React.useRef, React.useState, or React.useBinding, or the second argument to React.useReducer, are allowed because those arguments are used only for initialization",
+    help: "Pass the binding straight to the prop, or use binding:map(function(value) ... end) to calculate from it",
+    caveat: "getValue is fine in the first argument of useState, useRef and useBinding, and the second argument of useReducer, since only the first render uses it",
   },
 
   run(context) {
@@ -212,8 +208,7 @@ export const noBindingGetValueInRender: RuleDefinition = {
       return [
         {
           node: name,
-          message: `${receiver.sourceText}:getValue() reads a binding snapshot during render`,
-          help: "Pass the binding itself or map it so the prop subscribes to binding updates",
+          message: `${receiver.sourceText}:getValue() reads the binding only once, during render`,
         },
       ];
     });
@@ -307,10 +302,9 @@ export const noGetValueInBindingMap: RuleDefinition = {
   description: "Do not read another binding with getValue inside a binding map",
 
   guidance: {
-    explanation:
-      "A mapped binding only recomputes when the bindings it maps change — reading another binding with getValue inside the callback does not subscribe to it, so the mapped value stays stale until something else changes",
+    explanation: "A mapped binding only updates when the binding it maps changes. Reading another binding with getValue does not follow that one, so the result stays outdated until something else changes",
 
-    help: "Join the other binding with React.joinBindings and read its value from the joined values",
+    help: "Combine the bindings with React.joinBindings and read both from the joined values",
   },
 
   run(context) {
@@ -395,8 +389,7 @@ export const noBindingAsValue: RuleDefinition = {
   description: "Do not use a binding as if it were its current value",
 
   guidance: {
-    explanation:
-      "A binding is an object that holds a value, not the value itself — arithmetic, comparisons, string formatting and value constructors need the value, so they error or produce a wrong result",
+    explanation: "A binding is an object that holds a value, not the value itself. Math, comparisons and constructors like UDim2.new need the value, so they error or give the wrong result",
 
     help: "Map the binding with binding:map(function(value) ... end), or join it with React.joinBindings when the value is needed inside another map",
   },

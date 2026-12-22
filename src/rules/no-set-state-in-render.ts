@@ -11,6 +11,11 @@ export const noSetStateInRender: RuleDefinition = {
   description:
     "Do not call a component's state setter unconditionally during render",
 
+  guidance: {
+    explanation: "Setting state starts another render, which sets the state again, so the component can loop until React stops it with an error",
+    help: "Calculate the value during render instead of storing it. If something the player does causes the change, set the state in that event's handler",
+  },
+
   run(context) {
     const diagnostics = [];
 
@@ -35,7 +40,6 @@ export const noSetStateInRender: RuleDefinition = {
         node: callNameNode(call),
         message: `${name!.text}() is called unconditionally during ${component.isHook ? "hook" : "component"} render`,
         summary: `${name!.text} runs during render and can loop`,
-        help: "Move the update to the event or effect that owns it, or derive the value during render — an unconditional render-phase state update can continuously trigger new renders",
       });
     }
 

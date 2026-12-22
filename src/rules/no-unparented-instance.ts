@@ -135,6 +135,12 @@ export const noUnparentedInstance: RuleDefinition = {
   category: "Effects",
   severity: "warning",
   description: "An effect configures a new Instance that is never parented, so it has no visible effect",
+
+  guidance: {
+    explanation: "Lights, post effects and GUI objects do nothing until they have a Parent",
+    help: "Set its Parent to where it should apply, and destroy it in the effect's cleanup",
+  },
+
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
 
@@ -166,7 +172,6 @@ export const noUnparentedInstance: RuleDefinition = {
           node: callNameNode(values[0]!),
           severity: "warning",
           message: `Effect sets up a new ${className} but never parents it, so it has no effect`,
-          help: "Set its Parent to where it should apply, and destroy it in the effect cleanup",
         });
       }
     }

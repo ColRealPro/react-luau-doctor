@@ -14,9 +14,8 @@ export const noMemoWithoutDeps: RuleDefinition = {
   description: "useMemo and useCallback need a dependency table to keep their result between renders",
 
   guidance: {
-    explanation:
-      "Without a dependency table, useMemo recomputes and useCallback returns a new function on every render",
-    help: "Pass a dependency table listing the values the callback reads, or remove the hook if a stable result is not needed",
+    explanation: "Without a dependency table React cannot tell when the result is still good, so it makes a new one on every render",
+    help: "Add a dependency table with the values the callback uses, or remove the hook if nothing needs a stable result",
   },
 
   run(context) {
@@ -39,7 +38,6 @@ export const noMemoWithoutDeps: RuleDefinition = {
             hook === "useMemo"
               ? "useMemo has no dependency table, so it recomputes on every render"
               : "useCallback has no dependency table, so it returns a new function on every render",
-          help: "Pass a dependency table listing the values the callback reads, or remove the hook if a stable result is not needed",
         },
       ];
     });

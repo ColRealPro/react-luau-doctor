@@ -65,6 +65,12 @@ export const noDiscardedCleanup: RuleDefinition = {
   category: "Effects",
   severity: "warning",
   description: "A callback returns cleanup to a caller that ignores what its callback returns",
+
+  guidance: {
+    explanation: "The cleanup is returned to code that throws it away, so nothing ever calls it and what it should stop keeps running",
+    help: "Keep the connection, thread or Instance where the effect's cleanup can reach it",
+  },
+
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
 
