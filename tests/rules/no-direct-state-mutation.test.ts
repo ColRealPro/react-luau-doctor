@@ -119,16 +119,14 @@ ruleTester("react-luau/no-direct-state-mutation", {
       ],
     },
     {
-      name: "lazy initializers, table library copies and props read back through the setter are table state",
+      name: "lazy initializers and props read back through the setter are table state",
       code: dedent`
         local function Component(props)
           local items, setItems = React.useState(function() return {} end)
-          local points, setPoints = React.useState(Cryo.List.join({}, props.initialPoints))
           local selected, setSelected = React.useState(props.defaultSelected)
           local function onActivated(id)
             table.insert(items, id)
             setItems(items)
-            table.insert(points, id)
             selected[id] = not selected[id]
             setSelected(table.clone(selected))
           end
@@ -136,9 +134,51 @@ ruleTester("react-luau/no-direct-state-mutation", {
         end
       `,
       errors: [
-        { line: 6, column: 5, message: "items is React state backed by a table and is mutated in place" },
+        { line: 5, column: 5, message: "items is React state backed by a table and is mutated in place" },
+        { line: 7, column: 5, message: "selected is React state backed by a table and is mutated in place" },
+      ],
+    },
+    {
+      name: "a function in another module that builds a new table gives table state",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local Lists = require(script.Parent.Lists)
+          local function Component(props)
+            local points, setPoints = React.useState(Lists.gather(props.first, props.second))
+            local shape = React.useState(Lists.wrap(props.first))
+            local unknown = React.useState(Lists.missing(props.first))
+            local function onActivated(id)
+              table.insert(points, id)
+              table.insert(shape, id)
+              table.insert(unknown, id)
+            end
+            return React.createElement("TextButton", { [React.Event.Activated] = onActivated })
+          end
+          return Component
+        `,
+        "Lists.luau": dedent`
+          local Lists = {}
+          function Lists.copy(list)
+            local result = {}
+            for index, item in list do result[index] = item end
+            return result
+          end
+          function Lists.append(...)
+            local result = Lists.copy(...)
+            return result
+          end
+          function Lists.wrap(list)
+            local result = {}
+            setmetatable(result, { __index = list })
+            return result
+          end
+          Lists.gather = Lists.append
+          return Lists
+        `,
+      },
+      errors: [
         { line: 8, column: 5, message: "points is React state backed by a table and is mutated in place" },
-        { line: 9, column: 5, message: "selected is React state backed by a table and is mutated in place" },
       ],
     },
   ],

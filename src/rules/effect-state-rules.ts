@@ -376,9 +376,6 @@ function latchedSetterCalls(
   return { condition, calls };
 }
 
-// hasOpened, wasSeen or everShown record that something happened, so staying set is the point
-const PAST_EVENT_NAME = /^(?:has|have|had|did|was|were|been|already|ever|once)(?=[A-Z_])/;
-
 // Whether render computes the name from the state itself, so the state is part of a feedback loop
 function dependsOnState(
   context: RuleContext,
@@ -523,7 +520,8 @@ export const noDerivedStateEffect: RuleDefinition = {
           !latch ||
           !argument ||
           argument.type === "function_definition" ||
-          (isLiteral(argument) && PAST_EVENT_NAME.test(targetState)) ||
+          // A constant that is never reset records that something happened, which render can't work out
+          isLiteral(argument) ||
           readsRefCurrent(context, argument) ||
           readsRefCurrent(context, latch.condition) ||
           hasImpureCall(argument, context) ||
@@ -551,14 +549,11 @@ export const noDerivedStateEffect: RuleDefinition = {
         const sources = sourceNames.slice(0, 3).join(", ");
         const condition = latch.condition.sourceText.trim();
         const shown = condition.length <= 40 && !condition.includes("\n") ? `\`${condition}\`` : "its condition";
-        const constant = isLiteral(argument);
 
         diagnostics.push({
           node: callNameNode(setterCall),
           severity: "suggestion" as const,
-          message: constant
-            ? `${setter}(${argument.sourceText.trim()}) only runs while ${shown} holds and nothing resets ${targetState}, so it stays that way once the condition stops holding`
-            : `${setter}() copies a value derived from ${sources} into state only while ${shown} holds, so ${targetState} keeps its old value once that stops`,
+          message: `${setter}() copies a value derived from ${sources} into state only while ${shown} holds, so ${targetState} keeps its old value once that stops`,
           explanation: `Nothing sets ${targetState} when ${shown} stops holding, so it no longer follows ${sources}. Keeping the last value on purpose, for example for an exit animation, is fine`,
           help: `Calculate ${targetState} during render instead, or reset it in the effect when ${shown} stops holding`,
         });

@@ -409,6 +409,53 @@ ruleTester("react-luau/exhaustive-deps", {
       `,
     },
     {
+      name: "a hook read from an installed package proves that what it returns is stable",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local Kit = require(script.Parent.Packages.Kit)
+          local function Component(props)
+            local position, moveTo, jumpTo = Kit.usePosition(0)
+            React.useEffect(function()
+              moveTo(props.target)
+              jumpTo(props.target)
+            end, { props.target })
+            return React.createElement("Frame", { Position = position })
+          end
+          return Component
+        `,
+        "Packages/Kit.lua": dedent`
+          return require(script.Parent._Index["acme_kit@1.0.0"]["kit"])
+        `,
+        "Packages/_Index/acme_kit@1.0.0/kit/init.luau": dedent`
+          return { usePosition = require(script.usePosition) }
+        `,
+        "Packages/_Index/acme_kit@1.0.0/kit/usePosition.luau": dedent`
+          local kit = script:FindFirstAncestor("kit")
+          local Packages = kit.Parent
+          local React = require(Packages.React)
+          local useMover = require(kit.useMover)
+          return function(initial)
+            local position, setPosition = React.useBinding(initial)
+            local moveTo = useMover(setPosition)
+            return position, moveTo, setPosition
+          end
+        `,
+        "Packages/_Index/acme_kit@1.0.0/kit/useMover.luau": dedent`
+          local React = require(script.Parent.Parent.React)
+          return function(onStep)
+            local mover = React.useRef(nil)
+            local move = React.useRef(nil)
+            if not mover.current then
+              mover.current = { onStep = onStep }
+              move.current = function(goal) onStep(goal) end
+            end
+            return move.current :: (any) -> ()
+          end
+        `,
+      },
+    },
+    {
       name: "joining a list lists what it holds",
       code: dedent`
         local function useProperties(names: { string }, onChange)
@@ -562,7 +609,30 @@ ruleTester("react-luau/exhaustive-deps", {
       errors: [{ line: 5, message: "React.useEffect dependency table is missing plugin" }],
     },
     {
-      name: "results of hooks whose source is unavailable are ordinary dependencies, unless named like a setter or dispatcher",
+      name: "a hook read from an installed package proves that what it returns changes",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local usePosition = require(script.Parent.Packages.usePosition)
+          local function Component(props)
+            local position, setPosition = usePosition(props.start)
+            React.useEffect(function() setPosition(props.target) end, { props.target })
+            return React.createElement("Frame", { Position = position })
+          end
+          return Component
+        `,
+        "Packages/usePosition.lua": dedent`
+          local React = require(script.Parent.React)
+          return function(start)
+            local position, set = React.useBinding(start)
+            return position, function(target) set(target + start) end
+          end
+        `,
+      },
+      errors: [{ line: 5, file: "Component.luau", message: "React.useEffect uses setPosition, which usePosition rebuilds from render values, so the callback can keep a stale copy" }],
+    },
+    {
+      name: "results of hooks whose source is unavailable are ordinary dependencies, unless they are the updater of a pair",
       code: dedent`
         local useDrag = require(script.Parent.useDrag)
         local useSpring = require(script.Parent.useSpring)
@@ -583,7 +653,7 @@ ruleTester("react-luau/exhaustive-deps", {
           end, { value })
         end
       `,
-      errors: [{ line: 17, severity: "warning", message: "React.useEffect dependency table is missing drag.cancel" }],
+      errors: [{ line: 17, severity: "warning", message: "React.useEffect dependency table is missing dispatch, drag.cancel" }],
     },
     {
       name: "a hook's source shows which returned values are created on every render",

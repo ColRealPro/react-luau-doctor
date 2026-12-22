@@ -17,7 +17,8 @@ import type {
 
 import { nodeKey } from "../ast/walk";
 import { reactApiPath, resolveLocalFunction, unwrapExpression } from "../ast/local-values";
-import { operatorOf } from "./or-default-after-arithmetic";
+import { moduleScope } from "../ast/called-code";
+import { guardConditions, isFixedValue, moduleInvariantVariables, moduleNameIsUnshadowed } from "./fixed-values";
 
 import {
   branchContaining,
@@ -26,9 +27,7 @@ import {
   containsNode,
   declarationNames,
   findAncestorBetween,
-  isBindingShadowedBetween,
   isHookPath,
-  isNameShadowedBetween,
   isNestedInsideFunction,
 } from "./helpers";
 
@@ -429,93 +428,6 @@ function stableShapeVariablesByFunction(
   return stable;
 }
 
-function moduleDeclarationNames(node: SyntaxNode): string[] {
-  if (node.type === "variable_declaration") return declarationNames(node);
-
-  const name = node.namedChildren[0];
-  return node.type === "function_declaration" &&
-    /^local\b/.test(node.text) &&
-    name?.type === "identifier"
-    ? [name.text]
-    : [];
-}
-
-const moduleVariableNamesCache = new WeakMap<SyntaxNode, Set<string>>();
-
-function moduleVariableNames(context: RuleContext): Set<string> {
-  const cached = moduleVariableNamesCache.get(context.root);
-  if (cached) return cached;
-
-  const names = new Set<string>();
-  for (const node of context.walk(context.root)) {
-    if (context.nearestFunction(node)) continue;
-    for (const name of moduleDeclarationNames(node)) names.add(name);
-  }
-
-  moduleVariableNamesCache.set(context.root, names);
-  return names;
-}
-
-const moduleServiceLocalsCache = new WeakMap<SyntaxNode, Map<string, string>>();
-
-// Module locals bound to `game:GetService("Name")`, by local name
-function moduleServiceLocals(context: RuleContext): Map<string, string> {
-  const cached = moduleServiceLocalsCache.get(context.root);
-  if (cached) return cached;
-
-  const services = new Map<string, string>();
-  for (const node of context.walk(context.root)) {
-    if (node.type !== "variable_declaration" || context.nearestFunction(node))
-      continue;
-
-    const match = node.text.match(
-      /^\s*local\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[A-Za-z_][A-Za-z0-9_]*\s*)?=\s*game\s*:\s*GetService\s*\(\s*["']([A-Za-z]+)["']\s*\)\s*$/,
-    );
-    if (match) services.set(match[1], match[2]);
-  }
-
-  moduleServiceLocalsCache.set(context.root, services);
-  return services;
-}
-
-function moduleInvariantVariables(context: RuleContext): Set<string> {
-  const declarations = new Map<string, SyntaxNode>();
-  const reassigned = new Set<string>();
-
-  for (const node of context.walk(context.root)) {
-    const owner = context.nearestFunction(node);
-
-    if (
-      (node.type === "variable_declaration" || node.type === "function_declaration") &&
-      !owner
-    ) {
-      for (const name of moduleDeclarationNames(node)) declarations.set(name, node);
-
-      continue;
-    }
-
-    // Assignments while the module loads finish before any render reads the value
-    if (
-      node.type !== "assignment_statement" ||
-      node.parent?.type === "variable_declaration" ||
-      !owner
-    )
-      continue;
-
-    const variableList = node.namedChildren.find(
-      (child) => child.type === "variable_list",
-    );
-
-    for (const target of variableList?.namedChildren ?? []) {
-      if (target.type === "identifier") reassigned.add(target.text);
-    }
-  }
-
-  return new Set(
-    [...declarations.keys()].filter((name) => !reassigned.has(name)),
-  );
-}
-
 function staticModuleTables(context: RuleContext): Set<string> {
   const candidates = new Set<string>();
   const declarations = new Set<string>();
@@ -565,27 +477,6 @@ function staticModuleTables(context: RuleContext): Set<string> {
   return candidates;
 }
 
-function guardConditions(controlFlow: SyntaxNode, node: SyntaxNode): SyntaxNode[] {
-  const condition = controlFlow.namedChildren[0];
-  if (!condition) return [];
-
-  if (controlFlow.type !== "if_statement" && controlFlow.type !== "if_expression")
-    return [condition];
-
-  if (containsNode(condition, node)) return [];
-
-  const conditions = [condition];
-  for (const clause of controlFlow.namedChildren.slice(1)) {
-    if (clause.startIndex > node.startIndex) break;
-    if (clause.type !== "elseif_statement" && clause.type !== "elseif_clause")
-      continue;
-    const clauseCondition = clause.namedChildren[0];
-    if (clauseCondition && !containsNode(clauseCondition, node))
-      conditions.push(clauseCondition);
-  }
-  return conditions;
-}
-
 function conditionallyContains(controlFlow: SyntaxNode, node: SyntaxNode): boolean {
   if (
     controlFlow.type === "if_statement" ||
@@ -614,107 +505,10 @@ function conditionallyContains(controlFlow: SyntaxNode, node: SyntaxNode): boole
   return Boolean(right && containsNode(right, node));
 }
 
-function loadTimeFieldCondition(
-  condition: SyntaxNode,
-): { root: string; field: string } | null {
-  const [root, field] = condition.namedChildren;
-
-  return condition.type === "dot_index_expression" &&
-    root?.type === "identifier" &&
-    field?.type === "identifier"
-    ? { root: root.text, field: field.text }
-    : null;
-}
-
-const loadTimeImportsCache = new WeakMap<SyntaxNode, Map<string, Set<string>>>();
-
-// Module-level requires of tables whose fields are fixed once loaded, such as flag modules
-function loadTimeFieldImports(context: RuleContext): Map<string, Set<string>> {
-  const cached = loadTimeImportsCache.get(context.root);
-  if (cached) return cached;
-
-  const result = new Map<string, Set<string>>();
-
-  for (const node of context.walk(context.root)) {
-    if (node.type !== "variable_declaration" || context.nearestFunction(node))
-      continue;
-
-    const match = node.text.match(
-      /^\s*local\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*require\s*\((.*?)\)\s*$/s,
-    );
-
-    if (!match) continue;
-
-    const fields = resolveModuleReference(
-      normalizeRequireTarget(match[2], context),
-      context.project.loadTimeModuleFields,
-    );
-
-    if (fields) result.set(match[1], fields);
-  }
-
-  loadTimeImportsCache.set(context.root, result);
-  return result;
-}
-
-const unstableLocalNamesCache = new WeakMap<FunctionInfo, Set<string>>();
-
-function unstableLocalNames(fn: FunctionInfo, context: RuleContext): Set<string> {
-  const cached = unstableLocalNamesCache.get(fn);
-  if (cached) return cached;
-
-  // The model stores stability by name, so redeclarations and writes invalidate that proof
-  const declared = new Set<string>();
-  const unstable = new Set<string>();
-  for (const node of context.walk(fn.node)) {
-    if (
-      node.type === "variable_declaration" &&
-      context.nearestFunction(node) === fn
-    ) {
-      for (const name of declarationNames(node)) {
-        if (declared.has(name)) unstable.add(name);
-        declared.add(name);
-      }
-    }
-    if (
-      node.type !== "assignment_statement" ||
-      node.parent?.type === "variable_declaration"
-    )
-      continue;
-    const variables = node.namedChildren.find(
-      (child) => child.type === "variable_list",
-    );
-    for (const target of variables?.namedChildren ?? []) {
-      if (target.type === "identifier") unstable.add(target.text);
-    }
-  }
-  unstableLocalNamesCache.set(fn, unstable);
-  return unstable;
-}
-
-function moduleNameIsUnshadowed(
-  name: string,
-  node: SyntaxNode,
-  fn: FunctionInfo,
-  context: RuleContext,
-): boolean {
-  let owner: FunctionInfo | null = fn;
-  while (owner) {
-    if (
-      owner.parameters.includes(name) ||
-      isBindingShadowedBetween(node, owner, name)
-    )
-      return false;
-    owner = context.nearestFunction(owner.node);
-  }
-  return true;
-}
-
 function conditionIsProvablyInvariant(
   controlFlow: SyntaxNode,
   fn: FunctionInfo,
   context: RuleContext,
-  moduleInvariants: Set<string>,
   node: SyntaxNode = controlFlow,
 ): boolean {
   if (!["if_statement", "if_expression", "binary_expression"].includes(controlFlow.type))
@@ -724,154 +518,7 @@ function conditionIsProvablyInvariant(
   if (conditions.length === 0) return false;
 
   return conditions.every((condition) =>
-    expressionIsInvariant(condition, fn, context, moduleInvariants),
-  );
-}
-
-// Engine flags and session facts that cannot change while the place runs. Dynamic
-// flags (DF*) can be updated live, so they stay dynamic
-const FLAG_GETTER_METHODS = new Set([
-  "GetFastFlag",
-  "GetFastInt",
-  "GetFastString",
-  "DefineFastFlag",
-  "DefineFastInt",
-  "DefineFastString",
-  "GetEngineFeature",
-]);
-const SESSION_INVARIANT_METHODS = new Set(["IsStudio", "IsClient", "IsServer"]);
-const FLAG_GETTER_NAME = /^[Gg]et(?:FFlag|FInt|FString)(?:[A-Z0-9_]|$)/;
-const COMPARISON_OPERATORS = new Set(["and", "or", "==", "~=", "<", "<=", ">", ">="]);
-
-function isModuleRoot(
-  name: string,
-  node: SyntaxNode,
-  fn: FunctionInfo,
-  context: RuleContext,
-  moduleInvariants: Set<string>,
-): boolean {
-  return moduleInvariants.has(name) && moduleNameIsUnshadowed(name, node, fn, context);
-}
-
-function isUnboundGlobal(
-  name: string,
-  node: SyntaxNode,
-  fn: FunctionInfo,
-  context: RuleContext,
-): boolean {
-  return (
-    !moduleVariableNames(context).has(name) &&
-    moduleNameIsUnshadowed(name, node, fn, context)
-  );
-}
-
-function serviceRoot(
-  name: string,
-  node: SyntaxNode,
-  fn: FunctionInfo,
-  context: RuleContext,
-  moduleInvariants: Set<string>,
-): string | null {
-  if (!isModuleRoot(name, node, fn, context, moduleInvariants)) return null;
-
-  return moduleServiceLocals(context).get(name) ?? null;
-}
-
-function flagGetterIsInvariant(
-  call: SyntaxNode,
-  fn: FunctionInfo,
-  context: RuleContext,
-  moduleInvariants: Set<string>,
-): boolean {
-  const callee = call.namedChildren[0];
-  const args = context.callArguments(call);
-  const literalArguments = args.every((argument) =>
-    ["string", "number", "true", "false", "nil"].includes(unwrapExpression(argument).type),
-  );
-
-  if (callee?.type === "method_index_expression") {
-    const [receiver, method] = callee.namedChildren;
-    if (receiver?.type !== "identifier" || !method || !literalArguments) return false;
-
-    if (FLAG_GETTER_METHODS.has(method.text)) {
-      const flagName = args[0] && unwrapExpression(args[0]).text.replace(/^["'`]|["'`]$/g, "");
-      return (
-        receiver.text === "game" &&
-        isUnboundGlobal("game", call, fn, context) &&
-        !flagName?.startsWith("DF")
-      );
-    }
-
-    return (
-      SESSION_INVARIANT_METHODS.has(method.text) &&
-      args.length === 0 &&
-      serviceRoot(receiver.text, call, fn, context, moduleInvariants) === "RunService"
-    );
-  }
-
-  if (args.length > 0 || !callee) return false;
-
-  const path = context.getCallPath(call);
-  const segments = path?.split(".") ?? [];
-  const name = segments.at(-1);
-
-  return Boolean(
-    name &&
-      FLAG_GETTER_NAME.test(name) &&
-      segments.every((segment) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(segment)) &&
-      isModuleRoot(segments[0], call, fn, context, moduleInvariants),
-  );
-}
-
-function expressionIsInvariant(
-  expression: SyntaxNode,
-  fn: FunctionInfo,
-  context: RuleContext,
-  moduleInvariants: Set<string>,
-): boolean {
-  const condition = unwrapExpression(expression);
-
-  if (["true", "false", "nil", "number", "string"].includes(condition.type))
-    return true;
-
-  if (condition.type === "unary_expression") {
-    const operand = condition.namedChildren[0];
-    return (
-      operatorOf(condition) === "not" &&
-      Boolean(operand) &&
-      expressionIsInvariant(operand, fn, context, moduleInvariants)
-    );
-  }
-
-  if (condition.type === "binary_expression") {
-    if (!COMPARISON_OPERATORS.has(operatorOf(condition) ?? "")) return false;
-    return condition.namedChildren.every((operand) =>
-      expressionIsInvariant(operand, fn, context, moduleInvariants),
-    );
-  }
-
-  if (condition.type === "function_call")
-    return flagGetterIsInvariant(condition, fn, context, moduleInvariants);
-
-  const member = loadTimeFieldCondition(condition);
-
-  if (member)
-    return (
-      isModuleRoot(member.root, condition, fn, context, moduleInvariants) &&
-      Boolean(loadTimeFieldImports(context).get(member.root)?.has(member.field))
-    );
-
-  if (condition.type !== "identifier") return false;
-
-  const root = condition.text;
-
-  if (isModuleRoot(root, condition, fn, context, moduleInvariants)) return true;
-
-  if (isNameShadowedBetween(condition, fn, root)) return false;
-  if (unstableLocalNames(fn, context).has(root)) return false;
-
-  return Boolean(
-    context.model.stableVariablesByFunction.get(nodeKey(fn.node))?.has(root),
+    isFixedValue(condition, fn, moduleScope(context)),
   );
 }
 
@@ -1171,7 +818,6 @@ function loopIterationIsProvablyStable(
   stableShapes: Map<number, Set<string>>,
   moduleTables: Set<string>,
   context: RuleContext,
-  moduleInvariants: Set<string>,
 ): boolean {
   // A fixed collection does not fix hook count when iterations can exit or skip hooks
   for (const node of context.walk(loop)) {
@@ -1192,7 +838,7 @@ function loopIterationIsProvablyStable(
 
     const dynamicGuard = findAncestorBetween(node, loop, (ancestor) =>
       conditionallyContains(ancestor, node) &&
-      !conditionIsProvablyInvariant(ancestor, owner, context, moduleInvariants, node),
+      !conditionIsProvablyInvariant(ancestor, owner, context, node),
     );
     if (dynamicGuard) return false;
   }
@@ -1417,7 +1063,6 @@ function returnIsControlledByStableTopologyMode(
   fn: FunctionInfo,
   summary: ConditionalHookModeSummary | null,
   context: RuleContext,
-  moduleInvariants: Set<string>,
 ): boolean {
   let current = node.parent;
   let sawStableGuard = false;
@@ -1430,7 +1075,7 @@ function returnIsControlledByStableTopologyMode(
       if (summary && controlledParameterIndex(current, fn, summary, node) !== null)
         sawStableGuard = true;
       else if (
-        conditionIsProvablyInvariant(current, fn, context, moduleInvariants, node)
+        conditionIsProvablyInvariant(current, fn, context, node)
       )
         sawStableGuard = true;
       else return false;
@@ -1784,7 +1429,6 @@ export const rulesOfHooks: RuleDefinition = {
             node,
             fn,
             context,
-            moduleInvariants,
             call,
           )
         )
@@ -1802,7 +1446,6 @@ export const rulesOfHooks: RuleDefinition = {
             stableShapes,
             moduleTables,
             context,
-            moduleInvariants,
           )
         )
           return false;
@@ -1856,7 +1499,6 @@ export const rulesOfHooks: RuleDefinition = {
           fn,
           currentModeSummary,
           context,
-          moduleInvariants,
         ),
       );
 

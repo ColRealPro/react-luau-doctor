@@ -54,9 +54,9 @@ ruleTester("react-luau/no-derived-state-effect", {
           local transition = useTransition(props.open, mounted)
           React.useLayoutEffect(function() setMounted(transition.active) end, { transition.active })
 
-          local hasOpened, setHasOpened = React.useState(false)
-          React.useEffect(function() if props.open then setHasOpened(true) end end, { props.open })
-          return React.createElement("Frame", { ref = anchor, Visible = ready and mounted and hasOpened })
+          local pinned, setPinned = React.useState(false)
+          React.useEffect(function() if props.open then setPinned(true) end end, { props.open })
+          return React.createElement("Frame", { ref = anchor, Visible = ready and mounted and pinned })
         end
       `,
     },
@@ -86,26 +86,17 @@ ruleTester("react-luau/no-derived-state-effect", {
       code: dedent`
         local function useEnabled(effects, name)
           local enabled, setEnabled = React.useState(false)
-          local shown, setShown = React.useState(false)
           React.useEffect(function()
             if effects then setEnabled(effects[name] ~= nil) end
           end, { effects, name })
-          React.useEffect(function()
-            if effects.active then setShown(true) end
-          end, { effects.active })
-          return enabled, shown
+          return enabled
         end
       `,
       errors: [
         {
-          line: 5,
+          line: 4,
           severity: "suggestion",
           message: "setEnabled() copies a value derived from effects, name into state only while `effects` holds, so enabled keeps its old value once that stops",
-        },
-        {
-          line: 8,
-          severity: "suggestion",
-          message: "setShown(true) only runs while `effects.active` holds and nothing resets shown, so it stays that way once the condition stops holding",
         },
       ],
     },

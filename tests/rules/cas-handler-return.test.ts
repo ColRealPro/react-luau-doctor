@@ -28,17 +28,24 @@ ruleTester("react-luau/cas-handler-return", {
   invalid: [
     {
       name: "a memoized handler bound through a table of services",
-      code: dedent`
-        local Services = require(script.Parent.Services)
-        local function useAction(props)
-          local onAction = React.useCallback(function() props.onAction() end, { props.onAction })
-          React.useEffect(function()
-            Services.ContextActionService:BindAction("Jump", onAction, false, Enum.KeyCode.E)
-            return function() Services.ContextActionService:UnbindAction("Jump") end
-          end, { onAction })
-        end
-      `,
-      errors: [{ line: 5 }],
+      files: {
+        "useAction.luau": dedent`
+          local React = require(script.Parent.React)
+          local Services = require(script.Parent.Services)
+          local function useAction(props)
+            local onAction = React.useCallback(function() props.onAction() end, { props.onAction })
+            React.useEffect(function()
+              Services.Actions:BindAction("Jump", onAction, false, Enum.KeyCode.E)
+              return function() Services.Actions:UnbindAction("Jump") end
+            end, { onAction })
+          end
+          return useAction
+        `,
+        "Services.luau": dedent`
+          return { Actions = game:GetService("ContextActionService") }
+        `,
+      },
+      errors: [{ line: 6, file: "useAction.luau" }],
     },
     {
       name: "a handler with no return value",

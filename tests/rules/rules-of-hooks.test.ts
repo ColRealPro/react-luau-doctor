@@ -348,23 +348,65 @@ ruleTester("react-luau/rules-of-hooks", {
       `,
     },
     {
-      name: "rules of hooks accepts engine flag getters and compound invariant conditions",
+      name: "rules of hooks accepts engine flags and compound invariant conditions",
       code: dedent`
         local RunService = game:GetService("RunService")
-        local SharedFlags = require(script.Parent.SharedFlags)
-        local GetFFlagLocal = require(script.Parent.GetFFlagLocal)
         local FFlagDefined = game:DefineFastFlag("Defined", false)
         local FIntVariant = game:DefineFastInt("Variant", 0)
         local function Component(props)
           if game:GetFastFlag("Enabled") then React.useState(0) end
           if game:GetEngineFeature("Feature") then React.useState(1) end
-          if GetFFlagLocal() then React.useState(2) end
-          if SharedFlags.GetFFlagShared() then React.useState(3) end
           if not RunService:IsStudio() or (FFlagDefined and FIntVariant ~= 0) then React.useState(4) end
           local value = if FFlagDefined == false then React.useMemo(function() return {} end, {}) else nil
-          local other = FFlagDefined and not GetFFlagLocal() and React.useRef(nil)
+          local other = FFlagDefined and not RunService:IsStudio() and React.useRef(nil)
         end
       `,
+    },
+    {
+      name: "rules of hooks accepts functions whose code only returns values fixed at load",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local Settings = require(script.Parent.Settings)
+          local isShopOpen = Settings.isShopOpen
+          local isReady = require(script.Parent.isReady)
+          local limit = 3
+          local function hasLimit() return limit > 0 end
+          local function Component(props)
+            local ready = isReady()
+            if hasLimit() then React.useState(0) end
+            if isShopOpen() then React.useState(1) end
+            if Settings.isMapOpen() and Settings.isOpen("Trade") then React.useState(2) end
+            if ready then React.useState(3) end
+            return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "isReady.luau": dedent`
+          local root = script.Parent
+          local isMapOpen = require(root.Settings).isMapOpen
+          local RunService = game:GetService("RunService")
+          return function()
+            if RunService:IsStudio() then return true end
+            return isMapOpen() and game:GetFastFlag("Ready")
+          end
+        `,
+        "Settings.luau": dedent`
+          local reader = require(script.Parent.reader)
+          local function isOpen(name) return game:GetFastFlag(name) end
+          return { isShopOpen = reader("ShopOpen", false), isMapOpen = reader("MapOpen"), isOpen = isOpen }
+        `,
+        "reader.luau": dedent`
+          local function reader(name: string, default: boolean?): () -> boolean
+            local success = pcall(function() game:DefineFastFlag(name, default or false) end)
+            if not success then
+              return function() return name:match("^Debug") == nil end
+            end
+            return function() return success and game:GetFastFlag(name) end
+          end
+          return reader
+        `,
+      },
     },
     {
       name: "rules of hooks treats module locals assigned while the module loads as invariant",
@@ -1281,6 +1323,41 @@ ruleTester("react-luau/rules-of-hooks", {
         { line: 11, column: 24 },
         { line: 12, column: 38 },
       ],
+    },
+    {
+      name: "rules of hooks reports functions that can return something else later, whatever their name is",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local GetFFlagMissing = require(script.Parent.GetFFlagMissing)
+          local Flags = require(script.Parent.Flags)
+          local function Component(props)
+            if GetFFlagMissing() then React.useState(0) end
+            if Flags.GetFFlagToggled() then React.useState(1) end
+            if Flags.GetFFlagTimed() then React.useState(2) end
+            if Flags.GetFFlagReplaced() then React.useState(3) end
+            if Flags.GetFFlagNamed(props.name) then React.useState(4) end
+            if Flags.GetFFlagNamed("DFFlagLive") then React.useState(5) end
+            return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "Flags.luau": dedent`
+          local Flags = {}
+          local toggled = false
+          function Flags.toggle() toggled = not toggled end
+          function Flags.GetFFlagToggled() return toggled end
+          function Flags.GetFFlagTimed()
+            if os.clock() > 5 then return true end
+            return false
+          end
+          function Flags.GetFFlagReplaced() return true end
+          function Flags.replace() Flags.GetFFlagReplaced = function() return false end end
+          function Flags.GetFFlagNamed(name) return game:GetFastFlag(name) end
+          return Flags
+        `,
+      },
+      errors: [5, 6, 7, 8, 9, 10].map((line) => ({ line, file: "Component.luau" })),
     },
     {
       name: "rules of hooks reports branches that call a hook which picks its hooks from an argument",

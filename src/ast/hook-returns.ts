@@ -11,6 +11,7 @@ import type {
 import { normalizeRequireTarget, resolveModuleReference } from "../module-resolution";
 import { HOOK_ARGUMENTS } from "../rules/dependency-tables";
 import { dependencyExpressions } from "../rules/helpers";
+import { moduleScope, possibleFunctions, type CodeScope } from "./called-code";
 import { capturedNames, loopBindingNames } from "./captures";
 import { resolveLocalFunction, resolveLocalValue, unwrapExpression } from "./local-values";
 import { buildReactModel } from "./react-model";
@@ -295,8 +296,29 @@ export function summarizeHookReturn(
       : null;
   };
 
+  const isRefRead = (node: SyntaxNode): boolean =>
+    node.type === "dot_index_expression" && refs.has(node.namedChildren[0]?.text ?? "") && node.childForFieldName("field")?.text === "current";
+
+  // `if not ref.current then ref.current = ... end` fills a ref on the first render and keeps it
+  const isFilledOnce = (ref: string): boolean => {
+    const writes = [...walk(body)].filter((node) =>
+      node.type === "assignment_statement" &&
+      node.namedChildren.some((child) => child.type === "variable_list" && child.namedChildren.some((target) =>
+        target.namedChildren[0] && unwrapExpression(target).type === "dot_index_expression" && unwrapExpression(target.namedChildren[0]).text === ref)));
+
+    return writes.length > 0 && writes.every((write) => {
+      const guard = write.parent?.type === "block" ? write.parent.parent : null;
+      const condition = guard?.type === "if_statement" ? unwrapExpression(guard.namedChildren[0]) : null;
+      const [checked, compared] = condition?.namedChildren.map(unwrapExpression) ?? [];
+      const operator = condition?.children.find((child) => child.type === "not" || child.type === "==")?.type;
+      return Boolean(checked && isRefRead(checked) && (operator === "not" || compared?.type === "nil"));
+    });
+  };
+
   // A memo built once keeps its members, while ref.current and engine object properties change under it
   const memberValue = (node: SyntaxNode): HookValue => {
+    if (isRefRead(node) && isFilledOnce(node.namedChildren[0].text)) return "stable";
+
     let root = node;
     while (root.type === "dot_index_expression" && root.namedChildren[0]) root = unwrapExpression(root.namedChildren[0]);
     if (root.type !== "identifier") return null;
@@ -547,15 +569,31 @@ function requiredCalleeReturn(name: SyntaxNode, context: RuleContext): HookRetur
   return alias?.type === "dot_index_expression" ? memberHookReturn(alias, context) : requiredHookReturn(name, context);
 }
 
-/** What the source of the hook a call runs proves about it, from this file or a scanned module */
+const MAX_HOOKS = 8;
+
+// Hooks outside the scan, such as an installed package's, are summarized from their own files
+function readHookReturn(callee: SyntaxNode, scope: CodeScope, hooks = 0): HookReturnSummary | null {
+  const functions = hooks < MAX_HOOKS ? possibleFunctions(callee, scope) : [];
+  if (functions.length !== 1) return null;
+
+  const [{ node, scope: inner }] = functions;
+  const hook = inner.context.model.functionByNode.get(nodeKey(node));
+  return hook
+    ? summarizeHookReturn(hook, inner.context.model, (name, position) =>
+        readHookReturn(name, inner, hooks + 1)?.positions[position] ?? null)
+    : null;
+}
+
+/** What the source of the hook a call runs proves about it, from this file, a scanned module or a package */
 export function calledHookSummary(call: SyntaxNode, context: RuleContext): HookReturnSummary | null {
   const name = call.childForFieldName("name");
   if (!name) return null;
 
   const local = name.type === "identifier" ? resolveLocalFunction(context, name) : null;
-  if (!local) return requiredCalleeReturn(name, context);
+  const required = (callee: SyntaxNode): HookReturnSummary | null =>
+    requiredCalleeReturn(callee, context) ?? readHookReturn(callee, moduleScope(context));
 
-  return summarizeHookReturn(local, context.model, (callee, position) =>
-    requiredCalleeReturn(callee, context)?.positions[position] ?? null
-  );
+  if (!local) return required(name);
+
+  return summarizeHookReturn(local, context.model, (callee, position) => required(callee)?.positions[position] ?? null);
 }

@@ -534,9 +534,6 @@ function provenIdentity(value: HookValue | undefined): HookValueIdentity | null 
   return typeof value === "string" ? value : null;
 }
 
-// Setters and dispatchers keep their identity by convention, like React's own
-const CONVENTIONALLY_STABLE_RESULT = /^(?:set[A-Z0-9_]|dispatch(?:[A-Z0-9_]|$))|[a-z0-9]Dispatch$/;
-
 function isOnlyCalled(owner: FunctionInfo, name: string, context: RuleContext): boolean {
   if (!owner.body) return false;
   let calls = 0;
@@ -569,12 +566,12 @@ function hookResultIdentities(owner: FunctionInfo, context: RuleContext): Map<st
     const summary = calledHookSummary(call, context);
     const hook = callNameNode(call).text;
 
-    // `local value, animate = useMotion(...)` from a package follows the useState pair
+    // `local value, animate = useMotion(...)` follows the useState pair when Doctor can't read the hook
     const updater = !summary && names.length === 2 && isOnlyCalled(owner, names[1], context) ? names[1] : null;
 
     names.forEach((name, index) => {
       const identity = provenIdentity(summary?.positions[index])
-        ?? (CONVENTIONALLY_STABLE_RESULT.test(name) || name === updater ? "stable" : null);
+        ?? (name === updater ? "stable" : null);
       if (identity) identities.set(name, { identity, hook });
     });
 

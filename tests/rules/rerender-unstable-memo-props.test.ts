@@ -765,8 +765,15 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
         local function Children(props)
           return React.createElement(Child, { id = props.id }, { Label = React.createElement("TextLabel") })
         end
+        local function combine(target, ...)
+          for index = 1, select("#", ...) do
+            local source = select(index, ...)
+            for key, value in pairs(source) do (target :: any)[key] = value end
+          end
+          return target
+        end
         local function Merged(props)
-          return React.createElement(Child, Cryo.Dictionary.join(props, { onClick = function() end, id = props.id }))
+          return React.createElement(Child, combine({}, props, { onClick = function() end, id = props.id }))
         end
         local function Cloned(props)
           local childProps = table.clone(props)
@@ -777,8 +784,58 @@ ruleTester("react-luau/rerender-unstable-memo-props", {
       `,
       errors: [
         { line: 3, message: "Memoized Child can receive fresh children prop when its parent renders" },
-        { line: 6, message: "Memoized Child can receive fresh onClick prop when its parent renders" },
-        { line: 11, message: "Memoized Child can receive fresh onClick prop when its parent renders" },
+        { line: 13, message: "Memoized Child can receive fresh onClick prop when its parent renders" },
+        { line: 18, message: "Memoized Child can receive fresh onClick prop when its parent renders" },
+      ],
+    },
+    {
+      name: "fields copied by an installed package's function reach the memo comparison, and mapped fields don't",
+      files: {
+        "Component.luau": dedent`
+          local React = require(script.Parent.React)
+          local Kit = require(script.Parent.Packages.Kit)
+          local Child = React.memo(function() return React.createElement("Frame") end)
+          local function Merged(props)
+            return React.createElement(Child, Kit.Records.blend(props, { onClick = function() end }))
+          end
+          local function Mapped(props)
+            return React.createElement(Child, Kit.Records.map({ onClick = function() end }, tostring))
+          end
+          return { Merged = Merged, Mapped = Mapped }
+        `,
+        "Packages/Kit.lua": dedent`
+          return require(script.Parent._Index["acme_kit@1.0.0"]["kit"])
+        `,
+        "Packages/_Index/acme_kit@1.0.0/kit/init.luau": dedent`
+          return table.freeze({ Records = require(script.Records) })
+        `,
+        "Packages/_Index/acme_kit@1.0.0/kit/Records/init.luau": dedent`
+          local Records = { map = require(script.map), overlay = require(script.overlay) }
+          Records.blend = Records.overlay
+          return Records
+        `,
+        "Packages/_Index/acme_kit@1.0.0/kit/Records/overlay.luau": dedent`
+          local function overlay<T>(...: any): T
+            local result = {}
+            for _, source in { ... } do
+              for key, value in source do
+                result[key] = if value == "none" then nil else value
+              end
+            end
+            return result
+          end
+          return overlay
+        `,
+        "Packages/_Index/acme_kit@1.0.0/kit/Records/map.luau": dedent`
+          return function(source, mapper)
+            local result = {}
+            for key, value in source do result[key] = mapper(value) end
+            return result
+          end
+        `,
+      },
+      errors: [
+        { line: 5, message: "Memoized Child can receive fresh onClick prop when its parent renders", file: "Component.luau" },
       ],
     },
   ],

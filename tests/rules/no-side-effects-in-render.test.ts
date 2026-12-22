@@ -352,7 +352,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
             return attachment
           end, {})
           props.remote:FireServer("opened")
-          props.clickSound:Play()
+          props.click:Play()
           props.signal:Once(function() end)
           return React.createElement("BillboardGui", { Adornee = attachment })
         end
@@ -466,15 +466,15 @@ ruleTester("react-luau/no-side-effects-in-render", {
     {
       name: "render plays an existing tween",
       code: dedent`
-        local TweenService = game:GetService("TweenService")
-        local tween = TweenService:Create(workspace, TweenInfo.new(1), {})
+        local Animator = game:GetService("TweenService")
+        local fade = Animator:Create(workspace, TweenInfo.new(1), {})
         local function Component(props)
-          tween:Play()
+          fade:Play()
           return React.createElement("Frame")
         end
       `,
       errors: [
-        { line: 4, column: 3, message: "tween:Play performs a side effect directly during component render" },
+        { line: 4, column: 3, message: "fade:Play performs a side effect directly during component render" },
       ],
     },
     {

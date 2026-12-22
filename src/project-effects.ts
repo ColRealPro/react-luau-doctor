@@ -3,7 +3,7 @@ import path from "node:path";
 import type { SyntaxNode, SyntaxTree } from "./syntax";
 import { exportedHookReturn, settleHookReturns } from "./ast/hook-returns";
 import { exportedBindingReturn, settleBindingReturns } from "./ast/binding-returns";
-import { variableListTargets } from "./ast/walk";
+import { variableListTargets, walk } from "./ast/walk";
 import {
   buildUniqueFeatureAliases,
   moduleKeys,
@@ -212,6 +212,18 @@ function topLevelImports(root: SyntaxNode, moduleAliases: Map<string, string>, o
     }
   }
   return imports;
+}
+
+// Every module this one requires, however the result is used, since rules follow all of them
+function requiredModuleIds(root: SyntaxNode, moduleAliases: Map<string, string>, origin: RequireOrigin): string[] {
+  const ids = new Set<string>();
+  for (const node of walk(root)) {
+    if (node.type !== "function_call" || node.childForFieldName("name")?.text !== "require") continue;
+    const target = node.childForFieldName("arguments")?.namedChildren[0];
+    const moduleId = target && resolveModuleReference(normalizeRequireTarget(target.text, origin), moduleAliases);
+    if (moduleId) ids.add(moduleId);
+  }
+  return [...ids].sort();
 }
 
 function parameterNames(node: SyntaxNode): string[] {
@@ -1324,7 +1336,7 @@ export async function indexEffectModuleForWorker(
     indexed: {
       id: input.id,
       relativePath: input.relativePath,
-      importedModuleIds: [...new Set(imports.values())].sort(),
+      importedModuleIds: requiredModuleIds(tree.rootNode, moduleAliases, input),
       instanceFactories: instanceFactories.sort(),
       exportedFunctionId,
       hookReturn: exportedHookReturn(tree.rootNode, record.exportName, record.imports, (target) =>
@@ -1597,7 +1609,7 @@ export async function buildProjectSourceEffects(
       if (record) {
         const functions = topLevelFunctionRecords(record);
         functionsByModule.set(identity.id, functions);
-        importedModuleIdsByModule.set(identity.id, [...new Set(record.imports.values())].sort());
+        importedModuleIdsByModule.set(identity.id, requiredModuleIds(record.tree.rootNode, moduleAliases, { absolutePath: identity.candidate.absolutePath, relativePath: identity.relativePath }));
         const summary: SourceEffectModuleSummary = {
           effectfulMembers: new Set<string>(),
           effectfulExport: false,

@@ -775,3 +775,25 @@ test("installing or editing a package does not reuse results from before the cha
   writeBag("table.clear(self.items)");
   expect(await cleanupFindings()).toHaveLength(1);
 });
+
+test("editing a function that decides a hook condition refreshes the files that call it", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "doctor-conditions-"));
+  onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+  const write = (file: string, code: string) => fs.writeFileSync(path.join(root, file), code);
+  const hookFindings = async () =>
+    (await scanPath(root, { cache: true, parallel: false })).diagnostics.filter((diagnostic) => diagnostic.rule === "react-luau/rules-of-hooks");
+  write("Component.luau", dedent`
+    local React = require(script.Parent.React)
+    local isOpen = require(script.Parent.isOpen)
+    local function Component()
+      if isOpen() then React.useState(0) end
+      return React.createElement("Frame")
+    end
+    return Component
+  `);
+  write("isOpen.luau", `return require(script.Parent.Settings).isOpen`);
+  write("Settings.luau", `return { isOpen = function() return game:GetFastFlag("Open") end }`);
+  expect(await hookFindings()).toHaveLength(0);
+  write("Settings.luau", `return { isOpen = function() return os.clock() > 5 end }`);
+  expect(await hookFindings()).toHaveLength(1);
+});

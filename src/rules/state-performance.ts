@@ -9,7 +9,9 @@ import type {
 } from "../types";
 
 import { rootIdentifier, sameNode } from "../ast/walk";
+import { moduleScope, possibleFunctions } from "../ast/called-code";
 import { unwrapExpression } from "../ast/local-values";
+import { copiedArguments, isPlainTable, returnsPlainTable } from "../ast/table-results";
 
 import {
   assignmentTargetNode,
@@ -344,37 +346,18 @@ function readsInRenderBindingMap(
   return false;
 }
 
-// Copy helpers from common table libraries, such as Cryo.List.join, always return new plain tables
-const TABLE_LIBRARY_CALL = /^(?:Cryo|Sift|Llama)\.\w+\.\w+$/;
-
-function isPlainTableExpression(expression: SyntaxNode, context: RuleContext): boolean {
-  if (expression.type === "table_constructor") return true;
-
-  if (expression.type === "function_definition") {
-    const body = expression.childForFieldName("body");
-    const returns = body
-      ? [...context.walk(body)].filter((node) => node.type === "return_statement" && context.nearestFunction(node)?.node.id === expression.id)
-      : [];
-    return returns.length > 0 && returns.every((node) => {
-      const value = node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0];
-      return Boolean(value && isPlainTableExpression(value, context));
-    });
-  }
-
-  if (expression.type !== "function_call") return false;
-
-  const path = context.getCallPath(expression) ?? "";
-
-  return (
-    path === "table.clone" || path === "table.create" || path === "table.pack" || TABLE_LIBRARY_CALL.test(path)
-  );
-}
-
 function isPlainTableState(
   binding: StateBinding,
   context: RuleContext,
 ): boolean {
-  return !binding.initializer || isPlainTableExpression(binding.initializer, context);
+  if (!binding.initializer) return true;
+
+  const scope = moduleScope(context);
+  const initializers = possibleFunctions(binding.initializer, scope);
+
+  return initializers.length > 0
+    ? initializers.every((initializer) => returnsPlainTable(initializer, initializer.scope))
+    : isPlainTable(binding.initializer, scope);
 }
 
 type CallbackLifetime =
@@ -682,7 +665,7 @@ function functionsSettingStateToItself(context: RuleContext, binding: StateBindi
   for (const call of context.walk(body)) {
     if (call.type !== "function_call" || context.getCallPath(call) !== binding.setterName) continue;
     const argument = context.callArguments(call)[0];
-    const copied = argument?.type === "function_call" && context.getCallPath(argument) === "table.clone"
+    const copied = argument?.type === "function_call" && copiedArguments(argument, moduleScope(context))?.(0)
       ? context.callArguments(argument)[0]
       : argument;
     if (copied?.type !== "identifier" || copied.text !== binding.valueName) continue;

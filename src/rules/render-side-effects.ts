@@ -1,3 +1,4 @@
+import { isService } from "../ast/called-code";
 import type { SyntaxNode } from "../syntax";
 import { variableListTargets } from "../ast/walk";
 
@@ -471,8 +472,7 @@ function describeEffectTrace(trace: SourceEffectStep[]): string | null {
 
 const RENDER_EFFECT_PATTERNS = [
   /^Instance\.new$/,
-  /tween[^:]*:(?:Create|Play)$/i,
-  /sound[^:]*:Play$/i,
+  /:Play$/,
   /:(?:Connect|Once)$/,
   /:(?:FireServer|InvokeServer|FireClient|FireAllClients)$/,
   /:SetCore$/,
@@ -484,6 +484,13 @@ const RENDER_EFFECT_PATTERNS = [
   /:Destroy$/,
   /:unmount$/,
 ];
+
+function matchesRenderEffect(context: RuleContext, call: SyntaxNode, path: string): boolean {
+  if (RENDER_EFFECT_PATTERNS.some((pattern) => pattern.test(path))) return true;
+
+  const receiver = /:Create$/.test(path) ? callNameNode(call).namedChildren[0] : null;
+  return Boolean(receiver && isService(receiver, "TweenService", context));
+}
 
 // useMemo callbacks run during render, and React may discard the memoized value
 // and run them again, so they are held to the same rules as the render body
@@ -642,7 +649,7 @@ function isScratchUse(context: RuleContext, identifier: SyntaxNode): boolean {
 }
 
 function isRenderSideEffect(context: RuleContext, call: SyntaxNode, path: string): boolean {
-  if (!RENDER_EFFECT_PATTERNS.some((pattern) => pattern.test(path))) return false;
+  if (!matchesRenderEffect(context, call, path)) return false;
 
   // `TweenService:Create(...):Play()` is one effect, reported at Create
   if (/:Play$/.test(path) && callNameNode(call).namedChildren[0]?.type === "function_call") return false;
@@ -685,7 +692,7 @@ function hasNestedKnownRenderSideEffect(
 
     if (
       knownYieldReason(path, node, context) ||
-      RENDER_EFFECT_PATTERNS.some((pattern) => pattern.test(path))
+      matchesRenderEffect(context, node, path)
     )
       return true;
   }

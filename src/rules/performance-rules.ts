@@ -15,6 +15,16 @@ import type {
 
 import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode, variableListTargets } from "../ast/walk";
 import { reactApiPath, resolveLocalValue, unwrapExpression } from "../ast/local-values";
+import {
+  activate,
+  calledFunctions,
+  globalPath,
+  moduleScope,
+  resolveValue,
+  returnedValues,
+  type CodeScope,
+} from "../ast/called-code";
+import { copiedArguments } from "../ast/table-results";
 import { freshValueKind } from "../ast/value-identity";
 import { isHighFrequencyRunServiceCall } from "../roblox-semantics";
 import { perFrameLoop } from "../ast/binding-returns";
@@ -295,8 +305,6 @@ interface FreshProp {
   node: SyntaxNode;
 }
 
-const PROPS_MERGE_CALLS = /(?:^|\.)Dictionary\.(?:join|merge)$/;
-
 function renderLocalValue(
   context: RuleContext,
   expression: SyntaxNode,
@@ -377,15 +385,13 @@ function freshMergedFields(
   call: SyntaxNode,
   component: FunctionInfo,
 ): FreshProp[] | null {
-  const path = context.getCallPath(call) ?? "";
+  const isCopied = copiedArguments(call, moduleScope(context));
 
-  if (
-    !PROPS_MERGE_CALLS.test(path) &&
-    context.resolveCallPath(path) !== "table.clone"
-  )
-    return null;
+  if (!isCopied) return null;
 
-  return context.callArguments(call).flatMap((argument) => {
+  return context.callArguments(call).flatMap((argument, index) => {
+    if (!isCopied(index)) return [];
+
     const table = renderLocalValue(context, argument, component);
 
     return table?.type === "table_constructor"
@@ -558,15 +564,30 @@ export const rerenderUnstableMemoProps: RuleDefinition = {
   },
 };
 
-function readsClock(context: RuleContext, expression: SyntaxNode, seen = new Set<number>()): boolean {
-  for (const node of context.walk(expression)) {
-    if (node.type === "function_call" && /(?:^|[.:])(?:os\.time|time|tick|now|\w*(?:clock|TimeNow))$/i.test(context.getCallPath(node) ?? "")) return true;
-    if (node.type !== "identifier") continue;
-    const resolved = resolveLocalValue(context, node);
-    if (!resolved || seen.has(resolved.value.id)) continue;
-    seen.add(resolved.value.id);
-    if (resolved.value.type !== "function_definition" && readsClock(context, resolved.value, seen)) return true;
+const CLOCKS = new Set(["os.clock", "os.time", "time", "tick", "elapsedTime", "DateTime.now"]);
+
+// Follows names and calls, so a project's own clock function counts too
+function readsClock(expression: SyntaxNode, scope: CodeScope, seen = new Set<SyntaxNode>()): boolean {
+  if (seen.has(expression)) return false;
+  seen.add(expression);
+
+  for (const node of scope.context.walk(expression)) {
+    if (node.type === "function_call") {
+      const path = globalPath(node.childForFieldName("name"), scope);
+      if ((path && CLOCKS.has(path)) || /:GetServerTimeNow$/.test(scope.context.getCallPath(node) ?? "")) return true;
+
+      const called = calledFunctions(node, scope).some((fn) => {
+        const inner = activate(fn, node, scope);
+        return inner && returnedValues(fn.node, inner.context).some((value) => value && readsClock(value, inner, seen));
+      });
+      if (called) return true;
+    } else if (node.type === "identifier") {
+      const value = resolveValue(node, scope);
+      if (value && !["identifier", "function_definition", "function_declaration"].includes(value.node.type) && readsClock(value.node, value.scope, seen))
+        return true;
+    }
   }
+
   return false;
 }
 
@@ -581,7 +602,7 @@ function rarelyChanges(context: RuleContext, setterCall: SyntaxNode): boolean {
 
   return value.type === "function_call" &&
     /^math\.(?:ceil|floor|round)$/.test(context.getCallPath(value) ?? "") &&
-    readsClock(context, value);
+    readsClock(value, moduleScope(context));
 }
 
 export const rerenderHighFrequencyState: RuleDefinition = {

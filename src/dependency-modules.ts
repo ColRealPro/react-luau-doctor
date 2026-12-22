@@ -1,8 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { moduleCleanupClass, type ModuleCleanupClass } from "./ast/cleanup-class";
+import { createRuleContext } from "./ast/context";
+import { buildReactModel } from "./ast/react-model";
 import type { SyntaxNode } from "./syntax";
 import {
+  moduleKeys,
   moduleIdentityPath,
   normalizeRequireTarget,
   projectRoot,
@@ -12,7 +15,7 @@ import {
   type RequireOrigin,
 } from "./module-resolution";
 import { parseLuauIfLoaded } from "./parser";
-import type { CleanupClassSummary } from "./types";
+import type { CleanupClassSummary, ProjectModel, RuleContext } from "./types";
 
 const MODULE_SUFFIXES = [".luau", ".lua", "/init.luau", "/init.lua"];
 const MAX_FORWARDS = 8;
@@ -171,11 +174,23 @@ function candidateBases(text: string, origin: RequireOrigin, root: string): stri
 
   if (segments[0] === "script") {
     let current = moduleIdentityPath(origin.relativePath);
-    let index = 1;
 
-    for (; segments[index] === "Parent"; index += 1) current = path.posix.dirname(current);
+    for (let index = 1; index < segments.length; index += 1) {
+      const segment = segments[index]!;
 
-    return [path.join(root, current, ...segments.slice(index))];
+      if (segment === "Parent") {
+        current = path.posix.dirname(current);
+      } else if (segment === "FindFirstAncestor") {
+        const name = segments[(index += 1)];
+        do current = path.posix.dirname(current);
+        while (current !== "." && path.posix.basename(current) !== name);
+        if (current === ".") return [];
+      } else if (segment !== "FindFirstChild" && segment !== "WaitForChild") {
+        current = path.posix.join(current, segment);
+      }
+    }
+
+    return [path.join(root, current)];
   }
 
   // Without a project file that maps the path, same-named folders above the module are the usual layout.
@@ -196,15 +211,30 @@ function candidateBases(text: string, origin: RequireOrigin, root: string): stri
   return bases;
 }
 
+// Scanning only `src` still leaves its packages beside it, so requires are followed from the Rojo project's folder
+function dependencyRoot(origin: RequireOrigin): string | null {
+  const scanned = projectRoot(origin);
+  if (!scanned) return null;
+
+  for (let directory = path.resolve(scanned); ; directory = path.dirname(directory)) {
+    if (isFile(path.join(directory, "default.project.json"))) return directory;
+    if (path.dirname(directory) === directory) return scanned;
+  }
+}
+
+function originIn(root: string, file: string): RequireOrigin {
+  return { absolutePath: file, relativePath: path.relative(root, file).split(path.sep).join("/") };
+}
+
 /** Finds the file a require loads when it misses every scanned module, such as an installed package */
 export function resolveDependencyModule(text: string, origin: RequireOrigin): string | null {
-  const root = projectRoot(origin);
+  const root = dependencyRoot(origin);
   if (!root) return null;
 
   const self = path.resolve(origin.absolutePath);
   const listings = new Map<string, Set<string> | null>();
 
-  for (const base of candidateBases(text, origin, root)) {
+  for (const base of candidateBases(text, originIn(root, self), root)) {
     const file = moduleFile(base, listings);
     if (file && file !== self && isInsideRoot(root, file)) return file;
   }
@@ -291,7 +321,7 @@ function fileCleanupClass(file: string): ModuleCleanupClass | null {
 
 /** Reads the class a module outside the scan exports, following re-exports such as Wally's link files */
 export function dependencyCleanupClass(text: string, origin: RequireOrigin): CleanupClassSummary | null {
-  const root = projectRoot(origin);
+  const root = dependencyRoot(origin);
   if (!root) return null;
 
   let target = text;
@@ -306,10 +336,58 @@ export function dependencyCleanupClass(text: string, origin: RequireOrigin): Cle
     if (module.summary || !module.forward) return module.summary;
 
     target = module.forward;
-    from = { absolutePath: file, relativePath: path.relative(root, file).split(path.sep).join("/") };
+    from = originIn(root, file);
   }
 
   return null;
+}
+
+const contextsByProject = new WeakMap<ProjectModel, Map<string, { mtimeMs: number; size: number; context: RuleContext }>>();
+
+// A changed scanned module refreshes the files whose requires name it, so only other files need a lookup
+function isTrackedRequire(written: string, from: RuleContext, origin: RequireOrigin): boolean {
+  const { sourceEffects } = from.project;
+  const module = sourceEffects.get(moduleKeys(origin.relativePath)[0]!);
+  return module !== undefined && module === resolveModuleReference(normalizeRequireTarget(written, from), sourceEffects);
+}
+
+/** Parses the module a require loads, whether or not the scan covers it. `text` is the target with its locals written out */
+export function requiredModuleContext(written: string, text: string, from: RuleContext): RuleContext | null {
+  const root = dependencyRoot(from);
+  const scannedRoot = projectRoot(from);
+  if (!root || !scannedRoot) return null;
+
+  const file = resolveDependencyModule(text, from);
+  const origin = file && originIn(isInsideRoot(scannedRoot, file) ? scannedRoot : root, file);
+
+  if (!origin || !isTrackedRequire(written, from, origin)) recordLookup(text, from, file);
+  if (!origin) return null;
+
+  let contexts = contextsByProject.get(from.project);
+  if (!contexts) {
+    contexts = new Map();
+    contextsByProject.set(from.project, contexts);
+  }
+
+  const { mtimeMs, size } = fileStamp(file);
+  const cached = contexts.get(file);
+  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.context;
+
+  const source = fs.readFileSync(file, "utf8");
+  const tree = parseLuauIfLoaded(source);
+  if (!tree || tree.rootNode.hasError) return null;
+
+  const context = createRuleContext({
+    ...origin,
+    source,
+    tree,
+    root: tree.rootNode,
+    model: buildReactModel(tree.rootNode, from.project, origin),
+    project: from.project,
+  });
+  contexts.set(file, { mtimeMs, size, context });
+
+  return context;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { isService } from "../ast/called-code";
 import { reactApiPath, resolveLocalFunction, resolveLocalValue } from "../ast/local-values";
 import { normalizeExpressionText, sameNode } from "../ast/walk";
 import type { SyntaxNode } from "../syntax";
@@ -5,7 +6,6 @@ import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from 
 import { isEffectPath, isNestedInsideFunction } from "./helpers";
 import { operatorOf } from "./or-default-after-arithmetic";
 
-const SERVICE = /^game:GetService\(["']ContextActionService["']\)$/;
 const BEGIN = "Enum.UserInputState.Begin";
 
 interface ActionBinding {
@@ -13,18 +13,6 @@ interface ActionBinding {
   name: SyntaxNode;
   actionName: SyntaxNode | undefined;
   handler: FunctionInfo;
-}
-
-function isContextActionService(context: RuleContext, receiver: SyntaxNode): boolean {
-  if (SERVICE.test(normalizeExpressionText(receiver.text))) return true;
-  if (receiver.type === "dot_index_expression") return receiver.childForFieldName("field")?.text === "ContextActionService";
-  if (receiver.type !== "identifier") return false;
-
-  const resolved = resolveLocalValue(context, receiver);
-  if (resolved) return resolved.returnIndex === 0 && SERVICE.test(normalizeExpressionText(resolved.value.text));
-
-  // Services required from a shared module keep the service's name
-  return receiver.text === "ContextActionService";
 }
 
 function inComponentOrHook(context: RuleContext, node: SyntaxNode): boolean {
@@ -53,7 +41,7 @@ function actionBindings(context: RuleContext): ActionBinding[] {
     const method = name.namedChildren.at(-1)?.text;
     const receiver = name.namedChildren[0];
     if ((method !== "BindAction" && method !== "BindActionAtPriority") || !receiver) continue;
-    if (!isContextActionService(context, receiver) || !inComponentOrHook(context, call)) continue;
+    if (!isService(receiver, "ContextActionService", context) || !inComponentOrHook(context, call)) continue;
 
     const [actionName, handlerArgument] = context.callArguments(call);
     const handler = handlerArgument && handlerFunction(context, handlerArgument);
