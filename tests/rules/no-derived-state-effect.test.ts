@@ -42,6 +42,24 @@ ruleTester("react-luau/no-derived-state-effect", {
         end
       `,
     },
+    {
+      name: "values that only exist after commit, feedback loops and records of past events are not derived",
+      code: dedent`
+        local function Component(props)
+          local anchor = React.useRef(nil)
+          local ready, setReady = React.useState(false)
+          React.useEffect(function() setReady(anchor.current ~= nil and props.enabled) end, { props.enabled })
+
+          local mounted, setMounted = React.useState(false)
+          local transition = useTransition(props.open, mounted)
+          React.useLayoutEffect(function() setMounted(transition.active) end, { transition.active })
+
+          local hasOpened, setHasOpened = React.useState(false)
+          React.useEffect(function() if props.open then setHasOpened(true) end end, { props.open })
+          return React.createElement("Frame", { ref = anchor, Visible = ready and mounted and hasOpened })
+        end
+      `,
+    },
   ],
   invalid: [
     {
@@ -87,7 +105,7 @@ ruleTester("react-luau/no-derived-state-effect", {
         {
           line: 8,
           severity: "suggestion",
-          message: "setShown(true) only runs while `effects.active` holds and nothing resets shown, so it stays that way after effects change back",
+          message: "setShown(true) only runs while `effects.active` holds and nothing resets shown, so it stays that way once the condition stops holding",
         },
       ],
     },

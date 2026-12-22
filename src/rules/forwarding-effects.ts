@@ -218,7 +218,7 @@ function effectContaining(context: RuleContext, node: SyntaxNode, owner: Functio
   return null;
 }
 
-function readsRefCurrent(context: RuleContext, node: SyntaxNode): boolean {
+export function readsRefCurrent(context: RuleContext, node: SyntaxNode): boolean {
   return [...context.walk(node)].some(
     (child) => child.type === "dot_index_expression" && child.childForFieldName("field")?.text === "current",
   );
@@ -292,8 +292,13 @@ export const noStateRelayEffect: RuleDefinition = {
 
       const { callback, deps } = effect;
 
-      // Other dependencies mean the effect combines inputs rather than relaying one
-      if (deps.length !== 1 || deps[0].type !== "identifier" || deps[0].text !== binding.valueName) continue;
+      const called = new Set([...context.walk(callback.body!)]
+        .filter((node) => node.type === "function_call")
+        .map((node) => context.getCallPath(node) ?? ""));
+      const inputs = deps.filter((dependency) => !called.has(dependency.text.replace(/\s+/g, "")));
+
+      // Dependencies other than the functions it calls mean the effect combines inputs rather than relaying one
+      if (inputs.length !== 1 || inputs[0].type !== "identifier" || inputs[0].text !== binding.valueName) continue;
       if (callback.parameters.length > 0 || returnsFromCallback(context, callback) || readsRefCurrent(context, callback.node))
         continue;
 

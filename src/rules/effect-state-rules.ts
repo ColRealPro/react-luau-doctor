@@ -2,14 +2,17 @@ import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
 import { nodeKey, normalizeExpressionText, rootIdentifier } from "../ast/walk";
 import { resolveLocalFunction, unwrapExpression } from "../ast/local-values";
-import { capturedNames, loopBindingNames } from "../ast/captures";
+import { capturedNames, isPropertyName, loopBindingNames } from "../ast/captures";
 import { freshValueKind, isRenderCreatedBinding } from "../ast/value-identity";
 import { calledHookSummary } from "../ast/hook-returns";
 import { resolveDependencyTable } from "./dependency-tables";
 import { isPureCallPath } from "./exhaustive-deps";
+import { readsRefCurrent } from "./forwarding-effects";
+import { rendersWriteRef } from "./ref-rules";
 
 import {
   callNameNode,
+  containsIdentifier,
   containsUnshadowedIdentifier,
   declarationNames,
   dependencyExpressions,
@@ -373,6 +376,53 @@ function latchedSetterCalls(
   return { condition, calls };
 }
 
+// hasOpened, wasSeen or everShown record that something happened, so staying set is the point
+const PAST_EVENT_NAME = /^(?:has|have|had|did|was|were|been|already|ever|once)(?=[A-Z_])/;
+
+// Whether render computes the name from the state itself, so the state is part of a feedback loop
+function dependsOnState(
+  context: RuleContext,
+  owner: FunctionInfo,
+  name: string,
+  stateName: string,
+  seen = new Set<string>(),
+): boolean {
+  if (seen.has(name)) return false;
+  seen.add(name);
+
+  for (const statement of owner.body?.namedChildren ?? []) {
+    if (statement.type !== "variable_declaration" || !declarationNames(statement).includes(name)) continue;
+
+    const value = statement.namedChildren.find((child) => child.type === "assignment_statement")
+      ?.namedChildren.find((child) => child.type === "expression_list");
+    if (!value) continue;
+
+    for (const node of context.walk(value)) {
+      if (node.type !== "identifier" || isPropertyName(node)) continue;
+      if (node.text === stateName || dependsOnState(context, owner, node.text, stateName, seen)) return true;
+    }
+  }
+
+  return false;
+}
+
+// `if not state then return end` before the update stops the effect once the state settles
+function returnsEarlyOnState(
+  context: RuleContext,
+  callback: SyntaxNode,
+  setterCall: SyntaxNode,
+  stateName: string,
+): boolean {
+  const statements = functionInfoForNode(context, callback)?.body?.namedChildren ?? [];
+
+  return statements.some((statement) => {
+    if (statement.type !== "if_statement" || statement.endIndex > setterCall.startIndex) return false;
+    const condition = statement.childForFieldName("condition");
+    const consequence = statement.childForFieldName("consequence");
+    return consequence?.namedChildren.at(-1)?.type === "return_statement" && containsIdentifier(condition, stateName, context);
+  });
+}
+
 export const noDerivedStateEffect: RuleDefinition = {
   id: "react-luau/no-derived-state-effect",
   category: "Effects",
@@ -426,6 +476,7 @@ export const noDerivedStateEffect: RuleDefinition = {
         if (
           !argument ||
           argument.type === "function_definition" ||
+          readsRefCurrent(context, argument) ||
           hasImpureCall(argument, context)
         )
           continue;
@@ -437,6 +488,7 @@ export const noDerivedStateEffect: RuleDefinition = {
         );
 
         if (sourceNames.length === 0) continue;
+        if (sourceNames.some((name) => dependsOnState(context, owner, name, targetState))) continue;
 
         // A helper that reads values the list leaves out makes the effect a deliberate snapshot
         const listed = parseDependencyRoots(parts.deps);
@@ -471,6 +523,9 @@ export const noDerivedStateEffect: RuleDefinition = {
           !latch ||
           !argument ||
           argument.type === "function_definition" ||
+          (isLiteral(argument) && PAST_EVENT_NAME.test(targetState)) ||
+          readsRefCurrent(context, argument) ||
+          readsRefCurrent(context, latch.condition) ||
           hasImpureCall(argument, context) ||
           hasImpureCall(latch.condition, context) ||
           setterCalledOutsideCallback(context, owner, parts.callback, setter) ||
@@ -502,7 +557,7 @@ export const noDerivedStateEffect: RuleDefinition = {
           node: callNameNode(setterCall),
           severity: "suggestion" as const,
           message: constant
-            ? `${setter}(${argument.sourceText.trim()}) only runs while ${shown} holds and nothing resets ${targetState}, so it stays that way after ${sources} change back`
+            ? `${setter}(${argument.sourceText.trim()}) only runs while ${shown} holds and nothing resets ${targetState}, so it stays that way once the condition stops holding`
             : `${setter}() copies a value derived from ${sources} into state only while ${shown} holds, so ${targetState} keeps its old value once that stops`,
           explanation: `Nothing sets ${targetState} when ${shown} stops holding, so it no longer follows ${sources}. Keeping the last value on purpose, for example for an exit animation, is fine`,
           help: `Calculate ${targetState} during render instead, or reset it in the effect when ${shown} stops holding`,
@@ -546,7 +601,10 @@ export const noSelfUpdatingEffect: RuleDefinition = {
             context,
             parts.callback,
           )) {
-            if (context.getCallPath(setterCall) !== binding.setterName)
+            if (
+              context.getCallPath(setterCall) !== binding.setterName ||
+              returnsEarlyOnState(context, parts.callback, setterCall, binding.valueName)
+            )
               continue;
 
             diagnostics.push({
@@ -683,6 +741,8 @@ export const noMutableInDeps: RuleDefinition = {
           ).test(dependency.text.trim())
         )
           continue;
+
+        if (rendersWriteRef(owner, root, context)) continue;
 
         diagnostics.push({
           node: dependency,

@@ -46,6 +46,21 @@ ruleTester("react-luau/no-self-updating-effect", {
         end
       `,
     },
+    {
+      name: "an early return on the state settles the effect",
+      code: dedent`
+        local function Component(props)
+          local pending, setPending = React.useState(false)
+          React.useEffect(function()
+            if not pending then
+              return
+            end
+            props.flush()
+            setPending(false)
+          end, { pending, props.flush })
+        end
+      `,
+    },
   ],
   invalid: [
     {

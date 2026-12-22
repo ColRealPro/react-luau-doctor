@@ -35,6 +35,18 @@ ruleTester("react-luau/no-mutable-in-deps", {
         end
       `,
     },
+    {
+      name: "a ref that render writes is compared with a value the render knows",
+      code: dedent`
+        local function useId(props)
+          local id = React.useRef(nil)
+          if id.current == nil then
+            id.current = props.nextId()
+          end
+          return React.useMemo(function() return "item-" .. id.current end, { id.current })
+        end
+      `,
+    },
   ],
   invalid: [
     {

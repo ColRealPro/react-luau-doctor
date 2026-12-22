@@ -40,6 +40,17 @@ ruleTester("react-luau/no-state-relay-effect", {
   ],
   invalid: [
     {
+      name: "listing the function the effect calls does not make it an input",
+      code: dedent`
+        local function Progress(props)
+          local goal, setGoal = React.useState(0)
+          React.useEffect(function() props.onGoal(goal) end, { goal, props.onGoal })
+          return React.createElement("TextButton", { [React.Event.Activated] = function() setGoal(props.next) end })
+        end
+      `,
+      errors: [{ line: 2, message: "goal only exists so an effect can pass it to props.onGoal()" }],
+    },
+    {
       name: "a target set from a task only reaches the tween through an effect",
       code: dedent`
         local function Progress(props)
