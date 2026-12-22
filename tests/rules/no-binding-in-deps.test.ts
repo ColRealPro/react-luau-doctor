@@ -1,6 +1,23 @@
 import { dedent, ruleTester } from "../helpers/rule-tester";
 
 ruleTester("react-luau/no-binding-in-deps", {
+  valid: [
+    {
+      name: "callbacks that run later read the current value",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local function Component(props)
+          local size, setSize = React.useBinding(0)
+          local onDrag = React.useCallback(function() print(size:getValue()) end, { size })
+          React.useEffect(function()
+            local connection = RunService.Heartbeat:Connect(function() print(size:getValue()) end)
+            return function() connection:Disconnect() end
+          end, { size })
+          return React.createElement("Frame", { [React.Event.Activated] = onDrag })
+        end
+      `,
+    },
+  ],
   invalid: [
     {
       name: "sees through a cast on the dependency table",

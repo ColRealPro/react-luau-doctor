@@ -1,10 +1,12 @@
 import { resolveLocalFunction, unwrapExpression } from "../ast/local-values";
+import { sameNode } from "../ast/walk";
 import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, RuleContext, RuleDefinition } from "../types";
 import { isBinding } from "./binding-rules";
 import { fieldValue } from "./helpers";
 
-const DEPENDENCY_HOOKS = new Set(["React.useEffect", "React.useLayoutEffect", "React.useMemo", "React.useCallback"]);
+// useCallback is left out because its callback reads the current value when something calls it
+const DEPENDENCY_HOOKS = new Set(["React.useEffect", "React.useLayoutEffect", "React.useMemo"]);
 
 function callbackNode(context: RuleContext, argument: SyntaxNode | undefined): SyntaxNode | null {
   if (!argument) return null;
@@ -16,7 +18,7 @@ function callbackNode(context: RuleContext, argument: SyntaxNode | undefined): S
 
 function readsBindingValue(context: RuleContext, callback: SyntaxNode, name: string): boolean {
   for (const node of context.walk(callback)) {
-    if (node.type !== "function_call") continue;
+    if (node.type !== "function_call" || !sameNode(context.nearestFunction(node)?.node, callback)) continue;
 
     const method = node.childForFieldName("name");
     if (method?.type !== "method_index_expression") continue;
