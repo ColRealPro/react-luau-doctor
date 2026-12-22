@@ -19,7 +19,7 @@ import {
 
 import { hasRobloxReceiver, knownYieldReason } from "../roblox-semantics";
 import { isUnboundIdentifier } from "../ast/local-values";
-import { callNameNode } from "./helpers";
+import { callNameNode, lineIndent } from "./helpers";
 
 import {
   type ReachedCall,
@@ -459,19 +459,35 @@ function stepLocation(step: SourceEffectStep): string {
   return step.line === undefined ? step.file : `${step.file}:${step.line}`;
 }
 
-function effectCallPath(call: SyntaxNode, trace: SourceEffectStep[] | undefined): CallStep[] | undefined {
+function effectCallPath(context: RuleContext, call: SyntaxNode, trace: SourceEffectStep[] | undefined): CallStep[] | undefined {
   const last = trace?.at(-1);
 
   if (!trace || !last) return undefined;
 
+  const name = callNameNode(call);
+  const calledAt = [{ name: "", file: context.relativePath, line: name.startPosition.row + 1 }, ...trace];
+  const oneFile = trace.every((step) => step.file === context.relativePath);
+  const at = (step: SourceEffectStep) => (oneFile && step.line !== undefined ? `line ${step.line}` : stepLocation(step));
+
   return [
     ...trace.map((step, index): CallStep => ({
-      at: index === 0 ? `line ${callNameNode(call).startPosition.row + 1}` : stepLocation(trace[index - 1]),
+      at: at(calledAt[index]),
       verb: "calls",
-      code: index === 0 ? callNameNode(call).text : step.name,
+      code: index === 0 ? name.text : step.name,
     })),
-    ...(last.code ? [{ at: stepLocation(last), verb: "runs" as const, code: last.code }] : []),
+    ...(last.code ? [{ at: at(last), verb: "runs" as const, code: last.code }] : []),
   ];
+}
+
+function handlerPreview(context: RuleContext, call: SyntaxNode): FixPreview {
+  const before = call.sourceText.replaceAll(`\n${lineIndent(context, call)}`, "\n");
+
+  return {
+    kind: "pattern",
+    before,
+    after: `local function handleChange()\n\t${before.replaceAll("\n", "\n\t")}\nend`,
+    note: "Connect it to the event that should cause the change",
+  };
 }
 
 const RENDER_EFFECT_PATTERNS = [
@@ -944,31 +960,26 @@ export const noSideEffectsInRender: RuleDefinition = {
 
         message:
           inferredFromSource && !knownPattern
-            ? `${path} changes something outside this component ${wherePhase(phase)}`
+            ? `${path} changes something outside this component during render`
             : `${path} is a side effect, but it runs ${wherePhase(phase)}`,
 
         summary: `${path} has a side effect during render`,
 
         explanation: phaseExplanation(phase, SIDE_EFFECT_EXPLANATION),
-        callPath: knownPattern ? undefined : effectCallPath(call, inferred?.trace),
+        callPath: knownPattern ? undefined : effectCallPath(context, call, inferred?.trace),
 
         help:
-          phase === "useMemo" && knownPattern
+          phase === "useMemo"
             ? MEMO_HELP
             : inferredFromSource && !knownPattern
               ? "Call it from an event handler or an effect"
               : undefined,
 
         fixPreview:
-          inferredFromSource && !knownPattern
-            ? {
-                kind: "pattern" as const,
-                before: call.sourceText,
-                after: `local function handleChange()\n\t${call.sourceText}\nend`,
-                note: "Connect it to the event that should cause the change",
-              }
-            : phase === "useMemo"
-              ? MEMO_PREVIEW
+          phase === "useMemo"
+            ? MEMO_PREVIEW
+            : inferredFromSource && !knownPattern
+              ? handlerPreview(context, call)
               : undefined,
       });
     }

@@ -513,7 +513,9 @@ ruleTester("react-luau/no-side-effects-in-render", {
           local React = require(script.Parent.React)
           local performWork = require(script.Parent.Wrapper)
           local function Component()
-            performWork()
+            performWork({
+              amount = 1,
+            })
             return React.createElement("Frame")
           end
         `,
@@ -533,7 +535,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { line: 4, column: 3, message: "performWork changes something outside this component during render", file: "Component.luau" },
+        { line: 4, column: 3, message: "performWork changes something outside this component during render", file: "Component.luau", fixPreview: { kind: "pattern", before: "performWork({\n  amount = 1,\n})", after: "local function handleChange()\n\tperformWork({\n\t  amount = 1,\n\t})\nend", note: "Connect it to the event that should cause the change" } },
       ],
     },
     {
@@ -718,8 +720,8 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { line: 5, column: 20, message: "Registry.recentFor changes something outside this component inside useMemo", file: "Component.luau" },
-        { line: 6, column: 5, message: "Registry.markSeen changes something outside this component inside useMemo", file: "Component.luau" },
+        { line: 5, column: 20, message: "Registry.recentFor changes something outside this component during render", file: "Component.luau" },
+        { line: 6, column: 5, message: "Registry.markSeen changes something outside this component during render", file: "Component.luau" },
       ],
     },
     {
@@ -800,7 +802,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
       errors: [
         { file: "Component.luau", line: 9, column: 3, message: "Lib.mountLabel changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown" },
         { file: "Component.luau", line: 10, column: 3, message: "Lib.create changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown" },
-        { file: "Component.luau", line: 11, column: 3, message: "Lib.renameTarget changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown", callPath: [{ at: "line 11", verb: "calls", code: "Lib.renameTarget" }, { at: "Lib.luau:52", verb: "calls", code: "renameWorld" }, { at: "Lib.luau:49", verb: "runs", code: `target.Name = "Renamed"` }] },
+        { file: "Component.luau", line: 11, column: 3, message: "Lib.renameTarget changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown", callPath: [{ at: "Component.luau:11", verb: "calls", code: "Lib.renameTarget" }, { at: "Lib.luau:52", verb: "calls", code: "renameWorld" }, { at: "Lib.luau:49", verb: "runs", code: `target.Name = "Renamed"` }] },
       ],
     },
     {
