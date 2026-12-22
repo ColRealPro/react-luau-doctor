@@ -462,6 +462,14 @@ function topLevelFunctionRecords(record: ParsedRecord): FunctionRecord[] {
     });
   };
 
+  const addMembers = (table: SyntaxNode) => {
+    for (const field of table.namedChildren) {
+      const [key, value] = field.namedChildren;
+      if (field.type === "field" && key?.type === "identifier" && value?.type === "function_definition")
+        add(value, child(value, "block"), null, key.text, false, false);
+    }
+  };
+
   for (const node of record.tree.rootNode.namedChildren) {
     if (node.type === "function_declaration") {
       const nameNode = node.namedChildren.find((candidate) =>
@@ -482,6 +490,7 @@ function topLevelFunctionRecords(record: ParsedRecord): FunctionRecord[] {
       const { names, expressions } = declarationParts(node);
       for (let index = 0; index < names.length; index += 1) {
         const expression = expressions[index] ?? expressions[0];
+        if (expression?.type === "table_constructor" && names[index] === record.exportName) addMembers(expression);
         if (expression?.type !== "function_definition") continue;
         add(expression, child(expression, "block"), names[index], null, false, record.exportName === names[index]);
       }
@@ -506,6 +515,7 @@ function topLevelFunctionRecords(record: ParsedRecord): FunctionRecord[] {
       const expressions = child(node, "expression_list");
       const expression = expressions?.namedChildren[0];
       if (expression?.type === "function_definition") add(expression, child(expression, "block"), null, null, false, true);
+      if (expression?.type === "table_constructor") addMembers(expression);
     }
   }
 
@@ -705,7 +715,7 @@ function followsFilledSlotReturn(statement: SyntaxNode, body: SyntaxNode, aliase
         if (!tested || !["identifier", "dot_index_expression", "bracket_index_expression"].includes(tested.type)) continue;
         const text = compactText(tested);
         const slot = aliases.get(text) ?? text;
-        if (siblings.slice(index + 1).some((later) => fillsSlot(later, slot, aliases))) return true;
+        if (siblings.slice(index + 1).flatMap(directNodes).some((later) => fillsSlot(later, slot, aliases))) return true;
       }
     }
   }
@@ -815,8 +825,12 @@ function slotFilledIn(nodes: SyntaxNode[], slot: string, aliases: Map<string, st
 function returnsSlot(statement: SyntaxNode, slot: string, aliases: Map<string, string>): boolean {
   const returned = child(statement, "expression_list")?.namedChildren[0];
   if (!returned) return false;
-  const text = compactText(unwrapExpression(returned));
-  return (aliases.get(text) ?? text) === slot;
+  const isSlot = (node: SyntaxNode) => {
+    const text = compactText(unwrapExpression(node));
+    return (aliases.get(text) ?? text) === slot;
+  };
+  // Some lookups hand the cached value back in a wrapper, like `Result.ok(cached)`
+  return isSlot(returned) || (returned.type === "function_call" && callArguments(returned).some(isSlot));
 }
 
 // A memoizing miss branch follows a lookup of cache[key] that returns the cached
@@ -1359,9 +1373,8 @@ function applyCachedMutationOrigin(
   if (origin.kind === "result") {
     // Mutating a call result mutates whatever the callee can return
     const target = byId.get(origin.targetId);
-    const returns = target?.returnOrigins ?? [{ kind: "external" } as const];
     let changed = false;
-    for (const returned of returns) {
+    for (const returned of target?.returnOrigins ?? []) {
       if (applyCachedMutationOrigin(fn, substituteArguments(returned, origin.argumentOrigins), byId, site, depth + 1)) changed = true;
     }
     return changed;

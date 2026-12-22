@@ -64,9 +64,11 @@ function packageIdentity(name: string): string {
   return name.replace(/[-_]/g, "").toLowerCase().replace(/(.)luau?$/, "$1");
 }
 
-function requireTargetContainsModule(target: string, moduleName: string): boolean {
-  return requireTargetSegments(target)
-    .some((segment) => packageIdentity(segment) === packageIdentity(moduleName));
+// Only the module itself counts, since a project can keep its own modules in a React folder
+function requireTargetIsModule(target: string, moduleName: string): boolean {
+  const segments = requireTargetSegments(target);
+  while (segments.length > 1 && /^(?:src|lib|init)$/.test(segments.at(-1)!)) segments.pop();
+  return packageIdentity(segments.at(-1) ?? "") === packageIdentity(moduleName);
 }
 
 // RoactCompat re-exports React's element, ref, context, and binding APIs, and
@@ -74,7 +76,7 @@ function requireTargetContainsModule(target: string, moduleName: string): boolea
 const REACT_PACKAGE_NAMES = ["React", "RoactCompat", "Roact"];
 
 export function requireTargetIsReact(target: string): boolean {
-  return REACT_PACKAGE_NAMES.some((name) => requireTargetContainsModule(target, name));
+  return REACT_PACKAGE_NAMES.some((name) => requireTargetIsModule(target, name));
 }
 
 function resolvePath(
@@ -463,7 +465,7 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
       ? value.namedChildren.find((child) => child.type === "arguments")?.namedChildren[0]?.text
       : undefined;
     if (!target) continue;
-    if (requireTargetContainsModule(target, "ReactRoblox")) {
+    if (requireTargetIsModule(target, "ReactRoblox")) {
       reactRobloxNamespaces.add(name);
       isReactFile = true;
     } else if (requireTargetIsReact(target)) {
