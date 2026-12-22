@@ -39,7 +39,6 @@ export const WHY_THEME = {
   literal: whyRgb(86, 156, 214),
   property: whyRgb(156, 220, 254),
   section: whyRgb(78, 201, 176),
-  category: whyRgb(79, 193, 255),
   gutter: whyRgb(96, 96, 96),
   activeGutter: whyRgb(244, 71, 71),
   addedBackground: whyBgRgb(36, 72, 48),
@@ -818,7 +817,7 @@ export function renderWhyDiagnostic(
   const width = Math.min(textWidth, MAX_TEXT_WIDTH);
 
   const lines: string[] = [
-    `${whySeverityPaint(colorized, diagnostic.severity, diagnostic.severity)} ${whyPaint(colorized, diagnostic.rule, WHY_ANSI.bold)}${whyPaint(colorized, " · ", WHY_ANSI.dim)}${whyPaint(colorized, diagnostic.category, WHY_THEME.category)}`,
+    `${whySeverityPaint(colorized, diagnostic.severity, diagnostic.severity)} ${whyPaint(colorized, diagnostic.rule, WHY_ANSI.bold)}${whyPaint(colorized, ` - ${diagnostic.category}`, WHY_ANSI.dim)}`,
     whyPaint(
       colorized,
       `${diagnostic.file}:${diagnostic.location.line}:${diagnostic.location.column}`,
