@@ -70,6 +70,7 @@
 
 ### Fixed
 
+- `why` accepts `file:line:column`, so you can paste a location straight from the scan output or your editor
 - Two modules with the same name, which is common in monorepos, no longer switch off the checks that follow your code between files. Requires now point to the right file whether they use `.luaurc` aliases, `@self`, relative paths or `script.Parent`
 - Packages named like `react-lua` are now recognized as React, and packages that just start with `react-`, like `react-ripple`, aren't anymore
 - Dependency lists and props wrapped in a type cast (`::`) are now checked instead of skipped

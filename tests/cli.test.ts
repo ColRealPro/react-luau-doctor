@@ -245,6 +245,13 @@ return Consumer
   expect(why.status, why.stderr).toBe(0);
   expect(why.stdout).toMatch(/react-luau\/prefer-binding-over-state-candidate/);
   expect(why.stdout).toMatch(/>\s+5\s+\|\s+local value = useObservedValue/);
+
+  const { line, column } = candidate!.location;
+  for (const position of [`${line}:${column}`, `${line}:1`]) {
+    const atColumn = run(["why", `Consumer.luau:${position}`, "--cwd", root], root);
+    expect(atColumn.status, atColumn.stderr).toBe(0);
+    expect(atColumn.stdout).toBe(why.stdout);
+  }
 });
 
 test("why reports suppressed diagnostics with the same detailed explanation", () => {

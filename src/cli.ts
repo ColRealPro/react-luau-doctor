@@ -115,7 +115,7 @@ function usage(): string {
 Usage:
   react-luau-doctor [directory] [options]
   react-luau-doctor ci <install|config|upgrade>
-  react-luau-doctor why <file:line>
+  react-luau-doctor why <file:line[:column]>
   react-luau-doctor update [--check]
   react-luau-doctor rules <command>
   react-luau-doctor skill install
@@ -920,7 +920,7 @@ function runRulesCommand(argv: string[]): void {
           "This is an example pattern, not an automatic edit. To explain a finding in your code, run:",
           width,
         ),
-        "  react-luau-doctor why <file:line>",
+        "  react-luau-doctor why <file:line[:column]>",
       );
 
       process.stdout.write(`${lines.join("\n")}\n`);
@@ -1103,7 +1103,7 @@ async function runWhy(
   onProgress?: (progress: ScanProgress) => void,
   beforeOutput?: () => void,
 ): Promise<void> {
-  const match = location.match(/^(.*):(\d+)(?::(\d+))?$/);
+  const match = location.match(/^(.*?):(\d+)(?::(\d+))?$/);
 
   if (!match) throw new Error("Location must be file:line or file:line:column");
 
@@ -1123,9 +1123,13 @@ async function runWhy(
   // terminal row as a completed progress bar.
   beforeOutput?.();
 
-  const matching = auditReport.diagnostics.filter((diagnostic) =>
+  const atColumn = auditReport.diagnostics.filter((diagnostic) =>
     whyLocationMatches(diagnostic, line, column),
   );
+
+  const matching = atColumn.length > 0
+    ? atColumn
+    : auditReport.diagnostics.filter((diagnostic) => whyLocationMatches(diagnostic, line));
 
   const visible = matching.filter(
     (diagnostic) => !isSuppressed(diagnostic.rule, diagnostic.location.line),
@@ -1395,7 +1399,7 @@ async function main(): Promise<void> {
     if (argv[0] === "why") {
       const location = argv[1];
 
-      if (!location) throw new Error("why requires file:line");
+      if (!location) throw new Error("why requires file:line or file:line:column");
 
       const { cwd, remaining } = parseCommandCwd(argv.slice(2));
       const noColor = remaining.includes("--no-color");
