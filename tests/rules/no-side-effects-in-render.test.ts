@@ -3,6 +3,68 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-side-effects-in-render", {
   valid: [
     {
+      name: "module helpers that load once or change the table a string method returned",
+      files: {
+        "Component.luau": dedent`
+          local words = require(script.Parent.words)
+          local lookup = require(script.Parent.lookup)
+          local function Component(props)
+            local parts = words(props.text)
+            return React.createElement("Frame", { Name = lookup(props.text) }, parts)
+          end
+          return Component
+        `,
+        "words.luau": dedent`
+          local function words(text)
+            local parts = text:split(" ")
+            table.insert(parts, "end")
+            return parts
+          end
+          return words
+        `,
+        "lookup.luau": dedent`
+          local cache = {}
+          local loaded = false
+          local function load()
+            if loaded then
+              return
+            end
+            loaded = true
+            cache.first = 1
+          end
+          local function lookup(text)
+            load()
+            return cache[text]
+          end
+          return lookup
+        `,
+      },
+    },
+    {
+      name: "a custom hook that keeps values in a ref under another name",
+      files: {
+        "Component.luau": dedent`
+          local useStored = require(script.Parent.useStored)
+          local function Component(props)
+            local stored = useStored(props.value)
+            return React.createElement("Frame", { Name = stored })
+          end
+          return Component
+        `,
+        "useStored.luau": dedent`
+          local React = require(script.Parent.React)
+          local useRef = React.useRef
+          local function useStored(value)
+            local ref = useRef({})
+            local values = ref.current
+            values.latest = value
+            return values.latest
+          end
+          return useStored
+        `,
+      },
+    },
+    {
       name: "a PascalCase factory that builds elements but is only called directly is not a component",
       code: dedent`
         local function CreateMenu(parent)
@@ -342,6 +404,29 @@ ruleTester("react-luau/no-side-effects-in-render", {
     },
   ],
   invalid: [
+    {
+      name: "a function in a module's returned table that changes module state",
+      files: {
+        "Component.luau": dedent`
+          local store = require(script.Parent.store)
+          local function Component(props)
+            store.visit(props.name)
+            return React.createElement("Frame")
+          end
+          return Component
+        `,
+        "store.luau": dedent`
+          local visits = 0
+          return {
+            visit = function(name)
+              visits += 1
+              print(name, visits)
+            end,
+          }
+        `,
+      },
+      errors: [{ line: 3, column: 3 }],
+    },
     {
       name: "render parents a memoized Instance, fires remotes, plays sounds and listens once",
       code: dedent`

@@ -691,6 +691,13 @@ test("only the package itself or its port counts as React", async () => {
       end
       return Other
     `,
+    "Folder.luau": dedent`
+      local Effects = require(script.Parent.React.Effects)
+      local function Folder(props)
+        Effects.useEffect(function() print(props.value) end, {})
+      end
+      return Folder
+    `,
   });
   expect(report.diagnostics.filter(d => d.rule === "react-luau/exhaustive-deps").map(d => d.file)).toEqual(["Port.luau"]);
 });
