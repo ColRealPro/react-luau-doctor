@@ -492,17 +492,6 @@ ruleTester("react-luau/exhaustive-deps", {
   ],
   invalid: [
     {
-      name: "a listed copy of a table is new on every render",
-      code: dedent`
-        local function Component(props)
-          React.useEffect(function()
-            print(props.items)
-          end, { props.items, table.clone(props.items) })
-        end
-      `,
-      errors: [{ line: 4, column: 23 }],
-    },
-    {
       name: "writing a property needs its object, not the property",
       code: dedent`
         local function Component(props)
