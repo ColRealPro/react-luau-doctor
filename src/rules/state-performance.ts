@@ -9,7 +9,7 @@ import type {
 } from "../types";
 
 import { rootIdentifier, sameNode } from "../ast/walk";
-import { moduleScope, possibleFunctions } from "../ast/called-code";
+import { moduleScope, possibleFunctions, returnedValues } from "../ast/called-code";
 import { unwrapExpression } from "../ast/local-values";
 import { copiedArguments, isPlainTable, returnsPlainTable } from "../ast/table-results";
 
@@ -114,6 +114,39 @@ function isIdentifierRead(node: SyntaxNode, name: string): boolean {
     return false;
 
   return !isTableKeyName(node);
+}
+
+function readsOnly(context: RuleContext, expression: SyntaxNode, name: string): boolean {
+  const names = [...context.walk(expression)].filter((node) => node.type === "identifier");
+  return names.length > 0 && names.every((node) => node.text === name);
+}
+
+// Setting state to its own next value, like `count + 1`, or to an empty table stores nothing worth reading,
+// so when nothing else reads the value its only purpose is another render
+function onlyForcesRender(context: RuleContext, owner: FunctionInfo, binding: StateBinding): boolean {
+  const updates: SyntaxNode[] = [];
+
+  for (const call of context.walk(owner.body!)) {
+    if (call.type !== "function_call" || context.getCallPath(call) !== binding.setterName) continue;
+
+    const [argument] = context.callArguments(call);
+    const next = argument && unwrapExpression(argument);
+    if (!next) return false;
+
+    if (next.type === "function_definition") {
+      const parameter = context.model.functionByNode.get(next.id)?.parameters[0];
+      const returned = returnedValues(next, context);
+      if (!parameter || !returned.every((value) => value && readsOnly(context, value, parameter))) return false;
+    } else if (!(next.type === "table_constructor" && next.namedChildren.length === 0) && !readsOnly(context, next, binding.valueName)) {
+      return false;
+    }
+
+    updates.push(next);
+  }
+
+  return [...context.walk(owner.body!)].every((node) =>
+    !isIdentifierRead(node, binding.valueName) ||
+    [binding.declaration, ...updates].some((range) => node.startIndex >= range.startIndex && node.endIndex <= range.endIndex));
 }
 
 function isElementExpression(
@@ -606,14 +639,9 @@ export const rerenderStateOnlyInHandlers: RuleDefinition = {
         if (binding.valueName === "_" || binding.valueName.startsWith("_"))
           continue;
 
-        if (
-          /^(set)?(?:TriggerRender|ForceUpdate|Rerender|ForceRender|Tick|Bump|BumpVersion|InvalidateRender|Refresh|Repaint)$/i.test(
-            binding.setterName,
-          )
-        )
-          continue;
-
         if (!callsSetter(context, owner, binding.setterName)) continue;
+
+        if (onlyForcesRender(context, owner, binding)) continue;
 
         if (directlyReadsValue(context, owner, binding)) continue;
 

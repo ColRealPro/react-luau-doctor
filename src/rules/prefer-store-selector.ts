@@ -1,10 +1,11 @@
 import { isPropertyName } from "../ast/captures";
-import { unwrapExpression } from "../ast/local-values";
-import { sameNode } from "../ast/walk";
+import { calledFunctions, moduleScope } from "../ast/called-code";
+import { localValueBinding, unwrapExpression } from "../ast/local-values";
+import { nodeKey, sameNode } from "../ast/walk";
 import { resolveModuleReference } from "../module-resolution";
 import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
-import { declarationNames, functionInfoForNode, identifierNode, isBindingShadowedBetween } from "./helpers";
+import { declarationNames, functionInfoForNode, identifierNode, isBindingShadowedBetween, isHookPath } from "./helpers";
 import { snapshotHookCall, type SnapshotHookCall } from "./no-snapshot-overwriting-edits";
 
 // Past a few fields a component likely depends on most of the store, and selecting each one stops paying off
@@ -112,8 +113,22 @@ function returnsOwnArgument(context: RuleContext, selector: SyntaxNode): boolean
   return values.length === 1 && unwrapExpression(values[0]).type === "identifier" && unwrapExpression(values[0]).text === parameter;
 }
 
-function finalName(path: string): string {
-  return path.split(/[.:]/).at(-1) ?? "";
+// Whether the hook keeps what an argument returns in state, which makes that argument a selector
+function readsThroughArgument(context: RuleContext, call: SyntaxNode, position: number): boolean {
+  return calledFunctions(call, moduleScope(context)).some((hook) => {
+    const inner = hook.scope.context;
+    const fn = inner.model.functionByNode.get(nodeKey(hook.node));
+    const selector = fn?.parameters[position];
+    if (!selector) return false;
+
+    const setters = new Set(inner.model.stateBindings.filter((binding) => binding.owner === fn).map((binding) => binding.setterName));
+    return [...inner.walk(fn.node)].some((node) =>
+      node.type === "function_call" && setters.has(inner.getCallPath(node) ?? "") &&
+      inner.callArguments(node).some((next) => {
+        const value = localValueBinding(inner, unwrapExpression(next))?.value ?? unwrapExpression(next);
+        return value.type === "function_call" && inner.getCallPath(value) === selector;
+      }));
+  });
 }
 
 export const preferStoreSelector: RuleDefinition = {
@@ -137,18 +152,18 @@ export const preferStoreSelector: RuleDefinition = {
 
       if (!owner?.body || !(owner.isComponent || owner.isHook)) continue;
 
-      if (/^use/.test(finalName(path)) && /select/i.test(finalName(path)) && !context.resolveCallPath(path).startsWith("React.")) {
-        const selector = context.callArguments(call).find((argument) => argument.type === "function_definition");
+      if (!isHookPath(path) || context.resolveCallPath(path).startsWith("React.")) continue;
 
-        if (selector && returnsOwnArgument(context, selector)) {
-          diagnostics.push({
-            node: selector.namedChildren.find((child) => child.type === "parameters") ?? call,
-            message: `This selector returns the whole state, so ${path}() updates on every store change`,
-            summary: "Select only the fields this component reads",
-            help: "Return the field the component needs from the selector, and call the hook once per field if it needs several",
-          });
-        }
+      const args = context.callArguments(call);
+      const position = args.findIndex((argument) => argument.type === "function_definition" && returnsOwnArgument(context, argument));
 
+      if (position >= 0 && readsThroughArgument(context, call, position)) {
+        diagnostics.push({
+          node: args[position].namedChildren.find((child) => child.type === "parameters") ?? call,
+          message: `This selector returns the whole state, so ${path}() updates on every store change`,
+          summary: "Select only the fields this component reads",
+          help: "Return the field the component needs from the selector, and call the hook once per field if it needs several",
+        });
         continue;
       }
 
@@ -162,12 +177,12 @@ export const preferStoreSelector: RuleDefinition = {
       const values = declaration.namedChildren[0]?.namedChildren.find((child) => child.type === "expression_list")?.namedChildren ?? [];
       if (names.length !== 1 || values.length !== 1 || !sameNode(hookCallIn(values[0]), call)) continue;
 
-      const snapshot = snapshotHookCall(context, call);
-      if (!snapshot) continue;
-
       const name = names[0];
       const fields = readFields(context, owner, name, declaration);
       if (!fields || fields.length === 0 || fields.length > MAX_FIELDS) continue;
+
+      const snapshot = snapshotHookCall(context, call);
+      if (!snapshot) continue;
 
       const sibling = selectorSibling(context, snapshot);
       const fieldText = listText(fields.map((field) => `${name}.${field}`));

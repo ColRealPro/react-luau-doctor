@@ -801,19 +801,6 @@ ruleTester("react-luau/prefer-binding-over-state", {
       ],
     },
     {
-      name: "binding-over-state treats motion-style onStep mirrors as strong presentation streams",
-      code: dedent`
-        local function Component(props)
-          local scale, setScale = React.useState(1)
-          React.useEffect(function() return props.motor:onStep(function(value) setScale(value) end) end, { props.motor })
-          return React.createElement("Frame", { Size = UDim2.fromScale(scale, scale) })
-        end
-      `,
-      errors: [
-        { line: 2, column: 27, message: "State scale is updated from a high-frequency callback and only feeds presentation updates that do not need React reconciliation" },
-      ],
-    },
-    {
       name: "binding-over-state recognizes continuously mutable instance-property mirrors",
       code: dedent`
         local function Component(props)

@@ -892,6 +892,19 @@ ruleTester("react-luau/exhaustive-deps", {
       ],
     },
     {
+      name: "a property read depends on the Instance only when the code shows it is one",
+      code: dedent`
+        local function useSync(target, props: { panel: Frame, frame: { Position: number } })
+          React.useEffect(function()
+            print(target:IsA("Frame") and target.Position, props.panel.Position, props.frame.Position)
+          end, {})
+        end
+      `,
+      errors: [
+        { line: 4, column: 8, message: "React.useEffect dependency table is missing props.frame.Position, props.panel, target" },
+      ],
+    },
+    {
       name: "dynamic unpack dependency tables are reported as partial-analysis suggestions",
       code: dedent`
         local function useDynamicEffect(callback, bindings)

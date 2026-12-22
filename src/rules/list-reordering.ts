@@ -2,7 +2,9 @@ import type { SyntaxNode } from "../syntax";
 import type { FunctionInfo, RuleContext, StateBinding } from "../types";
 import { localValueBinding, resolveLocalFunction, unwrapExpression } from "../ast/local-values";
 import { parameterBindingNames, sameNode, variableListTargets } from "../ast/walk";
+import { moduleScope } from "../ast/called-code";
 import { declarationNames } from "./helpers";
+import { listHelperChange } from "./list-helpers";
 import { isUnshadowedBuiltin } from "./collection-key-kind";
 
 export type ListChange = "filtered" | "sorted" | "reordered" | "inserted" | "removed";
@@ -14,25 +16,6 @@ export interface Reordering {
 
 const LOOPS = new Set(["for_statement", "while_statement", "repeat_statement"]);
 const FUNCTIONS = new Set(["function_definition", "function_declaration"]);
-
-// Helpers that return a reordered copy, matched by the verb that starts their name or the word that ends it
-const REORDERING_VERBS = new Map<string, ListChange>([["filter", "filtered"], ["sort", "sorted"], ["shuffle", "reordered"], ["reverse", "reordered"]]);
-const REORDERED_WORDS = new Map<string, ListChange>([["filtered", "filtered"], ["sorted", "sorted"], ["shuffled", "reordered"], ["reversed", "reordered"]]);
-const REMOVING_CALLS = /^(removeIndex|removeIndices|removeValue|removeValues|splice)$/i;
-
-function nameWords(name: string): string[] {
-  return name.split(/_+|(?<=[a-z0-9])(?=[A-Z])/).filter(Boolean).map((word) => word.toLowerCase());
-}
-
-function reorderingCall(path: string): ListChange | null {
-  const segments = path.split(/[.:]/);
-  const name = segments.at(-1) ?? "";
-  if (segments[0] === "table" || segments.some((segment) => /^(dictionary|dict|set|map)$/i.test(segment))) return null;
-  if (REMOVING_CALLS.test(name)) return "removed";
-
-  const words = nameWords(name);
-  return REORDERING_VERBS.get(words[0] ?? "") ?? REORDERED_WORDS.get(words.at(-1) ?? "") ?? null;
-}
 
 function functionReturns(context: RuleContext, fn: FunctionInfo): Array<{ value: SyntaxNode; statement: SyntaxNode }> {
   if (!fn.body) return [];
@@ -146,7 +129,7 @@ function bindingSite(node: SyntaxNode): BindingSite | null {
 }
 
 // Random values differ on every call, so code that reads them never repeats the same order
-function isRandomSource(node: SyntaxNode): boolean {
+export function isRandomSource(node: SyntaxNode): boolean {
   if (node.text === "Random") return !bindingSite(node);
   const parent = node.parent;
   return node.text === "math" && parent?.type === "dot_index_expression" && parent.namedChildren[1]?.text === "random" && !bindingSite(node);
@@ -279,17 +262,18 @@ export function listReorderingResolver(context: RuleContext): (expression: Synta
       return fn ? functionReturns(context, fn).flatMap(({ value, statement }) => resolve(value, statement, seen)) : [];
     }
 
-    const change = reorderingCall(path);
-    if (change) {
-      const upstream = args[0] ? resolve(args[0], node, seen) : [];
-      // Reordering constants the same way on every render gives the same order, but a shuffle never does
-      const varies = /shuffle/i.test(path) || readsRenderValues(context, args, node.startIndex);
-      return varies ? [{ change, node }, ...upstream] : upstream;
-    }
-
     const name = node.childForFieldName("name");
     const fn = name && resolveLocalFunction(context, name);
-    if (!fn || fn.isComponent) return [];
+    if (!fn) {
+      const helper = listHelperChange(node, moduleScope(context));
+      if (!helper) return [];
+
+      const upstream = args[0] ? resolve(args[0], node, seen) : [];
+      // Reordering constants the same way on every render gives the same order
+      const varies = helper.random || readsRenderValues(context, args, node.startIndex);
+      return varies ? [{ change: helper.change, node }, ...upstream] : upstream;
+    }
+    if (fn.isComponent) return [];
 
     // A module helper given only constants returns the same order on every render, unless it reads randomness
     const random = [...context.walk(fn.node)].some((candidate) => candidate.type === "identifier" && isRandomSource(candidate));

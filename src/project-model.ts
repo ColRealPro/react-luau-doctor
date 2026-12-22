@@ -24,10 +24,7 @@ import type {
 } from "./types";
 
 const EXTERNAL_UPDATE_SOURCE =
-  /(?::|\.)(?:Connect|Once|Subscribe|Observe|Listen|Watch|onStep|onUpdate|onChange|onChanged)\s*\(|\b(?:subscribe|observe|listen|watch|onStep|onUpdate|onChange|onChanged)[A-Za-z0-9_]*\s*\(|GetPropertyChangedSignal\s*\(|GetAttributeChangedSignal\s*\(|\.Changed\b/i;
-
-const SEMANTIC_SNAPSHOT_EXPRESSION =
-  /\b(?:getState|getSnapshot|snapshot|selector|select|table\s*\.\s*(?:clone|freeze|move))\b|(?:\.|\[\s*["'])State(?:\b|["']\s*\])/i;
+  /:Connect\s*\(|GetPropertyChangedSignal\s*\(|GetAttributeChangedSignal\s*\(/;
 
 const PURE_MIRROR_EXPRESSION_ROOTS = new Set([
   "math",
@@ -56,9 +53,6 @@ const PURE_MIRROR_EXPRESSION_ROOTS = new Set([
   "nil",
 ]);
 
-const CALLBACK_PARAMETER_NAME =
-  /^(?:callback|handler|listener|subscriber|observer|effect|fn)$/i;
-
 interface SourceRecord extends ModuleIdentity, RequireOrigin {
   source: string;
   // `source` with strings and comments blanked, keeping every offset
@@ -76,7 +70,6 @@ export interface ProjectModelModuleAnalysis {
   loadTimeExportFields?: Set<string>;
   conditionalHookMode?: ConditionalHookModeSummary;
   componentExport?: ComponentExportSummary;
-  snapshotHook?: string;
   declaredMethods: Map<string, Set<string>>;
 }
 
@@ -698,15 +691,12 @@ function findExternalCallbackFunction(
 
     if (!parameterName) continue;
 
-    const functionTyped = /->/.test(parameter);
-    const semanticallyNamed = CALLBACK_PARAMETER_NAME.test(parameterName);
-
-    const used = new RegExp(
-      `\\b${parameterName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`,
+    // Calling a parameter or connecting it to a signal shows it is a callback
+    const calledOrConnected = new RegExp(
+      `(?:^|[^\\w.:])${parameterName}\\s*\\(|:Connect\\s*\\(\\s*${parameterName}\\b`,
     ).test(source);
 
-    if (used && (functionTyped || semanticallyNamed))
-      callbackParameterIndexes.push(index);
+    if (calledOrConnected) callbackParameterIndexes.push(index);
   }
 
   if (callbackParameterIndexes.length === 0) return null;
@@ -714,14 +704,8 @@ function findExternalCallbackFunction(
   return {
     name,
     callbackParameterIndexes,
-    highFrequency:
-      sourceHasHighFrequencyRobloxEvent(source) ||
-      sourceHasLikelyContinuousSubscription(source),
+    highFrequency: sourceHasHighFrequencyRobloxEvent(source),
   };
-}
-
-function sourceHasLikelyContinuousSubscription(source: string): boolean {
-  return /(?::|\.)onStep\s*\(/i.test(source);
 }
 
 function expressionReferencesName(expression: string, name: string): boolean {
@@ -755,14 +739,14 @@ function subscriptionMirrorConfidence(
   // Passing the React setter directly to a persistent subscription is the
   // clearest possible "external value -> React state" mirror shape.
   const directSetter = new RegExp(
-    `(?::|\\.)(Connect|Subscribe|Observe|Listen|Watch|onStep|onUpdate|onChange|onChanged)\\s*\\(\\s*${escapedSetter}\\b`,
+    `:Connect\\s*\\(\\s*${escapedSetter}\\b`,
     "i",
   );
 
   if (directSetter.test(source)) return "strong";
 
   const callbackPattern = new RegExp(
-    `(?::|\\.)(Connect|Subscribe|Observe|Listen|Watch|onStep|onUpdate|onChange|onChanged)\\s*\\(\\s*function\\s*\\(([^)]*)\\)[\\s\\S]{0,2400}?\\b${escapedSetter}\\s*\\(`,
+    `:Connect\\s*\\(\\s*function\\s*\\(([^)]*)\\)[\\s\\S]{0,2400}?\\b${escapedSetter}\\s*\\(`,
     "gi",
   );
 
@@ -771,7 +755,7 @@ function subscriptionMirrorConfidence(
   for (const match of source.matchAll(callbackPattern)) {
     if (match.index === undefined) continue;
 
-    const callbackParameters = splitTopLevelParameters(match[2] ?? "")
+    const callbackParameters = splitTopLevelParameters(match[1] ?? "")
       .map(parameterName)
       .filter((name): name is string => Boolean(name));
 
@@ -794,8 +778,6 @@ function subscriptionMirrorConfidence(
       isLiteralStateTransitionExpression(expression)
     )
       continue;
-
-    if (SEMANTIC_SNAPSHOT_EXPRESSION.test(expression)) continue;
 
     if (
       callbackParameters.some((name) =>
@@ -847,15 +829,13 @@ function findBindingCandidateHook(
   const setterCalled = new RegExp(`\\b${escapedSetter}\\s*\\(`).test(source);
 
   const setterPassedToSubscription = new RegExp(
-    `(?::|\\.)(?:Connect|Once|Subscribe|Observe|Listen|Watch)\\s*\\(\\s*${escapedSetter}\\b`,
+    `:Connect\\s*\\(\\s*${escapedSetter}\\b`,
     "i",
   ).test(source);
 
   if (!setterCalled && !setterPassedToSubscription) return null;
 
-  const highFrequency =
-    sourceHasHighFrequencyRobloxEvent(source) ||
-    sourceHasLikelyContinuousSubscription(source);
+  const highFrequency = sourceHasHighFrequencyRobloxEvent(source);
   const external = highFrequency || EXTERNAL_UPDATE_SOURCE.test(source);
 
   if (!external) return null;
@@ -983,76 +963,6 @@ function findDerivedBindingCandidateHook(
       sourceKind: "derived-external-state",
       mirrorConfidence: summary.mirrorConfidence,
     };
-  }
-
-  return null;
-}
-
-// Method calls are left out so Instance:Clone() is not mistaken for a table copy
-const SNAPSHOT_COPY_CALL =
-  /^(?:[A-Za-z_][A-Za-z0-9_]*\s*\.\s*)*(?:clone|copy|deepCopy|deepClone|shallowCopy)\s*\(/i;
-
-// A hook whose subscription stores a copied table hands out a new identity on every
-// change, even when the fields a consumer reads are unchanged
-export function hookReturnsStoreCopies(source: string, hookName: string): boolean {
-  if (!EXTERNAL_UPDATE_SOURCE.test(source)) return false;
-
-  const pairs: Array<{ valueName: string; setterName: string }> = [
-    ...source.matchAll(
-      /\blocal\s+([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:React\.)?useState\s*\(/g,
-    ),
-  ].map((match) => ({ valueName: match[1], setterName: match[2] }));
-
-  const dualMode = findDualModeBindingStatePair(source, hookName);
-
-  if (dualMode) pairs.push(dualMode);
-
-  for (const { valueName, setterName } of pairs) {
-    if (!new RegExp(`\\breturn\\s+${valueName}\\b`).test(source)) continue;
-
-    for (const match of source.matchAll(new RegExp(`\\b${setterName}\\s*\\(`, "g"))) {
-      const argumentsText = extractCallArguments(source, match.index + match[0].length - 1);
-      const value = splitTopLevelParameters(argumentsText ?? "")[0]?.trim() ?? "";
-
-      if (SNAPSHOT_COPY_CALL.test(value)) return true;
-    }
-  }
-
-  return false;
-}
-
-function findSnapshotHook(source: string): string | null {
-  const exported = exportedHookName(source);
-
-  return exported && hookReturnsStoreCopies(source, exported) ? exported : null;
-}
-
-function findForwardedSnapshotHook(
-  source: string,
-  origin: RequireOrigin,
-  snapshotHooks: Map<string, string>,
-): string | null {
-  const exported = exportedHookName(source);
-
-  if (!exported) return null;
-
-  const requirePattern =
-    /\blocal\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*require\s*\((.*?)\)/gs;
-
-  for (const match of source.matchAll(requirePattern)) {
-    const localName = match[1];
-
-    if (!resolveModuleReference(normalizeRequireTarget(match[2], origin), snapshotHooks))
-      continue;
-
-    if (new RegExp(`\\breturn\\s+${localName}\\s*\\(`).test(source)) return exported;
-
-    for (const result of source.matchAll(
-      new RegExp(`\\blocal\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*${localName}\\s*\\(`, "g"),
-    )) {
-      if (new RegExp(`\\breturn\\s+${result[1]}\\s*(?:::[^\\n]*)?$`, "m").test(source))
-        return exported;
-    }
   }
 
   return null;
@@ -1987,7 +1897,6 @@ export function buildProjectModel(
       loadTimeExportFields: findLoadTimeExportFields(record.code) ?? undefined,
       conditionalHookMode: findConditionalHookMode(source) ?? undefined,
       componentExport: findComponentExport(source) ?? undefined,
-      snapshotHook: findSnapshotHook(source) ?? undefined,
       declaredMethods: findDeclaredMethods(source),
     };
 
@@ -2011,7 +1920,6 @@ export function buildProjectModel(
   const staticIterationTablesByModule = new Map<string, Set<string>>();
   const loadTimeFieldsByModule = new Map<string, Set<string>>();
   const componentExportsByModule = new Map<string, ComponentExportSummary>();
-  const snapshotHooksByModule = new Map<string, string>();
   const conditionalHookModesByModule = new Map<
     string,
     ConditionalHookModeSummary
@@ -2051,7 +1959,6 @@ export function buildProjectModel(
     if (analysis.componentExport)
       componentExportsByModule.set(id, { ...analysis.componentExport });
 
-    if (analysis.snapshotHook) snapshotHooksByModule.set(id, analysis.snapshotHook);
 
     if (analysis.conditionalHookMode)
       conditionalHookModesByModule.set(id, {
@@ -2106,24 +2013,6 @@ export function buildProjectModel(
     }
   }
 
-  changed = snapshotHooksByModule.size > 0;
-
-  while (changed) {
-    changed = false;
-    const aliases = buildUniqueFeatureAliases(records, snapshotHooksByModule);
-
-    for (const record of records) {
-      if (snapshotHooksByModule.has(record.id)) continue;
-
-      const forwarded = findForwardedSnapshotHook(record.source, record, aliases);
-
-      if (!forwarded) continue;
-
-      snapshotHooksByModule.set(record.id, forwarded);
-      changed = true;
-    }
-  }
-
   return {
     memoizedModules: buildUniqueFeatureAliases(records, memoizedByModule),
     bindingCandidateHooks: buildUniqueFeatureAliases(
@@ -2153,7 +2042,6 @@ export function buildProjectModel(
     conditionalHookModes,
     reactHookModules,
     componentExports: buildUniqueFeatureAliases(records, componentExportsByModule),
-    snapshotHooks: buildUniqueFeatureAliases(records, snapshotHooksByModule),
     sourceEffects: new Map(),
   };
 }

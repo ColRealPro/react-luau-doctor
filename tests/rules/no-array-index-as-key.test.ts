@@ -158,16 +158,38 @@ ruleTester("react-luau/no-array-index-as-key", {
       `,
     },
     {
-      name: "filtered dictionaries keep their keys",
-      code: dedent`
-        local function Component(props)
-          local children = {}
-          for id, item in Sift.Dictionary.filter(props.items, isVisible) do
-            children[id] = React.createElement(Row, { item = item })
+      name: "helpers that keep every item under its own key, whatever they are called",
+      files: {
+        "Component.luau": dedent`
+          local Tables = require(script.Parent.Tables)
+          local function Component(props)
+            local children = {}
+            for id, item in Tables.filter(props.items, isVisible) do
+              children[id] = React.createElement(Row, { item = item })
+            end
+            for i, item in Tables.sort(props.items) do
+              children[i] = React.createElement(Row, { item = item })
+            end
+            return React.createElement("Frame", nil, children)
           end
-          return React.createElement("Frame", nil, children)
-        end
-      `,
+        `,
+        "Tables.luau": dedent`
+          local Tables = {}
+          function Tables.filter(source, callback)
+            local new = {}
+            for key, value in source do
+              if callback(value) then new[key] = value end
+            end
+            return new
+          end
+          function Tables.sort(source)
+            local new = {}
+            for i, value in source do new[i] = value end
+            return new
+          end
+          return Tables
+        `,
+      },
     },
     {
       name: "string-keyed lists are not positions",
@@ -177,18 +199,6 @@ ruleTester("react-luau/no-array-index-as-key", {
           local children = {}
           for key, item in items do
             children[key] = React.createElement(Row, { item = item })
-          end
-          return React.createElement("Frame", nil, children)
-        end
-      `,
-    },
-    {
-      name: "helpers named after an unchanged order do not reorder",
-      code: dedent`
-        local function Component(props)
-          local children = {}
-          for i, item in ipairs(unsorted(props.items)) do
-            children[i] = React.createElement(Row, { item = item })
           end
           return React.createElement("Frame", nil, children)
         end
@@ -258,17 +268,62 @@ ruleTester("react-luau/no-array-index-as-key", {
       errors: [{ line: 10, column: 14, message: "Loop index i is the child key in a list that gets sorted" }],
     },
     {
-      name: "explicit key prop from a reordered library helper",
-      code: dedent`
-        local function Component(props)
-          local children = {}
-          for i, item in ipairs(Sift.Array.filter(props.items, isVisible)) do
-            children[item.id] = React.createElement(Row, { key = i })
+      name: "helpers in other modules that move items, whatever they are called",
+      files: {
+        "Component.luau": dedent`
+          local Lists = require(script.Parent.Lists)
+          local function Component(props)
+            local children = {}
+            for i, item in Lists.pick(props.items, isVisible) do
+              children[item.id] = React.createElement(Row, { key = i })
+            end
+            for i, item in Lists.flip(props.items) do
+              children[item.id] = React.createElement(Row, { key = i })
+            end
+            for i, item in Lists.arrange(props.items) do
+              children[item.id] = React.createElement(Row, { key = i })
+            end
+            return React.createElement("Frame", nil, children)
           end
-          return React.createElement("Frame", nil, children)
-        end
-      `,
-      errors: [{ line: 4, column: 58, message: "Loop index i is the child key in a list that gets filtered" }],
+        `,
+        "Lists.luau": dedent`
+          local Lists = {}
+          function Lists.pick(list, callback)
+            local new, index = {}, 1
+            for i = 1, #list do
+              if callback(list[i]) then
+                new[index] = list[i]
+                index += 1
+              end
+            end
+            return new
+          end
+          function Lists.flip(list)
+            local new = {}
+            local top = #list + 1
+            for i = 1, #list do
+              new[i] = list[top - i]
+            end
+            return new
+          end
+          function Lists.copy(list)
+            local new = {}
+            for i, value in list do new[i] = value end
+            return new
+          end
+          function Lists.arrange(list)
+            local new = Lists.copy(list)
+            table.sort(new)
+            return new
+          end
+          return Lists
+        `,
+      },
+      errors: [
+        { file: "Component.luau", line: 5, message: "Loop index i is the child key in a list that gets filtered" },
+        { file: "Component.luau", line: 8, message: "Loop index i is the child key in a list that gets reordered" },
+        { file: "Component.luau", line: 11, message: "Loop index i is the child key in a list that gets sorted" },
+      ],
     },
     {
       name: "state list shifted by inserts at the front",

@@ -1,7 +1,8 @@
 import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { normalizeExpressionText, sameNode } from "../ast/walk";
-import { normalizeRequireTarget, resolveModuleReference } from "../module-resolution";
-import { hookReturnsStoreCopies } from "../project-model";
+import { calledFunctions, moduleScope } from "../ast/called-code";
+import { returnsStoreCopies } from "../ast/store-copies";
+import { normalizeRequireTarget } from "../module-resolution";
 import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition, StateBinding } from "../types";
 
@@ -55,23 +56,16 @@ export function snapshotHookCall(context: RuleContext, call: SyntaxNode): Snapsh
 
   if (callee?.type !== "identifier") return null;
 
-  const hook = resolveLocalValue(context, callee);
-  if (!hook || hook.returnIndex !== 0) return null;
+  const path = context.resolveCallPath(callee.text);
+  if (!isHookPath(path) || path.startsWith("React.")) return null;
 
-  const local = context.model.functionByNode.get(hook.value.id);
+  const [hook] = calledFunctions(call, moduleScope(context));
+  if (!hook || !returnsStoreCopies(hook)) return null;
 
-  if (local)
-    return local.isHook && local.name && hookReturnsStoreCopies(local.node.text, local.name)
-      ? { hook: local.name, module: null }
-      : null;
+  const required = resolveLocalValue(context, callee)?.value;
+  const target = required && context.getCallPath(required) === "require" ? context.callArguments(required)[0] : null;
 
-  if (context.getCallPath(hook.value) !== "require") return null;
-
-  const target = context.callArguments(hook.value)[0];
-  const module = target ? normalizeRequireTarget(target.text, context) : null;
-  const name = module ? resolveModuleReference(module, context.project.snapshotHooks) : null;
-
-  return name ? { hook: name, module } : null;
+  return { hook: callee.text, module: target ? normalizeRequireTarget(target.text, context) : null };
 }
 
 function snapshotHookName(context: RuleContext, dependency: SyntaxNode): string | null {
@@ -337,13 +331,6 @@ export const noSnapshotOverwritingEdits: RuleDefinition = {
       const deps = rawDeps && unwrapExpression(rawDeps);
       if (deps?.type !== "table_constructor") continue;
 
-      const dependencies = dependencyExpressions(deps);
-      const snapshots = dependencies
-        .map((dependency) => ({ dependency, hook: snapshotHookName(context, dependency) }))
-        .filter((entry): entry is { dependency: SyntaxNode; hook: string } => entry.hook !== null);
-
-      if (snapshots.length === 0) continue;
-
       const owner = context.nearestFunction(call);
       const effect = functionInfoForNode(context, callback ?? null);
 
@@ -361,6 +348,13 @@ export const noSnapshotOverwritingEdits: RuleDefinition = {
       );
 
       if (setterCalls.length === 0) continue;
+
+      const dependencies = dependencyExpressions(deps);
+      const snapshots = dependencies
+        .map((dependency) => ({ dependency, hook: snapshotHookName(context, dependency) }))
+        .filter((entry): entry is { dependency: SyntaxNode; hook: string } => entry.hook !== null);
+
+      if (snapshots.length === 0) continue;
 
       const written = new Set(setterCalls.map((node) => bindings.get(context.getCallPath(node)!)!.valueName));
       const edits = new Map<string, string[]>();

@@ -4,6 +4,7 @@ import { calledHookSummary, forwardedParameters } from "../ast/hook-returns";
 import { isRenderCreatedBinding } from "../ast/value-identity";
 import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode, variableListTargets } from "../ast/walk";
 import { mutableDependencyBase } from "../roblox-semantics";
+import { instancePaths } from "./instance-props";
 import { callNameNode, declarationNames, dependencyExpressions, tableStartNode } from "./helpers";
 import { HOOK_ARGUMENTS, resolveDependencyTable } from "./dependency-tables";
 import { resolveLocalFunction, resolveLocalValue, unwrapExpression } from "../ast/local-values";
@@ -667,6 +668,7 @@ export const exhaustiveDeps: RuleDefinition = {
     const memoizedProducersByOwner = new Map<number, Map<string, Set<string>>>();
     const transparentAliasesByOwner = new Map<number, Map<string, string>>();
     const stableVariablesByOwner = new Map<number, Set<string>>();
+    const mutableRootsByOwner = new Map<number, Set<string>>();
     const contractsByOwner = new Map<number, { deps: Set<string>; callbacks: Set<string> }>();
 
     interface Check {
@@ -691,7 +693,11 @@ export const exhaustiveDeps: RuleDefinition = {
         ]);
         stableVariablesByOwner.set(ownerKey, stableVariables);
       }
-      const externallyMutableRoots = context.model.externalMutableVariablesByFunction.get(ownerKey) ?? new Set<string>();
+      let externallyMutableRoots = mutableRootsByOwner.get(ownerKey);
+      if (!externallyMutableRoots) {
+        externallyMutableRoots = new Set([...context.model.externalMutableVariablesByFunction.get(ownerKey) ?? [], ...instancePaths(context, owner)]);
+        mutableRootsByOwner.set(ownerKey, externallyMutableRoots);
+      }
       let transparentAliases = transparentAliasesByOwner.get(ownerKey);
       if (!transparentAliases) {
         transparentAliases = immutableTransparentAliases(owner, context);

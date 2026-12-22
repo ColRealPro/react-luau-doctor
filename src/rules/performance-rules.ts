@@ -48,7 +48,7 @@ import {
 const STATIC_DISCOVERY = /(?::|\.)(GetChildren|GetDescendants)$/;
 
 const PURE_TRIVIAL_CALLS =
-  /^(?:tostring|tonumber|type|typeof|math\.[A-Za-z_][A-Za-z0-9_]*|string\.(?:lower|upper|format|len)|Color3\.(?:new|fromRGB|fromHSV)|Vector[23]\.new|UDim2?\.(?:new|fromOffset|fromScale)|CFrame\.new)$/;
+  /^(?:tostring|tonumber|type|typeof|math\.(?!random)[A-Za-z_][A-Za-z0-9_]*|string\.(?:lower|upper|format|len)|Color3\.(?:new|fromRGB|fromHSV)|Vector[23]\.new|UDim2?\.(?:new|fromOffset|fromScale)|CFrame\.new)$/;
 
 function declarationForCall(call: SyntaxNode): SyntaxNode | null {
   let current: SyntaxNode | null = call.parent;
@@ -720,9 +720,6 @@ function isTrivialMemoExpression(
 
     calls += 1;
     const path = context.resolveCallPath(context.getCallPath(node) ?? "");
-
-    if (/random|GenerateGUID|GetServerTimeNow|tick|time|clock/i.test(path))
-      return false;
 
     if (!PURE_TRIVIAL_CALLS.test(path)) return false;
   }

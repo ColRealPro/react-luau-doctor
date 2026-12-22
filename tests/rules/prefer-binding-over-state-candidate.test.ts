@@ -3,6 +3,21 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/prefer-binding-over-state-candidate", {
   valid: [
     {
+      name: "a prop name does not show what an unresolved child does with it",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local UnknownChild = require(script.Parent.UnknownChild)
+        local function Consumer()
+          local rotation, setRotation = React.useState(0)
+          React.useEffect(function()
+            RunService.RenderStepped:Connect(setRotation)
+          end, {})
+          return React.createElement(UnknownChild, { Rotation = rotation })
+        end
+      `,
+      config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
+    },
+    {
       name: "binding-over-state follows proven bindable props through custom components",
       files: {
         "Consumer.luau": dedent`
@@ -229,24 +244,6 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
         { file: "Consumer.luau", line: 3, column: 33, message: "State position mirrors an external reactive value and only feeds presentation updates, but Doctor cannot prove the source changes frequently enough for Binding to be clearly preferable", severity: "suggestion" },
-      ],
-    },
-    {
-      name: "binding candidate keeps unresolved visual custom props optional",
-      code: dedent`
-        local RunService = game:GetService("RunService")
-        local UnknownChild = require(script.Parent.UnknownChild)
-        local function Consumer()
-          local rotation, setRotation = React.useState(0)
-          React.useEffect(function()
-            RunService.RenderStepped:Connect(setRotation)
-          end, {})
-          return React.createElement(UnknownChild, { Rotation = rotation })
-        end
-      `,
-      config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
-      errors: [
-        { file: "Component.luau", line: 4, column: 33, message: "State rotation has presentation-oriented consumers, but other uses still appear to need React reconciliation", severity: "suggestion" },
       ],
     },
     {

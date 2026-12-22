@@ -109,6 +109,21 @@ const YIELDING_ENGINE_MEMBERS = new Set([
   "GetPlayerPlaceInstanceAsync",
 ]);
 
+// Properties only Roblox Instances have, so reading one shows what the value is
+const INSTANCE_ONLY_LEAFS = new Set([
+  "AbsolutePosition",
+  "AbsoluteRotation",
+  "AbsoluteSize",
+  "AssemblyAngularVelocity",
+  "AssemblyLinearVelocity",
+  "CFrame",
+  "CurrentCamera",
+  "TextBounds",
+  "ViewportSize",
+  "WorldCFrame",
+  "WorldPosition",
+]);
+
 const ROBLOX_MUTABLE_LEAFS = new Set([
   "AbsolutePosition",
   "AbsoluteRotation",
@@ -461,6 +476,7 @@ export function mutableDependencyBase(path: string, externallyMutableRoots: Set<
   const ownerPath = segments.slice(0, mutableIndex).join(".");
   const mutableLeaf = segments[mutableIndex];
   const signalLike = /(?:Changed|Began|Ended|Focused|Heartbeat|Stepped|PreRender|PreSimulation)$/.test(mutableLeaf);
-  const objectLike = /(?:instance|attachment|camera|mouse|frame|gui|part|value|humanoid|sound|tween|workspace|root|viewport)/i.test(ownerPath);
-  return signalLike || objectLike ? ownerPath : null;
+  // A component can take a prop with one of these names, so a direct parameter needs more proof
+  const instanceOnly = mutableIndex > 1 && INSTANCE_ONLY_LEAFS.has(mutableLeaf);
+  return signalLike || instanceOnly || externallyMutableRoots.has(ownerPath) ? ownerPath : null;
 }

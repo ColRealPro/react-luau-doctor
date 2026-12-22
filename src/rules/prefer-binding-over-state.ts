@@ -15,6 +15,8 @@ import type {
   StateBinding,
 } from "../types";
 
+import { returnedValues } from "../ast/called-code";
+import { localValueBinding, unwrapExpression } from "../ast/local-values";
 import { sameNode } from "../ast/walk";
 
 import {
@@ -28,15 +30,9 @@ import {
   fieldName,
   fieldValue,
   isBindingShadowedBetween,
+  isEffectPath,
 } from "./helpers";
 
-const EXTERNAL_CALLBACK =
-  /(?:^|[.:])(?:Connect|Subscribe|Observe|Listen|Watch|onStep|onUpdate|onChange|onChanged)$/i;
-
-const PERSISTENT_MIRROR_CALLBACK =
-  /(?:^|[.:])(?:Connect|Subscribe|Observe|Listen|Watch|onStep|onUpdate|onChange|onChanged)$/i;
-
-const LIKELY_CONTINUOUS_CALLBACK = /(?:^|[.:])onStep$/i;
 const NON_BINDABLE_HOST_FIELDS = new Set(["ref", "key", "children"]);
 
 function replaceWithinNode(
@@ -295,9 +291,6 @@ const LIKELY_CONTINUOUS_PROPERTIES = new Set([
   "PlaybackLoudness",
   "TimePosition",
 ]);
-
-const SEMANTIC_SNAPSHOT_EXPRESSION =
-  /\b(?:getState|getSnapshot|snapshot|selector|select|table\s*\.\s*(?:clone|freeze|move))\b|(?:\.|\[\s*["'])State(?:\b|["']\s*\])/i;
 
 function isBindingMapSafeCall(call: SyntaxNode, context: RuleContext): boolean {
   if (call.type !== "function_call") return false;
@@ -953,24 +946,44 @@ function mergeSourceEvidence(
     target.hostFeedbackProperties.add(property);
 }
 
+// An effect returns what stops a subscription, so a call whose result it hands to React as cleanup subscribed
+function isSubscription(call: SyntaxNode, context: RuleContext): boolean {
+  const path = context.getCallPath(call) ?? "";
+  if (path.endsWith(":Connect")) return true;
+  if (path.endsWith(":Once") || context.resolveCallPath(path).startsWith("React.")) return false;
+
+  const effect = context.nearestFunction(call);
+  const receiver = effect?.node.parent?.parent;
+  if (receiver?.type !== "function_call" || !isEffectPath(context.resolveCallPath(context.getCallPath(receiver) ?? ""))) return false;
+
+  return returnedValues(effect!.node, context).some((returned) => {
+    if (!returned) return false;
+
+    const cleanup = unwrapExpression(returned);
+    if (localCallValue(cleanup, context)?.id === call.id) return true;
+
+    return cleanup.type === "function_definition" && [...context.walk(cleanup)].some((node) =>
+      node.type === "function_call" && localCallValue(node.childForFieldName("name"), context)?.id === call.id);
+  });
+}
+
+function localCallValue(node: SyntaxNode | null, context: RuleContext): SyntaxNode | null {
+  const value = node && (localValueBinding(context, node)?.value ?? node);
+  return value?.type === "function_call" ? value : null;
+}
+
 function callbackSource(
   call: SyntaxNode,
   context: RuleContext,
 ): CallbackSourceEvidence | null {
-  const normalized = (context.getCallPath(call) ?? "").replace(/\s+/g, "");
-
-  const highFrequency =
-    isHighFrequencyRobloxCall(call, context) ||
-    LIKELY_CONTINUOUS_CALLBACK.test(normalized);
+  const highFrequency = isHighFrequencyRobloxCall(call, context);
 
   const hostFeedbackProperty = propertyChangedSignalProperty(call.text);
-  const final = normalized.split(/[.:]/).at(-1) ?? normalized;
 
   const external =
     highFrequency ||
     Boolean(hostFeedbackProperty) ||
-    EXTERNAL_CALLBACK.test(normalized) ||
-    EXTERNAL_CALLBACK.test(final);
+    isSubscription(call, context);
 
   if (!external) return null;
 
@@ -1127,10 +1140,6 @@ function isLiteralStateTransition(node: SyntaxNode | undefined): boolean {
   return /^(?:true|false|nil|[-+]?\d+(?:\.\d+)?|["'][^"']*["'])$/.test(text);
 }
 
-function isSemanticSnapshotExpression(node: SyntaxNode | undefined): boolean {
-  return Boolean(node && SEMANTIC_SNAPSHOT_EXPRESSION.test(node.text));
-}
-
 function expressionReferencesCallbackParameter(
   expression: SyntaxNode,
   callback: FunctionInfo,
@@ -1270,7 +1279,6 @@ function setterCallMirrorConfidence(
       : "none";
   }
 
-  if (isSemanticSnapshotExpression(value)) return "none";
 
   if (expressionReferencesCallbackParameter(value, callback, context))
     return "strong";
@@ -1374,8 +1382,6 @@ function bindingUpdateEvidence(
 
     if (!setterArg) continue;
 
-    const normalized = (context.getCallPath(node) ?? "").replace(/\s+/g, "");
-
     const imported = importedCallbackSource(
       node,
       setterArg,
@@ -1384,10 +1390,7 @@ function bindingUpdateEvidence(
     );
 
     const source =
-      imported ??
-      (PERSISTENT_MIRROR_CALLBACK.test(normalized)
-        ? callbackSource(node, context)
-        : null);
+      imported ?? callbackSource(node, context);
 
     if (!source) continue;
 
@@ -1573,15 +1576,11 @@ interface BindingUsageSummary {
   reads: number;
   compatible: number;
   customComponent: number;
-  visualCustomComponent: number;
   reconciledCustomComponent: number;
   effect: number;
   structural: number;
   unknown: number;
 }
-
-const LIKELY_VISUAL_PROP =
-  /(?:position|size|rotation|transparency|opacity|color|image|text|anchor|visible|enabled|layout|scale|offset|zindex|canvas|viewport|cframe|width|height|radius|stroke|padding|spacing|angle|alpha|progress)/i;
 
 function createElementPropUsage(
   node: SyntaxNode,
@@ -1747,7 +1746,6 @@ function bindingUsageSummary(
     reads: 0,
     compatible: 0,
     customComponent: 0,
-    visualCustomComponent: 0,
     reconciledCustomComponent: 0,
     effect: 0,
     structural: 0,
@@ -1786,7 +1784,6 @@ function bindingUsageSummary(
           summary.reads += derived.reads;
           summary.compatible += derived.compatible;
           summary.customComponent += derived.customComponent;
-          summary.visualCustomComponent += derived.visualCustomComponent;
           summary.reconciledCustomComponent +=
             derived.reconciledCustomComponent;
           summary.effect += derived.effect;
@@ -1819,7 +1816,6 @@ function bindingUsageSummary(
           summary.reads += derived.reads + 1;
           summary.compatible += derived.compatible;
           summary.customComponent += derived.customComponent;
-          summary.visualCustomComponent += derived.visualCustomComponent;
           summary.reconciledCustomComponent +=
             derived.reconciledCustomComponent;
           summary.effect += derived.effect;
@@ -1843,11 +1839,6 @@ function bindingUsageSummary(
         compatibleComponentProps.has(customComponentUsage.component)
       ) {
         summary.reconciledCustomComponent += 1;
-      } else if (
-        customComponentUsage &&
-        LIKELY_VISUAL_PROP.test(customComponentUsage.property)
-      ) {
-        summary.visualCustomComponent += 1;
       }
     } else if (kind === "effect") summary.effect += 1;
     else if (kind === "structural") summary.structural += 1;
@@ -1860,7 +1851,7 @@ function bindingUsageSummary(
 function hasCandidatePresentationEvidence(
   summary: BindingUsageSummary,
 ): boolean {
-  return summary.compatible > 0 || summary.visualCustomComponent > 0;
+  return summary.compatible > 0;
 }
 
 function isPresentationOnly(summary: BindingUsageSummary): boolean {

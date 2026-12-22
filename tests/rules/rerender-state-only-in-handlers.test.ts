@@ -3,6 +3,25 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/rerender-state-only-in-handlers", {
   valid: [
     {
+      name: "state that only exists to render again, whatever it is called",
+      code: dedent`
+        local function Component(props)
+          local version, setVersion = React.useState(0)
+          local token, setToken = React.useState({})
+          local flipped, setFlipped = React.useState(false)
+          React.useEffect(function()
+            local connection = props.signal:Connect(function()
+              setVersion(function(previous) return previous + 1 end)
+              setToken({})
+              setFlipped(not flipped)
+            end)
+            return function() connection:Disconnect() end
+          end, { props.signal })
+          return React.createElement("Frame")
+        end
+      `,
+    },
+    {
       name: "state is read by render as well as event callbacks",
       code: dedent`
         local function buildInitialItems()
@@ -55,6 +74,20 @@ ruleTester("react-luau/rerender-state-only-in-handlers", {
     },
   ],
   invalid: [
+    {
+      name: "a setter named like a rerender still stores a value nothing renders",
+      code: dedent`
+        local function Component(props)
+          local latest, forceUpdate = React.useState(nil)
+          React.useEffect(function()
+            local connection = props.signal:Connect(function(value) forceUpdate(value) end)
+            return function() connection:Disconnect() end
+          end, { props.signal })
+          return React.createElement("Frame")
+        end
+      `,
+      errors: [{ line: 2, column: 9 }],
+    },
     {
       name: "state is read only by an event handler",
       code: dedent`

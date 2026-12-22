@@ -34,7 +34,7 @@
 
 ### Changed
 
-- Rules are regrouped so no category is a catch-all. Correctness is split into Render, State, Components, Bindings and Luau, Architecture is folded into Components, and Roblox-specific rules moved to Roblox. If your config `categories` or `--category` used Correctness or Architecture, switch to the new names
+- Rules are regrouped so no category is a catch-all. Correctness is split into Render, State, Components, Bindings and Luau, Architecture is folded into Components, and Roblox-specific rules moved to Roblox. If your config `categories` or `--category` used Correctness or Architecture, switch to the new names, which the error now lists
 - `rules list` groups rules under a heading for each category, shows whether each severity comes from the defaults or your project config, and keeps each description to one line
 - If several findings come from the same mistake, the score only counts it once. You still see every finding, and the summary tells you how many were grouped
 - Scanning a folder now skips hidden folders like `.worktrees`
@@ -96,6 +96,7 @@
 - `rerender-high-frequency-state` no longer reports per-frame updates that rarely change the state, like a boolean, a fixed string or a countdown in whole seconds
 - `rerender-repeated-collection-scan` no longer counts loops in branches that can't both run
 - `no-derived-state-effect` no longer reports values read from a ref, state that feeds back into its own source, or state set once to a fixed value like `setHasOpened(true)`, which records that something happened
+- Doctor now decides what your code does by reading it instead of going by names like `frame`, `clone`, `filter`, `onStep` or `forceUpdate`. Helpers are recognized whatever they are called, and things that only share a name with something else are left alone. If Doctor can't find a helper's source, it no longer guesses what it does
 - `no-direct-state-mutation` and `rerender-unstable-memo-props` now read table helpers like `Dictionary.join` from your packages or your own modules to see what they return, instead of knowing a few libraries by name
 - Packages are now found when you scan a folder like `src` that sits next to them, and through paths like `script:FindFirstAncestor("Game").Packages`
 - Cached results are now refreshed when a file changes that is only required inline, like `return require(script.Settings).isOpen`
