@@ -1111,6 +1111,8 @@ async function runWhy(
   const line = Number(match[2]);
   const column = match[3] === undefined ? undefined : Number(match[3]);
 
+  if (line < 1 || column === 0) throw new Error("Lines and columns start at 1");
+
   if (!fs.existsSync(filename))
     throw new Error(`File does not exist: ${match[1]}`);
 
@@ -1535,7 +1537,11 @@ ${renderTimings(takeTimings(), shouldUseColor(options.noColor, false))}
 
     const blocking = options.blocking ?? config.blocking ?? "error";
 
-    if (shouldBlock(report, blocking)) process.exitCode = 1;
+    if (report.partial && options.scoreOnly)
+      process.stderr.write("Partial scan: the score only covers the files scanned within the time budget\n");
+
+    // Files that were never scanned can't pass a check
+    if ((report.partial && blocking !== "none") || shouldBlock(report, blocking)) process.exitCode = 1;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`react-luau-doctor: ${message}\n`);

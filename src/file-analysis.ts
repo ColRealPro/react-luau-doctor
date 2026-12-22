@@ -139,7 +139,10 @@ export async function analyzeReactFile(
   try {
     const model = timeWork("React model", () => buildReactModel(parsedTree.rootNode, input.project, input));
 
-    if (!input.forceScan && !model.isReactFile) {
+    // The parser gives up without a tree on code nested too deeply, which leaves nothing to recognize React by
+    const unparsed = parsedTree.rootNode.hasError && parsedTree.rootNode.namedChildren.length === 0;
+
+    if (!input.forceScan && !model.isReactFile && !unparsed) {
       return {
         relativePath: input.relativePath,
         isReactFile: false,

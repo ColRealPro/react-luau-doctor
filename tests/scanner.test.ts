@@ -774,6 +774,22 @@ test("installing or editing a package does not reuse results from before the cha
   // Editing a file deep inside the package leaves every folder listing as it was
   writeBag("table.clear(self.items)");
   expect(await cleanupFindings()).toHaveLength(1);
+  // Some package managers restore the modified time, so an edit of the same length can keep both
+  writeBag("for _, item in self.items do item:Disconnect() end");
+  const file = path.join(root, "Packages/_Index/acme_bag@1.0.0/bag/init.luau");
+  const { atime, mtime } = fs.statSync(file);
+  expect(await cleanupFindings()).toHaveLength(0);
+  writeBag("for _, item in self.items do item:disconnecT() end");
+  fs.utimesSync(file, atime, mtime);
+  expect(await cleanupFindings()).toHaveLength(1);
+});
+
+test("a file nested too deeply to parse is reported instead of skipped", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "doctor-nesting-"));
+  onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, "Deep.luau"), `local React = require(script.Parent.React)\nreturn ${"(".repeat(3000)}1${")".repeat(3000)}\n`);
+  const report = await scanPath(root, { cache: false, parallel: false });
+  expect(report.diagnostics.map((diagnostic) => diagnostic.rule)).toEqual(["react-luau/parse-error"]);
 });
 
 test("editing a function that decides a hook condition refreshes the files that call it", async () => {

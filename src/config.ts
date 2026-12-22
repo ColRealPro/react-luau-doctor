@@ -188,7 +188,10 @@ function validateConfig(config: DoctorConfig, filename: string): void {
     }
   }
 
-  if (config.rules) {
+  if (config.rules !== undefined) {
+    if (!config.rules || typeof config.rules !== "object" || Array.isArray(config.rules))
+      throw new Error(`${filename}: rules must be an object`);
+
     for (const [rule, value] of Object.entries(config.rules)) {
       if (!SEVERITIES.has(value))
         throw new Error(

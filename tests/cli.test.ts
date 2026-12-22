@@ -192,6 +192,7 @@ test("max-duration can return an explicit partial report", () => {
   const report = JSON.parse(result.stdout) as ScanReport;
   expect(report.partial).toBe(true);
   expect((report.skippedFiles ?? []).length > 0).toBe(true);
+  expect(run([fixtures, "--score", "--max-duration", "0.000001"]).status).toBe(1);
 });
 
 test("why preserves full-project context for project-aware diagnostics and explains the finding", () => {
@@ -270,6 +271,7 @@ return Component
   expect(why.status, why.stderr).toBe(0);
   expect(why.stdout).toMatch(/hidden by an inline react-luau-doctor suppression/);
   expect(why.stdout).toMatch(/> 4 \|   props\.value = 1\n/);
+  expect(run(["why", "Component.luau:0", "--cwd", root], root).stderr).toContain("Lines and columns start at 1");
   expect(why.stdout).toMatch(/react-luau\/no-prop-mutation/);
 });
 

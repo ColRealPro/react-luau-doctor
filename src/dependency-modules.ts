@@ -21,20 +21,24 @@ const MODULE_SUFFIXES = [".luau", ".lua", "/init.luau", "/init.lua"];
 const MAX_FORWARDS = 8;
 
 /** A require Doctor followed outside the scanned modules, and the file it found then */
-export interface DependencyLookup {
+interface FileStamp {
+  mtimeMs: number;
+  ctimeMs: number;
+  size: number;
+}
+
+export interface DependencyLookup extends FileStamp {
   text: string;
   absolutePath: string;
   relativePath: string;
   file: string | null;
-  mtimeMs: number;
-  size: number;
 }
 
 function isFile(file: string): boolean {
   return fs.statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
 }
 
-const jsonByFile = new Map<string, { mtimeMs: number; size: number; value: unknown }>();
+const jsonByFile = new Map<string, FileStamp & { value: unknown }>();
 
 // Project files are read for every lookup, so each is parsed once per change
 function readJson(file: string): unknown {
@@ -42,7 +46,7 @@ function readJson(file: string): unknown {
   if (!stat?.isFile()) return null;
 
   const cached = jsonByFile.get(file);
-  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.value;
+  if (cached && sameStamp(cached, stat)) return cached.value;
 
   let value: unknown = null;
 
@@ -52,7 +56,7 @@ function readJson(file: string): unknown {
     // A project file Rojo cannot read maps nothing either
   }
 
-  jsonByFile.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, value });
+  jsonByFile.set(file, { mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, size: stat.size, value });
   return value;
 }
 
@@ -249,9 +253,13 @@ function lookupKey(lookup: { text: string; absolutePath: string }): string {
   return `${lookup.absolutePath}\0${lookup.text}`;
 }
 
-function fileStamp(file: string | null): { mtimeMs: number; size: number } {
+function fileStamp(file: string | null): FileStamp {
   const stat = file ? fs.statSync(file, { throwIfNoEntry: false }) : undefined;
-  return { mtimeMs: stat?.mtimeMs ?? 0, size: stat?.size ?? 0 };
+  return { mtimeMs: stat?.mtimeMs ?? 0, ctimeMs: stat?.ctimeMs ?? 0, size: stat?.size ?? 0 };
+}
+
+function sameStamp(left: FileStamp, right: FileStamp): boolean {
+  return left.mtimeMs === right.mtimeMs && left.ctimeMs === right.ctimeMs && left.size === right.size;
 }
 
 function recordLookup(text: string, origin: RequireOrigin, file: string | null): void {
@@ -280,10 +288,7 @@ export function combineDependencyLookups(...lists: DependencyLookup[][]): Depend
 export function dependencyLookupsUnchanged(previous: DependencyLookup[]): boolean {
   return previous.every((lookup) => {
     const file = resolveDependencyModule(lookup.text, lookup);
-    if (file !== lookup.file) return false;
-
-    const stamp = fileStamp(file);
-    return stamp.mtimeMs === lookup.mtimeMs && stamp.size === lookup.size;
+    return file === lookup.file && sameStamp(fileStamp(file), lookup);
   });
 }
 
@@ -297,14 +302,14 @@ function mayExportClass(source: string): boolean {
   return returned === "require" || new RegExp(`\\blocal\\s+${returned}\\s*(?::[^=]+)?=\\s*require\\s*\\(`).test(source);
 }
 
-const classesByFile = new Map<string, { mtimeMs: number; size: number; result: ModuleCleanupClass }>();
+const classesByFile = new Map<string, FileStamp & { result: ModuleCleanupClass }>();
 
 function fileCleanupClass(file: string): ModuleCleanupClass | null {
   const stat = fs.statSync(file, { throwIfNoEntry: false });
   if (!stat) return null;
 
   const cached = classesByFile.get(file);
-  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.result;
+  if (cached && sameStamp(cached, stat)) return cached.result;
 
   const source = fs.readFileSync(file, "utf8");
   let result: ModuleCleanupClass = { summary: null, forward: null };
@@ -314,7 +319,7 @@ function fileCleanupClass(file: string): ModuleCleanupClass | null {
     if (!tree) return null;
     result = moduleCleanupClass(tree.rootNode);
   }
-  classesByFile.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, result });
+  classesByFile.set(file, { mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, size: stat.size, result });
 
   return result;
 }
@@ -342,7 +347,7 @@ export function dependencyCleanupClass(text: string, origin: RequireOrigin): Cle
   return null;
 }
 
-const contextsByProject = new WeakMap<ProjectModel, Map<string, { mtimeMs: number; size: number; context: RuleContext }>>();
+const contextsByProject = new WeakMap<ProjectModel, Map<string, FileStamp & { context: RuleContext }>>();
 
 // A changed scanned module refreshes the files whose requires name it, so only other files need a lookup
 function isTrackedRequire(written: string, from: RuleContext, origin: RequireOrigin): boolean {
@@ -369,9 +374,9 @@ export function requiredModuleContext(written: string, text: string, from: RuleC
     contextsByProject.set(from.project, contexts);
   }
 
-  const { mtimeMs, size } = fileStamp(file);
+  const stamp = fileStamp(file);
   const cached = contexts.get(file);
-  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.context;
+  if (cached && sameStamp(cached, stamp)) return cached.context;
 
   const source = fs.readFileSync(file, "utf8");
   const tree = parseLuauIfLoaded(source);
@@ -385,7 +390,7 @@ export function requiredModuleContext(written: string, text: string, from: RuleC
     model: buildReactModel(tree.rootNode, from.project, origin),
     project: from.project,
   });
-  contexts.set(file, { mtimeMs, size, context });
+  contexts.set(file, { ...stamp, context });
 
   return context;
 }
