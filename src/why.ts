@@ -4,7 +4,7 @@ import {
   fixPreviewTitle,
   previewLineMatches,
 } from "./fix-preview";
-import type { Diagnostic, Location, Severity } from "./types";
+import type { CallStep, Diagnostic, Location, Severity } from "./types";
 
 export const WHY_ANSI = {
   reset: "\u001b[0m",
@@ -808,6 +808,23 @@ function renderWhyCodeFrame(
   return lines.join("\n");
 }
 
+// The last step is marked like the code frame, since it is the line that causes the problem
+function renderWhyCallPath(callPath: CallStep[], colorized: boolean): string[] {
+  const width = Math.max(...callPath.map((step) => step.at.length));
+
+  return callPath.map((step, index) => {
+    const last = index === callPath.length - 1;
+    const at = step.at.padEnd(width);
+
+    return [
+      last ? whyPaint(colorized, ">", WHY_ANSI.bold, WHY_ANSI.red) : " ",
+      last ? whyPaint(colorized, at, WHY_ANSI.bold, WHY_ANSI.red) : whyPaint(colorized, at, WHY_ANSI.dim),
+      whyPaint(colorized, step.verb.padEnd(5), WHY_ANSI.dim),
+      highlightLuauLine(step.verb === "calls" ? `${step.code}()` : step.code, colorized),
+    ].join(" ");
+  });
+}
+
 export function renderWhyDiagnostic(
   sourceText: string,
   diagnostic: Diagnostic,
@@ -833,6 +850,9 @@ export function renderWhyDiagnostic(
   const section = (title: string, content: string[]): void => {
     lines.push("", whySectionTitle(colorized, title), ...content);
   };
+
+  if (diagnostic.callPath)
+    section("How it gets there", renderWhyCallPath(diagnostic.callPath, colorized));
 
   if (explanation)
     section("Why it matters", wrapWhyWords(explanation, width));

@@ -433,9 +433,9 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
       errors: [
-        { line: 21, column: 5, message: "animate calls TweenService:Create during render, which is a side effect", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown\nanimate → TweenService:Create (line 12)", highlights: [{ line: 12, column: 5, endLine: 12, endColumn: 24 }, { line: 4, column: 18, endLine: 4, endColumn: 30 }] },
-        { line: 23, column: 9, message: "animate calls TweenService:Create during render, which is a side effect" },
-        { line: 25, column: 5, message: "animate calls TweenService:Create during render, which is a side effect" },
+        { line: 21, column: 5, message: "animate has a side effect during render because it calls TweenService:Create", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown", highlights: [{ line: 12, column: 5, endLine: 12, endColumn: 24 }, { line: 4, column: 18, endLine: 4, endColumn: 30 }] },
+        { line: 23, column: 9, message: "animate has a side effect during render because it calls TweenService:Create" },
+        { line: 25, column: 5, message: "animate has a side effect during render because it calls TweenService:Create" },
       ],
     },
     {
@@ -798,9 +798,9 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { file: "Component.luau", line: 9, column: 3, message: "Lib.mountLabel changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown\nLib.mountLabel → label.Parent = parent (Lib.luau:37)" },
-        { file: "Component.luau", line: 10, column: 3, message: "Lib.create changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown\nLib.create → object[key] = value (Lib.luau:43)" },
-        { file: "Component.luau", line: 11, column: 3, message: "Lib.renameTarget changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown\nLib.renameTarget → renameWorld (Lib.luau:52) → target.Name = \"Renamed\" (Lib.luau:49)" },
+        { file: "Component.luau", line: 9, column: 3, message: "Lib.mountLabel changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown" },
+        { file: "Component.luau", line: 10, column: 3, message: "Lib.create changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown" },
+        { file: "Component.luau", line: 11, column: 3, message: "Lib.renameTarget changes something outside this component during render", severity: "error", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown", callPath: [{ at: "line 11", verb: "calls", code: "Lib.renameTarget" }, { at: "Lib.luau:52", verb: "calls", code: "renameWorld" }, { at: "Lib.luau:49", verb: "runs", code: `target.Name = "Renamed"` }] },
       ],
     },
     {

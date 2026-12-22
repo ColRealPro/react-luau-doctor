@@ -8,7 +8,8 @@ import { callNameNode, isEffectPath, stateBindingsFor } from "./helpers";
 import {
   type ReachedCall,
   calledLocalName,
-  describeReach,
+  callPathTo,
+  reachedMessage,
   executingFunction,
   innermostCalls,
   reportedCallNode,
@@ -92,8 +93,8 @@ export const noYieldInEffect: RuleDefinition = {
           ? {
               node: reportedCallNode(context, site),
               highlights: entries.map((entry) => callNameNode(entry.call)),
-              message: `${calledLocalName(context, site)} calls ${path} inside an effect, which yields`,
-              explanation: `${YIELD_EXPLANATION}\n${describeReach(context, first)}`,
+              message: reachedMessage(calledLocalName(context, site), "yields inside an effect", first, path),
+              callPath: callPathTo(context, first),
             }
           : {
               node: callNameNode(first.call),

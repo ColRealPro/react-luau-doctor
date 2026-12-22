@@ -1,5 +1,5 @@
 import type { SyntaxNode } from "../syntax";
-import type { FunctionInfo, RuleContext } from "../types";
+import type { CallStep, FunctionInfo, RuleContext } from "../types";
 import { resolveLocalFunction, unwrapExpression } from "../ast/local-values";
 import { callNameNode } from "./helpers";
 
@@ -124,13 +124,20 @@ export function locationText(context: RuleContext, call: SyntaxNode): string {
   return `${context.getCallPath(call) ?? "call"} at line ${call.startPosition.row + 1}`;
 }
 
-export function describeReach(context: RuleContext, reached: ReachedCall): string {
-  const steps = [...reached.via.slice(1), reached.call];
+/** The calls between the reported line and the reached one. A direct call needs none, since both lines are shown */
+export function callPathTo(context: RuleContext, reached: ReachedCall): CallStep[] | undefined {
+  if (reached.via.length < 2) return undefined;
 
-  return [
-    calledLocalName(context, reached.via[0]),
-    ...steps.map((call) => `${context.getCallPath(call) ?? "call"} (line ${call.startPosition.row + 1})`),
-  ].join(" → ");
+  return [...reached.via, reached.call].map((call, index) => ({
+    at: `line ${(index === 0 ? reportedCallNode(context, call) : call).startPosition.row + 1}`,
+    verb: "calls",
+    code: index === 0 ? calledLocalName(context, call) : (context.getCallPath(call) ?? "a function"),
+  }));
+}
+
+/** Says why `name` is a problem when the cause is inside a function it calls */
+export function reachedMessage(name: string, problem: string, reached: ReachedCall, path: string): string {
+  return `${name} ${problem} because it ${reached.via.length > 1 ? "ends up calling" : "calls"} ${path}`;
 }
 
 export function calledLocalName(context: RuleContext, call: SyntaxNode): string {

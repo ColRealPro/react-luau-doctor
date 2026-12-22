@@ -1,8 +1,12 @@
 import { rulesById } from "./rules";
-import type { Diagnostic, RuleGuidance } from "./types";
+import type { CallStep, Diagnostic, RuleGuidance } from "./types";
 
 export interface ResolvedPresentation extends RuleGuidance {
   summary: string;
+}
+
+export function callPathText(callPath: CallStep[] | undefined): string | undefined {
+  return callPath && `How it gets there: ${callPath.map((step) => `${step.at} ${step.verb} ${step.code}`).join(", ")}`;
 }
 
 export function presentationFor(diagnostic: Diagnostic): ResolvedPresentation {

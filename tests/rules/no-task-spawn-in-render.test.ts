@@ -54,7 +54,7 @@ ruleTester("react-luau/no-task-spawn-in-render", {
         end
       `,
       errors: [
-        { line: 8, column: 3, message: "start calls task.delay during render, which starts background work", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown\nstart → later (line 6) → task.delay (line 2)" },
+        { line: 8, column: 3, message: "start starts background work during render because it ends up calling task.delay", explanation: "React can render a component several times for one change, or start a render and throw it away. This code runs every time, even for renders that are never shown" },
       ],
     },
   ],

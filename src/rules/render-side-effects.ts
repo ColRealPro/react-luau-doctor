@@ -3,6 +3,7 @@ import type { SyntaxNode } from "../syntax";
 import { variableListTargets } from "../ast/walk";
 
 import type {
+  CallStep,
   FixPreview,
   FunctionInfo,
   RuleContext,
@@ -24,7 +25,8 @@ import {
   type ReachedCall,
   calledLocalName,
   callsReachedThrough,
-  describeReach,
+  callPathTo,
+  reachedMessage,
   executingFunction,
   innermostCalls,
   reportedCallNode,
@@ -457,14 +459,19 @@ function stepLocation(step: SourceEffectStep): string {
   return step.line === undefined ? step.file : `${step.file}:${step.line}`;
 }
 
-function describeEffectTrace(trace: SourceEffectStep[]): string | null {
-  const last = trace.at(-1);
+function effectCallPath(call: SyntaxNode, trace: SourceEffectStep[] | undefined): CallStep[] | undefined {
+  const last = trace?.at(-1);
 
-  if (!last) return null;
+  if (!trace || !last) return undefined;
 
-  const steps = trace.slice(1).map((step, index) => `${step.name} (${stepLocation(trace[index])})`);
-
-  return [trace[0].name, ...steps, `${last.code ?? "changes state"} (${stepLocation(last)})`].join(" → ");
+  return [
+    ...trace.map((step, index): CallStep => ({
+      at: index === 0 ? `line ${callNameNode(call).startPosition.row + 1}` : stepLocation(trace[index - 1]),
+      verb: "calls",
+      code: index === 0 ? callNameNode(call).text : step.name,
+    })),
+    ...(last.code ? [{ at: stepLocation(last), verb: "runs" as const, code: last.code }] : []),
+  ];
 }
 
 const RENDER_EFFECT_PATTERNS = [
@@ -548,7 +555,7 @@ function reachedDiagnostic(
   site: SyntaxNode,
   phase: "render" | "useMemo",
   found: ReachedCall[],
-  what: string,
+  problem: string,
   explanation: string,
 ) {
   const evidence = innermostCalls(found);
@@ -559,8 +566,9 @@ function reachedDiagnostic(
   return {
     node: reportedCallNode(context, site),
     highlights: evidence.map((reached) => callNameNode(reached.call)),
-    message: `${name} calls ${path} ${wherePhase(phase)}${what}`,
-    explanation: `${phaseExplanation(phase, explanation)}\n${describeReach(context, first)}`,
+    message: reachedMessage(name, `${problem} ${wherePhase(phase)}`, first, path),
+    explanation: phaseExplanation(phase, explanation),
+    callPath: callPathTo(context, first),
   };
 }
 
@@ -815,7 +823,7 @@ export const noYieldInRender: RuleDefinition = {
 
         if (evidence.length > 0)
           diagnostics.push({
-            ...reachedDiagnostic(context, call, phase, evidence, ", which yields", YIELD_EXPLANATION),
+            ...reachedDiagnostic(context, call, phase, evidence, "yields", YIELD_EXPLANATION),
             help: yieldHelp(context, innermostCalls(evidence)[0].call),
             fixPreview: loadInEffectPreview(context, call, phase),
           });
@@ -859,7 +867,7 @@ export const noTaskSpawnInRender: RuleDefinition = {
 
         if (evidence.length > 0)
           diagnostics.push({
-            ...reachedDiagnostic(context, call, phase, evidence, ", which starts background work", SIDE_EFFECT_EXPLANATION),
+            ...reachedDiagnostic(context, call, phase, evidence, "starts background work", SIDE_EFFECT_EXPLANATION),
           });
 
         continue;
@@ -919,7 +927,7 @@ export const noSideEffectsInRender: RuleDefinition = {
 
         if (evidence.length > 0)
           diagnostics.push({
-            ...reachedDiagnostic(context, call, phase, evidence, ", which is a side effect", SIDE_EFFECT_EXPLANATION),
+            ...reachedDiagnostic(context, call, phase, evidence, "has a side effect", SIDE_EFFECT_EXPLANATION),
             help: phase === "useMemo" ? MEMO_HELP : undefined,
             fixPreview: phase === "useMemo" ? MEMO_PREVIEW : undefined,
           });
@@ -941,10 +949,8 @@ export const noSideEffectsInRender: RuleDefinition = {
 
         summary: `${path} has a side effect during render`,
 
-        explanation: [
-          phaseExplanation(phase, SIDE_EFFECT_EXPLANATION),
-          !knownPattern && inferred?.trace && describeEffectTrace(inferred.trace),
-        ].filter(Boolean).join("\n"),
+        explanation: phaseExplanation(phase, SIDE_EFFECT_EXPLANATION),
+        callPath: knownPattern ? undefined : effectCallPath(call, inferred?.trace),
 
         help:
           phase === "useMemo" && knownPattern

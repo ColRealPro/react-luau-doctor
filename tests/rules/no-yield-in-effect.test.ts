@@ -71,9 +71,13 @@ ruleTester("react-luau/no-yield-in-effect", {
         {
           line: 12,
           column: 7,
-          message: "onCharacter calls character:WaitForChild inside an effect, which yields",
-          explanation: "In dev mode React-Luau throws an error when an effect yields. In a live game nothing stops it, and because React does one thing at a time, no part of your UI can update until the wait is over\nonCharacter → build (line 9) → character:WaitForChild (line 2)",
+          message: "onCharacter yields inside an effect because it ends up calling character:WaitForChild",
           highlights: [{ line: 2, column: 16, endLine: 2, endColumn: 38 }],
+          callPath: [
+            { at: "line 12", verb: "calls", code: "onCharacter" },
+            { at: "line 9", verb: "calls", code: "build" },
+            { at: "line 2", verb: "calls", code: "character:WaitForChild" },
+          ],
         },
       ],
     },

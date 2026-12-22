@@ -1,3 +1,4 @@
+import { callPathText } from "../presentation";
 import { createHash } from "node:crypto";
 import {
   SUMMARY_MARKER,
@@ -1068,7 +1069,7 @@ export async function reconcileReviews(
 }
 
 function inlineBody(finding: ReviewFinding, diagnostic: Diagnostic): string {
-  const details = [diagnostic.help, diagnostic.explanation, diagnostic.caveat].filter(
+  const details = [diagnostic.help, diagnostic.explanation, callPathText(diagnostic.callPath), diagnostic.caveat].filter(
     (value): value is string => Boolean(value) && value !== finding.message,
   );
 

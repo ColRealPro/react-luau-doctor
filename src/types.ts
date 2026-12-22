@@ -40,6 +40,12 @@ export interface RuleGuidance {
   caveat?: string;
 }
 
+export interface CallStep {
+  at: string;
+  verb: "calls" | "runs";
+  code: string;
+}
+
 export interface Diagnostic {
   id: string;
   rule: string;
@@ -54,6 +60,8 @@ export interface Diagnostic {
   location: Location;
   highlights?: Location[];
   fixPreview?: FixPreview;
+  /** The calls that lead from the reported line to the code that causes the problem */
+  callPath?: CallStep[];
   editorRanges?: Array<{ location: Location; summary?: string }>;
   rootCause?: string;
 }
@@ -80,6 +88,7 @@ export interface DiagnosticInput {
   caveat?: string;
   severity?: Severity;
   fixPreview?: FixPreview;
+  callPath?: CallStep[];
   editorRanges?: Array<{ node: SyntaxNode; summary?: string }>;
 }
 

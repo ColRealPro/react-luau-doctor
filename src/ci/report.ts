@@ -1,3 +1,4 @@
+import { callPathText } from "../presentation";
 import { scoreLabel } from "../reporter";
 import type { Diagnostic, ScanReport } from "../types";
 
@@ -160,7 +161,7 @@ function ordered(diagnostics: Diagnostic[]): Diagnostic[] {
 }
 
 function diagnosticDetails(diagnostic: Diagnostic): string {
-  const details = [diagnostic.help, diagnostic.explanation, diagnostic.caveat].filter(
+  const details = [diagnostic.help, diagnostic.explanation, callPathText(diagnostic.callPath), diagnostic.caveat].filter(
     (value): value is string => Boolean(value) && value !== diagnostic.message,
   );
 
