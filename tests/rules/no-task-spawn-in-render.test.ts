@@ -18,6 +18,16 @@ ruleTester("react-luau/no-task-spawn-in-render", {
   ],
   invalid: [
     {
+      name: "the global scheduler functions schedule work too",
+      code: dedent`
+        local function Component(props)
+          delay(1, props.onReady)
+          return React.createElement("Frame")
+        end
+      `,
+      errors: [{ line: 2 }],
+    },
+    {
       name: "render spawns a task",
       code: dedent`
         local function Component(props)

@@ -1,5 +1,6 @@
 import type { RuleDefinition } from "../types";
 import { callNameNode } from "./helpers";
+import { runsDuringRender } from "./render-side-effects";
 
 export const noCreateRootInRender: RuleDefinition = {
   id: "react-luau/no-create-root-in-render",
@@ -13,7 +14,7 @@ export const noCreateRootInRender: RuleDefinition = {
       const path = context.resolveCallPath(context.getCallPath(call) ?? "");
       if (path !== "ReactRoblox.createRoot") continue;
       const owner = context.containingComponent(call);
-      if (!owner || !context.isDirectlyExecutedInFunction(call, owner)) continue;
+      if (!owner || !runsDuringRender(call, owner, context)) continue;
       diagnostics.push({
         node: callNameNode(call),
         message: "ReactRoblox.createRoot() is called during component render.",

@@ -17,7 +17,7 @@ export const noSetStateInRender: RuleDefinition = {
     for (const call of context.findCalls()) {
       const component = context.nearestFunction(call);
 
-      if (!component?.isComponent) continue;
+      if (!component || (!component.isComponent && !component.isHook)) continue;
 
       const name = call.childForFieldName("name");
       const setter = name && resolveLocalValue(context, name);
@@ -33,7 +33,7 @@ export const noSetStateInRender: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(call),
-        message: `${name!.text}() is called unconditionally during component render`,
+        message: `${name!.text}() is called unconditionally during ${component.isHook ? "hook" : "component"} render`,
         summary: `${name!.text} runs during render and can loop`,
         help: "Move the update to the event or effect that owns it, or derive the value during render — an unconditional render-phase state update can continuously trigger new renders",
       });

@@ -15,6 +15,7 @@ import {
 } from "../module-resolution";
 
 import { hasRobloxReceiver, knownYieldReason } from "../roblox-semantics";
+import { isUnboundIdentifier } from "../ast/local-values";
 import { callNameNode } from "./helpers";
 
 import {
@@ -471,7 +472,10 @@ function describeEffectTrace(trace: SourceEffectStep[]): string | null {
 const RENDER_EFFECT_PATTERNS = [
   /^Instance\.new$/,
   /tween[^:]*:(?:Create|Play)$/i,
-  /:Connect$/,
+  /sound[^:]*:Play$/i,
+  /:(?:Connect|Once)$/,
+  /:(?:FireServer|InvokeServer|FireClient|FireAllClients)$/,
+  /:SetCore$/,
   /:BindAction$/,
   /:BindActionAtPriority$/,
   /:BindActivate$/,
@@ -548,9 +552,31 @@ function reachedDiagnostic(
   };
 }
 
-/** `local x = Instance.new(...)` whose Instance never joins the game, connects, or leaves the function */
+function isMemoCallback(context: RuleContext, fn: FunctionInfo | null): boolean {
+  const memo = fn?.node.parent?.type === "arguments" ? fn.node.parent.parent : null;
+  return memo?.type === "function_call" &&
+    context.callArguments(memo)[0]?.id === fn!.node.id &&
+    context.resolveCallPath(context.getCallPath(memo) ?? "") === "React.useMemo";
+}
+
+// Handing an Instance outside the game to useMemo or a ref changes nothing until an effect parents it
+function isKeptForLater(context: RuleContext, value: SyntaxNode): boolean {
+  const list = value.parent;
+  if (list?.type !== "expression_list" || list.namedChildren.length !== 1) return false;
+  if (list.parent?.type === "return_statement") return isMemoCallback(context, context.nearestFunction(value));
+
+  const owner = context.nearestFunction(value);
+  const target = list.parent?.type === "assignment_statement"
+    ? list.parent.namedChildren.find((child) => child.type === "variable_list")?.namedChildren[0]
+    : null;
+  const ref = target?.text.replace(/\s+/g, "").match(/^(\w+)\.current$/)?.[1];
+  return Boolean(owner && ref && context.model.refVariablesByFunction.get(owner.node.id)?.has(ref));
+}
+
+/** `Instance.new(...)` whose Instance never joins the game, connects, or leaves the component during render */
 function isScratchInstance(context: RuleContext, call: SyntaxNode): boolean {
   if (context.callArguments(call).length !== 1) return false;
+  if (isKeptForLater(context, call)) return true;
 
   const declaration = call.parent?.parent?.parent;
 
@@ -583,6 +609,7 @@ function isScratchUse(context: RuleContext, identifier: SyntaxNode): boolean {
   const parent = identifier.parent;
 
   if (!parent) return false;
+  if (isKeptForLater(context, identifier)) return true;
 
   if (parent.type === "dot_index_expression") {
     if (parent.namedChildren[0]?.id !== identifier.id) return true;
@@ -617,11 +644,25 @@ function isScratchUse(context: RuleContext, identifier: SyntaxNode): boolean {
 function isRenderSideEffect(context: RuleContext, call: SyntaxNode, path: string): boolean {
   if (!RENDER_EFFECT_PATTERNS.some((pattern) => pattern.test(path))) return false;
 
+  // `TweenService:Create(...):Play()` is one effect, reported at Create
+  if (/:Play$/.test(path) && callNameNode(call).namedChildren[0]?.type === "function_call") return false;
+
   return path !== "Instance.new" || !isScratchInstance(context, call);
 }
 
-function isScheduledTask(path: string): boolean {
+function isScheduledTask(context: RuleContext, call: SyntaxNode): boolean {
+  const path = context.getCallPath(call) ?? "";
+  if (path === "spawn" || path === "delay") return isUnboundIdentifier(context, callNameNode(call));
+
   return path === "task.spawn" || path === "task.defer" || path === "task.delay";
+}
+
+function yieldReason(context: RuleContext, call: SyntaxNode): string | null {
+  const path = context.resolveCallPath(context.getCallPath(call) ?? "");
+  const known = knownYieldReason(path, call, context);
+  if (known) return `The bundled Roblox yield metadata recognizes ${known} as a yielding API`;
+
+  return /:(?:expect|await)$/.test(path) ? `${path.replace(/^.*:/, ":")}() waits for the promise to settle` : null;
 }
 
 const MEMO_HELP =
@@ -663,12 +704,10 @@ export const noYieldInRender: RuleDefinition = {
 
     for (const { call, phase, reached } of renderCalls(context)) {
       const path = context.resolveCallPath(context.getCallPath(call) ?? "");
-      const reason = knownYieldReason(path, call, context);
+      const reason = yieldReason(context, call);
 
       if (!reason) {
-        const evidence = reached.filter((entry) =>
-          knownYieldReason(context.resolveCallPath(context.getCallPath(entry.call) ?? ""), entry.call, context),
-        );
+        const evidence = reached.filter((entry) => yieldReason(context, entry.call));
 
         if (evidence.length > 0)
           diagnostics.push({
@@ -685,7 +724,7 @@ export const noYieldInRender: RuleDefinition = {
           phase === "useMemo"
             ? `${path} can yield inside a useMemo callback, which runs during render`
             : `${path} can yield during component render.`,
-        help: `Move yielding work outside render, usually into an effect or an external data-loading boundary. The bundled Roblox yield metadata recognizes ${reason} as a yielding API.`,
+        help: `Move yielding work outside render, usually into an effect or an external data-loading boundary. ${reason}`,
       });
     }
 
@@ -712,8 +751,8 @@ export const noTaskSpawnInRender: RuleDefinition = {
     for (const { call, phase, reached } of renderCalls(context)) {
       const path = context.getCallPath(call) ?? "";
 
-      if (!isScheduledTask(path)) {
-        const evidence = reached.filter((entry) => isScheduledTask(context.getCallPath(entry.call) ?? ""));
+      if (!isScheduledTask(context, call)) {
+        const evidence = reached.filter((entry) => isScheduledTask(context, entry.call));
 
         if (evidence.length > 0)
           diagnostics.push({

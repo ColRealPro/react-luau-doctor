@@ -142,6 +142,17 @@ ruleTester("react-luau/no-set-state-in-render", {
   ],
   invalid: [
     {
+      name: "a hook runs during render too",
+      code: dedent`
+        local function useLatest(value)
+          local latest, setLatest = React.useState(nil)
+          setLatest(value)
+          return latest
+        end
+      `,
+      errors: [{ line: 3, message: "setLatest() is called unconditionally during hook render" }],
+    },
+    {
       name: "state setter runs during render",
       code: dedent`
         local function Component(props)

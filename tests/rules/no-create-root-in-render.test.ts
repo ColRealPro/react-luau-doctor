@@ -32,6 +32,16 @@ ruleTester("react-luau/no-create-root-in-render", {
   ],
   invalid: [
     {
+      name: "a useMemo callback runs during render",
+      code: dedent`
+        local function Component(props)
+          local root = React.useMemo(function() return ReactRoblox.createRoot(props.container) end, {})
+          return React.createElement("Frame", { ref = root })
+        end
+      `,
+      errors: [{ line: 2 }],
+    },
+    {
       name: "root created during render",
       code: dedent`
         local ReactRoblox = require(script.Parent.ReactRoblox)

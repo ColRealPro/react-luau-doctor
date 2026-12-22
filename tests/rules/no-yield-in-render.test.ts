@@ -41,6 +41,16 @@ ruleTester("react-luau/no-yield-in-render", {
   ],
   invalid: [
     {
+      name: "render waits for a promise",
+      code: dedent`
+        local function Component(props)
+          local data = props.load():expect()
+          return React.createElement("TextLabel", { Text = data })
+        end
+      `,
+      errors: [{ line: 2, message: /can yield during component render/ }],
+    },
+    {
       name: "render waits on a yielding API",
       code: dedent`
         local function Component(props)

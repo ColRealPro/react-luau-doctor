@@ -24,7 +24,7 @@ const LIVE_ENGINE_READS = new Set([
 
 const INITIAL_VALUE_HOOKS = new Set(["React.useState", "React.useRef", "React.useBinding", "React.useReducer"]);
 
-function impureRead(context: RuleContext, call: SyntaxNode): "clock" | "input" | null {
+function impureRead(context: RuleContext, call: SyntaxNode): "clock" | "input" | "random" | null {
   const name = call.childForFieldName("name");
   const path = context.getCallPath(call) ?? "";
   const args = context.callArguments(call);
@@ -44,8 +44,14 @@ function impureRead(context: RuleContext, call: SyntaxNode): "clock" | "input" |
     return "clock";
   }
 
+  if (path === "math.random") {
+    const root = name.namedChildren[0];
+    return root && isUnboundIdentifier(context, root) ? "random" : null;
+  }
+
   const member = path.match(/:([A-Za-z_][A-Za-z0-9_]*)$/)?.[1];
 
+  if (member === "GenerateGUID" && hasRobloxReceiver(path, call, context)) return "random";
   if (!member || !LIVE_ENGINE_READS.has(member) || !hasRobloxReceiver(path, call, context)) return null;
 
   return member === "GetServerTimeNow" ? "clock" : "input";
@@ -106,7 +112,7 @@ export const noImpureReadInRender: RuleDefinition = {
   id: "react-luau/no-impure-read-in-render",
   category: "Render",
   severity: "warning",
-  description: "Render must not read the clock or live input directly.",
+  description: "Render must not read the clock, live input or random values directly",
 
   guidance: {
     explanation:
@@ -126,13 +132,18 @@ export const noImpureReadInRender: RuleDefinition = {
       const kind = impureRead(context, call);
 
       if (!kind || isInitialValue(context, call, component) || rerendersOnClock(context, component)) continue;
+      // A memoized random value stays the same until its dependencies change
+      if (kind === "random" && phase === "useMemo") continue;
 
       const path = context.getCallPath(call) ?? "";
       const where = phase === "useMemo" ? "inside a useMemo callback, which runs during render" : "during render";
 
       diagnostics.push({
         node: callNameNode(call),
-        message: kind === "clock"
+        help: kind === "random" ? "Pick the value once with React.useState(function() ... end) or React.useMemo, or in the event that needs a new one" : undefined,
+        message: kind === "random"
+          ? `${path} picks a new value on every render, so the result changes whenever anything rerenders`
+          : kind === "clock"
           ? `${path} reads the current time ${where}, so the value only updates when something else rerenders`
           : `${path} reads live input ${where}, so the value only updates when something else rerenders`,
       });

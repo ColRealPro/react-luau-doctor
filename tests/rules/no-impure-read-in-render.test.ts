@@ -46,8 +46,29 @@ ruleTester("react-luau/no-impure-read-in-render", {
         end
       `,
     },
+    {
+      name: "random values picked once",
+      code: dedent`
+        local function Component(props)
+          local seed = React.useState(function() return math.random() end)
+          local angle = React.useMemo(function() return math.random(0, 360) end, { props.id })
+          return React.createElement("Frame", { Rotation = angle + seed })
+        end
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "random values picked on every render",
+      code: dedent`
+        local HttpService = game:GetService("HttpService")
+        local function Component(props)
+          local id = HttpService:GenerateGUID(false)
+          return React.createElement("Frame", { Rotation = math.random(0, 360), Name = id })
+        end
+      `,
+      errors: [{ line: 3, message: /picks a new value on every render/ }, { line: 4 }],
+    },
     {
       name: "render reads the mouse and the clock",
       code: dedent`

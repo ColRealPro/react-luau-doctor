@@ -317,8 +317,48 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
     },
+    {
+      name: "Instances kept outside the game until an effect parents them",
+      code: dedent`
+        local function Component(props)
+          local container = React.useMemo(function()
+            local frame = Instance.new("Frame")
+            frame.BackgroundTransparency = 1
+            return frame
+          end, {})
+          local folderRef = React.useRef(nil)
+          if folderRef.current == nil then
+            local folder = Instance.new("Folder")
+            folder.Name = "Cards"
+            folderRef.current = folder
+          end
+          React.useEffect(function()
+            folderRef.current.Parent = props.parent
+            container.Parent = folderRef.current
+          end, {})
+          return nil
+        end
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "render parents a memoized Instance, fires remotes, plays sounds and listens once",
+      code: dedent`
+        local function Component(props)
+          local attachment = React.useMemo(function()
+            local attachment = Instance.new("Attachment")
+            attachment.Parent = workspace
+            return attachment
+          end, {})
+          props.remote:FireServer("opened")
+          props.clickSound:Play()
+          props.signal:Once(function() end)
+          return React.createElement("BillboardGui", { Adornee = attachment })
+        end
+      `,
+      errors: [{ line: 3 }, { line: 7, message: /FireServer performs/ }, { line: 8 }, { line: 9 }],
+    },
     {
       name: "functions stored on table fields and rendered by their path are components",
       code: dedent`
@@ -533,7 +573,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
       name: "render side effect rules check useMemo callbacks as render code",
       code: dedent`
         local function Component(props)
-          local folder = React.useMemo(function() return Instance.new("Folder") end, {})
+          local folder = React.useMemo(function() return Instance.new("Folder", workspace) end, {})
           local label = React.useMemo(function() return string.upper(props.text) end, { props.text })
           local create = React.useCallback(function() return Instance.new("Folder") end, {})
           React.useEffect(function() return function() folder:Destroy() end end, { folder })
