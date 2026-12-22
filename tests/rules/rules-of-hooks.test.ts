@@ -34,6 +34,18 @@ ruleTester("react-luau/rules-of-hooks", {
       },
     },
     {
+      name: "actions named like hooks in a table from the same file",
+      code: dedent`
+        local Inventory = {}
+        function Inventory:useItem(id) print(id) end
+        local function Component(props)
+          return React.createElement("TextButton", {
+            [React.Event.Activated] = function() Inventory:useItem(props.id) end,
+          })
+        end
+      `,
+    },
+    {
       name: "anonymous callbacks outside a component decide their own caller, as renderHook does",
       code: dedent`
         local result = renderHook(function()

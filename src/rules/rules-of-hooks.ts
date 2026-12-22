@@ -109,6 +109,18 @@ function isPlainMember(context: RuleContext, call: SyntaxNode): boolean {
   return false;
 }
 
+// The function a table in this file defines once for `Inventory:useItem` or `Inventory.useItem`
+function memberFunction(context: RuleContext, callee: SyntaxNode): FunctionInfo | null {
+  const object = callee.namedChildren[0];
+  if (object?.type !== "identifier" || resolveLocalValue(context, object)?.value.type !== "table_constructor") return null;
+
+  const member = (text: string) => text.replace(/\s+/g, "").replace(":", ".");
+  const definitions = context.model.functions.filter(
+    (fn) => fn.node.type === "function_declaration" && member(fn.node.childForFieldName("name")?.text ?? "") === member(callee.text),
+  );
+  return definitions.length === 1 ? definitions[0]! : null;
+}
+
 // A local function named like a hook that calls no hooks, even through other
 // local helpers, cannot change the hook sequence wherever it is called
 function hookFreeLocalHelpers(
@@ -119,7 +131,8 @@ function hookFreeLocalHelpers(
 
   const helperOf = (call: SyntaxNode): FunctionInfo | null => {
     const callee = call.namedChildren[0];
-    return callee?.type === "identifier" ? resolveLocalFunction(context, callee) : null;
+    if (callee?.type === "identifier") return resolveLocalFunction(context, callee);
+    return callee ? memberFunction(context, callee) : null;
   };
 
   const isHookFree = (helper: FunctionInfo): boolean => {

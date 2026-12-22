@@ -27,6 +27,20 @@ const store = dedent`
 ruleTester("react-luau/effect-needs-cleanup", {
   valid: [
     {
+      name: "a class from a package that is not installed",
+      code: dedent`
+        local React = require(script.Parent.React)
+        local Bag = require(script.Parent.Packages.Bag)
+        local function Component(props)
+          React.useEffect(function()
+            local tasks = Bag.new()
+            tasks:Add(workspace.ChildAdded:Connect(print))
+            return function() tasks:Destroy() end
+          end, {})
+        end
+      `,
+    },
+    {
       name: "every way to loop over connections releases them",
       code: dedent`
         local function Component()
@@ -1206,28 +1220,6 @@ ruleTester("react-luau/effect-needs-cleanup", {
       errors: [
         { line: 23, message: "Effect hands a connection/subscription to tasks, but tasks:Forget in its cleanup does not release what tasks holds" },
         { line: 27, message: "Effect creates subscription without cleaning it up" },
-      ],
-    },
-    {
-      name: "a class Doctor cannot read leaves the handoff unproven",
-      files: {
-        "Component.luau": dedent`
-          local React = require(script.Parent.React)
-          local RunService = game:GetService("RunService")
-          local Bag = require(script.Parent.Packages.Bag)
-          local function Component(props)
-          	React.useEffect(function()
-          		local tasks = Bag.new()
-          		tasks:Add(RunService.Heartbeat:Connect(function() print(props.value) end))
-          		return function() tasks:Destroy() end
-          	end, { props.value })
-          	return React.createElement("Frame")
-          end
-          return Component
-        `,
-      },
-      errors: [
-        { line: 7, file: "Component.luau", message: /could not read the class of tasks to check that tasks:Destroy releases it/ },
       ],
     },
     {

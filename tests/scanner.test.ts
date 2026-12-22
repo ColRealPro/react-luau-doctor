@@ -759,7 +759,7 @@ test("installing or editing a package does not reuse results from before the cha
     end
     return Component
   `);
-  expect(await cleanupFindings()).toHaveLength(1);
+  expect(await cleanupFindings()).toHaveLength(0);
   const writeBag = (destroy: string) => write("Packages/_Index/acme_bag@1.0.0/bag/init.luau", dedent`
     local Bag = {}
     Bag.__index = Bag
@@ -769,11 +769,9 @@ test("installing or editing a package does not reuse results from before the cha
     return Bag
   `);
   write("Packages/Bag.lua", `return require(script.Parent._Index["acme_bag@1.0.0"]["bag"])`);
-  writeBag("for _, item in self.items do item:Disconnect() end");
-  expect(await cleanupFindings()).toHaveLength(0);
-  // Editing a file deep inside the package leaves every folder listing as it was
   writeBag("table.clear(self.items)");
   expect(await cleanupFindings()).toHaveLength(1);
+  // Editing a file deep inside the package leaves every folder listing as it was
   // Some package managers restore the modified time, so an edit of the same length can keep both
   writeBag("for _, item in self.items do item:Disconnect() end");
   const file = path.join(root, "Packages/_Index/acme_bag@1.0.0/bag/init.luau");

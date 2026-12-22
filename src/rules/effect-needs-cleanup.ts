@@ -323,14 +323,8 @@ function ownedResourceFinding(resource: Resource, owner: SyntaxNode, cleanup: st
   const summary = ownerClass(owner, context);
   const calls = methods.map((method) => `${name}:${method}`).join(", ");
 
-  if (!summary) {
-    return finding(
-      `Effect hands a ${resource.label} to ${name}, and Doctor could not read the class of ${name} to check that ${calls} releases it`,
-      `If the class comes from a package, install your packages so Doctor can read it. Otherwise release the ${resource.label} directly in the returned cleanup`,
-    );
-  }
-
-  if (methods.some((method) => summary.releasing.includes(method))) return null;
+  // A class that cannot be read, such as a package that is not installed, proves nothing wrong
+  if (!summary || methods.some((method) => summary.releasing.includes(method))) return null;
 
   return finding(
     `Effect hands a ${resource.label} to ${name}, but ${calls} in its cleanup ${methods.length > 1 ? "do" : "does"} not release what ${name} holds`,
