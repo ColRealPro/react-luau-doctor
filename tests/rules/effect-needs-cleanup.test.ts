@@ -766,6 +766,21 @@ ruleTester("react-luau/effect-needs-cleanup", {
   ],
   invalid: [
     {
+      name: "an effect passed through a custom hook",
+      code: dedent`
+        local function useMount(effect)
+          React.useEffect(effect, {})
+        end
+        local function Component(props)
+          useMount(function()
+            props.signal:Connect(props.onChange)
+          end)
+          return React.createElement("Frame")
+        end
+      `,
+      errors: [{ line: 6 }],
+    },
+    {
       name: "a subscription whose returned unsubscribe function is thrown away",
       files: {
         "Component.luau": dedent`
