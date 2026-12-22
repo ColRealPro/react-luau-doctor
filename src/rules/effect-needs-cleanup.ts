@@ -5,6 +5,7 @@ import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { sameNode } from "../ast/walk";
 import { isPropertyName } from "../ast/captures";
 import { moduleCleanupClass } from "../ast/cleanup-class";
+import { cleanupText } from "../ast/cleanup-text";
 import { dependencyCleanupClass } from "../dependency-modules";
 import { normalizeRequireTarget, resolveModuleReference } from "../module-resolution";
 import { finalCallMember, functionYieldPoint, knownYieldReason } from "../roblox-semantics";
@@ -18,7 +19,7 @@ interface Resource {
   severity?: Severity;
   /** The call returns the function that undoes it, so returning it from the effect is the cleanup */
   returnsCleanup?: boolean;
-  cleanupMatches(cleanupText: string, variable: string | null, call: SyntaxNode): boolean;
+  cleanupMatches(text: string, variable: string | null, call: SyntaxNode): boolean;
 }
 
 export const CONNECTION_RETURNING_METHODS = new Set(["BindToSimulation", "SubscribeAsync", "OnUpdate"]);
@@ -116,8 +117,8 @@ function parentedInstanceAncestors(
   return ancestors;
 }
 
-function cleanupDestroysExpression(cleanupText: string, expression: string): boolean {
-  return new RegExp(`(?:^|[^A-Za-z0-9_])${escapeRegExp(expression)}\\s*:\\s*Destroy\\s*\\(`, "s").test(cleanupText);
+function cleanupDestroysExpression(text: string, expression: string): boolean {
+  return new RegExp(`(?:^|[^A-Za-z0-9_])${escapeRegExp(expression)}\\s*:\\s*Destroy\\s*\\(`, "s").test(text);
 }
 
 function assignedVariableName(call: SyntaxNode, callback: FunctionInfo, context: RuleContext): string | null {
@@ -169,29 +170,18 @@ function cancelsThread(text: string, item: string): boolean {
     || new RegExp(`p?call\\s*\\(\\s*(?:task\\.cancel|coroutine\\.close)\\s*,\\s*${escaped}\\s*\\)`).test(text);
 }
 
-function cleanupIteratesAndReleases(cleanupText: string, path: string, releases: (body: string, item: string) => boolean): boolean {
-  return [path, ...containingPaths(path)].some((collection) => {
-    const escaped = escapeRegExp(collection);
-    const loops = new RegExp(
-      `for\\s+[^\\n]*?([A-Za-z_][A-Za-z0-9_]*)\\s+in\\s+(?:i?pairs\\s*\\(\\s*)?${escaped}\\s*\\)?\\s+do([\\s\\S]*?)end`,
-      "g",
-    );
-    for (const match of cleanupText.matchAll(loops)) {
-      const item = match[1];
-      const body = match[2] ?? "";
-      if (releases(body, item)) return true;
-    }
-    return false;
-  });
+// `cleanupText` writes an item of a list as `list[]`, whichever way a loop reaches it
+function cleanupIteratesAndReleases(text: string, path: string, releases: (body: string, item: string) => boolean): boolean {
+  return [path, ...containingPaths(path)].some((list) => releases(text, list.endsWith("[]") ? list : `${list}[]`));
 }
 
-function cleanupIteratesAndDisconnects(cleanupText: string, path: string): boolean {
-  return cleanupIteratesAndReleases(cleanupText, path, (body, item) => disconnects(item).test(body));
+function cleanupIteratesAndDisconnects(text: string, path: string): boolean {
+  return cleanupIteratesAndReleases(text, path, (body, item) => disconnects(item).test(body));
 }
 
-function cleanupCallsDisposer(cleanupText: string, variable: string): boolean {
+function cleanupCallsDisposer(text: string, variable: string): boolean {
   const disposer = escapeRegExp(variable);
-  return new RegExp(`(?:^|[^A-Za-z0-9_.:])(?:${disposer}\\s*\\(|(?:x?pcall|task\\.spawn|task\\.defer)\\s*\\(\\s*${disposer}\\s*[,)])`, "s").test(cleanupText);
+  return new RegExp(`(?:^|[^A-Za-z0-9_.:])(?:${disposer}\\s*\\(|(?:x?pcall|task\\.spawn|task\\.defer)\\s*\\(\\s*${disposer}\\s*[,)])`, "s").test(text);
 }
 
 function methodReceiver(call: SyntaxNode): SyntaxNode | null {
@@ -248,25 +238,63 @@ export function readClass(object: SyntaxNode, context: RuleContext): CleanupClas
   return dependencyCleanupClass(target.text, context);
 }
 
+// Everything an expression can hold, following locals, and refs to what they start with or are assigned
+function heldValues(expression: SyntaxNode, context: RuleContext, depth = 0): SyntaxNode[] {
+  if (depth > 4) return [];
+  const value = unwrapExpression(resolveLocalValue(context, expression)?.value ?? expression);
+  const ref = refOf(value, context);
+  if (!ref) return [value];
+
+  const assigned = [...context.walk()].flatMap((node) => {
+    if (node.type !== "assignment_statement" || node.parent?.type === "variable_declaration") return [];
+    const target = node.namedChildren.find((child) => child.type === "variable_list")?.namedChildren[0];
+    const source = node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0];
+    return target && source && refOf(target, context)?.id === ref.id ? [source] : [];
+  });
+  const initial = context.callArguments(ref)[0];
+  return [...(initial ? [initial] : []), ...assigned].flatMap((source) => heldValues(source, context, depth + 1));
+}
+
+// The useRef call behind `ref.current`
+function refOf(node: SyntaxNode, context: RuleContext): SyntaxNode | null {
+  const [object, field] = node.type === "dot_index_expression" ? node.namedChildren : [];
+  if (object?.type !== "identifier" || field?.text !== "current") return null;
+  const ref = resolveLocalValue(context, object)?.value;
+  return ref?.type === "function_call" && context.resolveCallPath(context.getCallPath(ref) ?? "") === "React.useRef" ? ref : null;
+}
+
 // Follows the owner to where it is built, such as `local trove = Trove.new()`, and reads that class
 function ownerClass(owner: SyntaxNode, context: RuleContext): CleanupClassSummary | null {
-  const value = resolveLocalValue(context, owner)?.value;
-  if (!value) return null;
+  for (const value of heldValues(owner, context)) {
+    for (const node of context.walk(value)) {
+      if (node.type !== "dot_index_expression" && node.type !== "method_index_expression") continue;
 
-  for (const node of context.walk(value)) {
-    if (node.type !== "function_call") continue;
+      const [object, member] = node.namedChildren;
+      if (object?.type !== "identifier" || !member) continue;
 
-    const callee = node.namedChildren[0];
-    if (callee?.type !== "dot_index_expression" && callee?.type !== "method_index_expression") continue;
-
-    const [object, member] = callee.namedChildren;
-    if (object?.type !== "identifier" || !member) continue;
-
-    const summary = readClass(object, context);
-    if (summary?.constructors.includes(member.text)) return summary;
+      const summary = readClass(object, context);
+      if (summary?.constructors.includes(member.text)) return summary;
+    }
   }
 
   return null;
+}
+
+// Paths that hold the same object, such as `trove` and the ref it was read from or put in
+function ownerNames(owner: SyntaxNode, callback: FunctionInfo, context: RuleContext): string[] {
+  const name = owner.text.replace(/\s+/g, "");
+  const names = [name];
+  const value = owner.type === "identifier" ? resolveLocalValue(context, owner)?.value : null;
+  if (value && refOf(value, context)) names.push(value.text.replace(/\s+/g, ""));
+
+  for (const node of callback.body ? context.walk(callback.body) : []) {
+    if (node.type !== "assignment_statement" || node.parent?.type === "variable_declaration") continue;
+    const target = node.namedChildren.find((child) => child.type === "variable_list")?.namedChildren[0];
+    const source = node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0];
+    if (target && source && refOf(target, context) && source.text.replace(/\s+/g, "") === name) names.push(target.text.replace(/\s+/g, ""));
+  }
+
+  return names;
 }
 
 // `trove:Connect(signal, fn)` makes a connection the trove owns, which only its class can show
@@ -275,9 +303,9 @@ function classReceiver(call: SyntaxNode, context: RuleContext): SyntaxNode | nul
   return receiver && ownerClass(receiver, context) ? receiver : null;
 }
 
-function ownedResourceFinding(resource: Resource, owner: SyntaxNode, cleanup: string[], context: RuleContext): DiagnosticInput | null {
+function ownedResourceFinding(resource: Resource, owner: SyntaxNode, cleanup: string[], callback: FunctionInfo, context: RuleContext): DiagnosticInput | null {
   const name = owner.text.replace(/\s+/g, "");
-  const methods = ownerCleanupMethods(owner, cleanup);
+  const methods = ownerCleanupMethods(owner, cleanup, callback, context);
   const finding = (message: string, help: string): DiagnosticInput => ({
     node: callNameNode(resource.call),
     severity: resource.severity ?? "warning",
@@ -333,14 +361,14 @@ function functionArgument(node: SyntaxNode | undefined, callback: FunctionInfo, 
   return null;
 }
 
-function ownerCleanupMethods(owner: SyntaxNode, cleanup: string[]): string[] {
-  const name = owner.text.replace(/\s+/g, "");
-  const calledOnOwner = new RegExp(`(?:^|[^A-Za-z0-9_.:])${escapeRegExp(name)}\\s*:\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\(`, "g");
+function ownerCleanupMethods(owner: SyntaxNode, cleanup: string[], callback: FunctionInfo, context: RuleContext): string[] {
+  const names = ownerNames(owner, callback, context).map(escapeRegExp).join("|");
+  const calledOnOwner = new RegExp(`(?:^|[^A-Za-z0-9_.:])(?:${names})\\s*:\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\(`, "g");
   return [...new Set(cleanup.flatMap((text) => [...text.matchAll(calledOnOwner)].map((match) => match[1]!)))];
 }
 
-function ownerReleasedInCleanup(owner: SyntaxNode, cleanup: string[], context: RuleContext): boolean {
-  const methods = ownerCleanupMethods(owner, cleanup);
+function ownerReleasedInCleanup(owner: SyntaxNode, cleanup: string[], callback: FunctionInfo, context: RuleContext): boolean {
+  const methods = ownerCleanupMethods(owner, cleanup, callback, context);
   const summary = methods.length > 0 ? ownerClass(owner, context) : null;
   return Boolean(summary && methods.some((method) => summary.releasing.includes(method)));
 }
@@ -361,13 +389,13 @@ function expandCleanupFunctions(functions: SyntaxNode[], callback: FunctionInfo,
 
   if (!callback.body || functions.length === 0) return expanded;
 
-  const texts = expanded.map((fn) => fn.text);
+  const texts = expanded.map((fn) => cleanupText(fn));
   for (const call of context.walk(callback.body)) {
     if (call.type !== "function_call" || context.nearestFunction(call) !== callback) continue;
     const owner = methodReceiver(call);
     if (!owner) continue;
     const handed = context.callArguments(call).map((arg) => functionArgument(arg, callback, context)).filter((fn) => fn !== null);
-    if (handed.length === 0 || !ownerReleasedInCleanup(owner, texts, context)) continue;
+    if (handed.length === 0 || !ownerReleasedInCleanup(owner, texts, callback, context)) continue;
     expanded.push(...handed.filter((fn) => !included.has(fn.id)));
   }
 
@@ -402,7 +430,7 @@ function observesFlag(text: string, flag: string): boolean {
   return new RegExp(`(?:\\b(?:if|elseif|while|until|and|or|not)\\s+(?:not\\s+)?${flag}\\b|\\b${flag}\\s*[~=]=)`).test(text);
 }
 
-function cancellationFlagMatches(taskCallback: SyntaxNode | null, cleanupText: string, callback: FunctionInfo, context: RuleContext): boolean {
+function cancellationFlagMatches(taskCallback: SyntaxNode | null, text: string, callback: FunctionInfo, context: RuleContext): boolean {
   if (!taskCallback || !callback.body) return false;
   const beforeTask = callback.body.text.slice(0, Math.max(0, taskCallback.startIndex - callback.body.startIndex));
   const declarations = [...beforeTask.matchAll(/\blocal\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(true|false)\b/g)];
@@ -410,14 +438,20 @@ function cancellationFlagMatches(taskCallback: SyntaxNode | null, cleanupText: s
   for (const [, name, initial] of declarations) {
     const escaped = escapeRegExp(name);
     const cancelled = initial === "true" ? "false" : "true";
-    if (!new RegExp(`\\b${escaped}\\s*=\\s*${cancelled}\\b`).test(cleanupText)) continue;
+    if (!new RegExp(`\\b${escaped}\\s*=\\s*${cancelled}\\b`).test(text)) continue;
     if (observesFlag(taskCallback.text, escaped)) return true;
   }
 
-  // A flag kept in a ref, such as `mounted.current = false` in cleanup and `while mounted.current do` in the task
+  // A flag or a counter in a ref or a local table, such as `mounted.current = false` or `run.id += 1` in cleanup
   const owner = context.nearestFunction(callback.node);
-  for (const [, name] of cleanupText.matchAll(/(?:^|[^A-Za-z0-9_.:])([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*current\s*=\s*(?:true|false)\b/g)) {
-    if (isRefPath(`${name}.current`, owner, context) && observesFlag(taskCallback.text, `${escapeRegExp(name!)}\\s*\\.\\s*current`)) return true;
+  const guard = taskCallback.text;
+  for (const [, path, flag] of text.matchAll(/(?:^|[^A-Za-z0-9_.:])([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)\s*(?:=\s*(true|false)\b|[+\-]?=(?!=))/g)) {
+    const [root, field] = path!.split(".");
+    const isLocalTable = new RegExp(`\\blocal\\s+${root}\\s*(?::[^=]+)?=\\s*\\{`).test(beforeTask);
+    if (!isLocalTable && !isRefPath(path!, owner, context)) continue;
+
+    const read = `${root}\\s*\\.\\s*${field}`;
+    if (flag ? observesFlag(guard, read) : new RegExp(`\\b${read}\\s*[~=]=|[~=]=\\s*${read}\\b`).test(guard)) return true;
   }
 
   return false;
@@ -715,6 +749,33 @@ function destroyedByOwnTask(variable: string, callback: FunctionInfo, context: R
   });
 }
 
+function localTween(name: string | undefined, before: SyntaxNode, callback: FunctionInfo, context: RuleContext): boolean {
+  if (!name || !callback.body) return false;
+  return [...context.walk(callback.body)].some((node) => {
+    if (node.type !== "variable_declaration" || node.startIndex >= before.startIndex) return false;
+    const value = declarationExpressions(node)[declarationNames(node).indexOf(name)];
+    const receiver = value?.type === "function_call" && /:Create$/.test(context.getCallPath(value) ?? "") ? methodReceiver(value) : null;
+    return Boolean(receiver && serviceName(receiver, context) === "TweenService");
+  });
+}
+
+// An Instance the effect destroys itself, straight away or once its sound or tween ends, needs no cleanup
+function destroysItself(variable: string, callback: FunctionInfo, context: RuleContext): boolean {
+  if (!callback.body) return false;
+  if (destroyedByOwnTask(variable, callback, context)) return true;
+
+  return [...context.walk(callback.body)].some((node) => {
+    if (node.type !== "function_call" || context.nearestFunction(node) !== callback) return false;
+    const path = context.getCallPath(node) ?? "";
+    if (path === `${variable}:Destroy`) return sameNode(node.parent, callback.body);
+
+    const signal = path.match(/^([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z]+:(?:Connect|Once)$/)?.[1];
+    if (!signal || (signal !== variable && !localTween(signal, node, callback, context))) return false;
+    const handler = taskCallbackNode(node, context, callback);
+    return Boolean(handler && cleanupDestroysExpression(handler.text, variable));
+  });
+}
+
 // The camera, services and what lives under them are shared with code outside the component
 function sharedInstanceName(node: SyntaxNode | undefined, context: RuleContext, depth = 0): string | null {
   if (!node || depth > 4) return null;
@@ -820,6 +881,11 @@ function effectDependencies(callback: FunctionInfo, context: RuleContext): Synta
   return call ? context.callArguments(call).at(-1) ?? null : null;
 }
 
+function runsOnce(callback: FunctionInfo, context: RuleContext): boolean {
+  const dependencies = effectDependencies(callback, context);
+  return dependencies?.type === "table_constructor" && dependencies.namedChildren.length === 0;
+}
+
 function instanceResource(call: SyntaxNode, variable: string | null, context: RuleContext, callback: FunctionInfo): Resource | null {
   const path = context.resolveCallPath(context.getCallPath(call) ?? "");
   const created = path === "Instance.new" ? context.callArguments(call)[1]?.text.trim() : undefined;
@@ -835,14 +901,13 @@ function instanceResource(call: SyntaxNode, variable: string | null, context: Ru
 
   // A child of an Instance the effect made goes away with it, so only the outermost one is checked
   if (insideCreatedInstance(parent, callback, context)) return null;
-  if (local && destroyedByOwnTask(local, callback, context)) return null;
+  if (local && destroysItself(local, callback, context)) return null;
   if (local && instanceEscapes(local, call, callback, context)) return null;
   if (local && new RegExp(`:\\s*AddItem\\s*\\(\\s*${escapeRegExp(local)}\\b`).test(bodyText)) return null;
 
   // React destroys the component's own host Instances on unmount, so a run-once effect may leave its children to that
   const root = parent.match(/^([A-Za-z_][A-Za-z0-9_]*)\.current$/)?.[1];
-  const dependencies = effectDependencies(callback, context);
-  if (root && context.model.refVariables.has(root) && dependencies?.type === "table_constructor" && dependencies.namedChildren.length === 0) return null;
+  if (root && context.model.refVariables.has(root) && runsOnce(callback, context)) return null;
 
   return {
     call,
@@ -871,6 +936,9 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
       ownerIsInstance && ownerExpression
         ? [ownerExpression, ...parentedInstanceAncestors(ownerExpression, call, context, callback)]
         : [];
+    if (destroyableOwners.some((owner) => destroysItself(owner, callback, context))) return null;
+    const tween = rawPath.match(/^([A-Za-z_][A-Za-z0-9_]*)\.Completed:/)?.[1];
+    const ownsTween = localTween(tween, call, callback, context);
     return {
       call,
       label: "connection/subscription",
@@ -881,7 +949,8 @@ function classifyResource(call: SyntaxNode, context: RuleContext, callback: Func
         if (name && cleanupIteratesAndDisconnects(text, name)) return true;
         // Custom Signal/Iris-style Connect APIs may return a disposer function instead of RBXScriptConnection.
         if (name && cleanupCallsDisposer(text, name)) return true;
-        return destroyableOwners.some((owner) => cleanupDestroysExpression(text, owner));
+        // A cancelled tween fires Completed once more and never again
+        return (ownsTween && cancelsTween(text, tween!)) || destroyableOwners.some((owner) => cleanupDestroysExpression(text, owner));
       },
     };
   }
@@ -1347,17 +1416,6 @@ function returnedFunction(returnStatement: SyntaxNode, callback: FunctionInfo, c
   return functionArgument(returnStatement.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0], callback, context);
 }
 
-function withoutRanges(node: SyntaxNode, ranges: SyntaxNode[]): string {
-  let text = "";
-  let index = node.startIndex;
-  for (const range of [...ranges].sort((a, b) => a.startIndex - b.startIndex)) {
-    if (range.endIndex <= index || range.startIndex >= node.endIndex) continue;
-    text += node.text.slice(index - node.startIndex, Math.max(index, range.startIndex) - node.startIndex);
-    index = Math.max(index, range.endIndex);
-  }
-  return text + node.text.slice(index - node.startIndex);
-}
-
 // A resource only some returned cleanups release, while the effect can also end some other way without releasing it
 function releasedOnSomePaths(
   resource: Resource,
@@ -1373,7 +1431,7 @@ function releasedOnSomePaths(
   const releases = (texts: string[]) => names.some((name) => texts.some((text) => resource.cleanupMatches(text, name, resource.call)));
   const releasing = paths.returns.filter((statement) => {
     const fn = returnedFunction(statement, callback, context);
-    return fn && releases(expandCleanupFunctions([fn], callback, context).map((cleanup) => cleanup.text));
+    return fn && releases(expandCleanupFunctions([fn], callback, context).map((cleanup) => cleanupText(cleanup)));
   });
   if (releasing.length === 0) return false;
   if (!paths.fallsThrough && releasing.length === paths.returns.length) return false;
@@ -1386,7 +1444,7 @@ function releasedOnSomePaths(
   if (guarded) return false;
 
   // Released somewhere outside its returned cleanups, such as before an early return or from its own handler
-  return !releases([withoutRanges(callback.body, cleanupNodes)]);
+  return !releases([cleanupText(callback.body, cleanupNodes)]);
 }
 
 interface EffectCallback {
@@ -1454,7 +1512,7 @@ export const effectNeedsCleanup: RuleDefinition = {
     const diagnostics: DiagnosticInput[] = [];
     const effects = effectCallbacks(context);
     const cleanupNodesByEffect = new Map(effects.map((effect) => [effect.callback, cleanupFunctions(effect.callback, context)]));
-    const cleanupByEffect = new Map([...cleanupNodesByEffect].map(([callback, nodes]) => [callback, nodes.map((node) => node.text)]));
+    const cleanupByEffect = new Map([...cleanupNodesByEffect].map(([callback, nodes]) => [callback, nodes.map((node) => cleanupText(node))]));
 
     for (const { call, callback } of effects) {
       const callbackNode = callback.node;
@@ -1482,17 +1540,19 @@ export const effectNeedsCleanup: RuleDefinition = {
         // A resource kept in a ref can be released by the cleanup of another effect in the same component
         const refHeld = names.filter((name) => name !== null && isRefPath(name, owner, context));
         const siblings = effects.filter((effect) => effect.callback !== callback && context.nearestFunction(effect.call) === owner);
+        // An effect that runs once can leave a Maid the component keeps to the cleanup of another one
+        const ownerCleanup = runsOnce(callback, context) ? [cleanup, ...siblings.map((effect) => cleanupByEffect.get(effect.callback)!)].flat() : cleanup;
         if (refHeld.some((name) => siblings.some((effect) => released(cleanupByEffect.get(effect.callback)!, name)))) continue;
 
         const handed = handedTo(resource, callback, context);
         if (handed) {
-          const finding = ownedResourceFinding(resource, handed, cleanup, context);
+          const finding = ownedResourceFinding(resource, handed, ownerCleanup, callback, context);
           if (finding) diagnostics.push(finding);
           continue;
         }
 
         const receiver = classReceiver(candidate, context);
-        if (!receiver || ownedResourceFinding(resource, receiver, cleanup, context)) missing.push(resource);
+        if (!receiver || ownedResourceFinding(resource, receiver, ownerCleanup, callback, context)) missing.push(resource);
       }
 
       if (partial.length > 0) {
