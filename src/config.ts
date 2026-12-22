@@ -179,13 +179,12 @@ function validateConfig(config: DoctorConfig, filename: string): void {
     validateStringArray(config.projects, "projects", filename);
 
   if (config.categories !== undefined) {
-    if (
-      !Array.isArray(config.categories) ||
-      config.categories.some((category) => !CATEGORIES.has(category))
-    ) {
-      throw new Error(
-        `${filename}: categories must contain valid React-Luau Doctor categories`,
-      );
+    if (!Array.isArray(config.categories))
+      throw new Error(`${filename}: categories must be an array`);
+
+    for (const category of config.categories) {
+      if (!CATEGORIES.has(category))
+        throw new Error(`${filename}: ${unknownCategoryMessage(String(category))}`);
     }
   }
 
@@ -278,6 +277,10 @@ export function normalizeRuleSetting(value: string): RuleSetting | null {
   }
 
   return null;
+}
+
+export function unknownCategoryMessage(value: string): string {
+  return `Unknown category: ${value}. Use one of ${[...CATEGORIES].join(", ")}`;
 }
 
 export function normalizeCategory(value: string): Category | null {

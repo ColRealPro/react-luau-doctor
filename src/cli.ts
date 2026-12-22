@@ -10,6 +10,7 @@ import {
   effectiveSeverity,
   loadConfigWithSource,
   normalizeCategory,
+  unknownCategoryMessage,
   normalizeRuleSetting,
   writeConfig,
 } from "./config";
@@ -511,7 +512,7 @@ function parseArgs(argv: string[]): CliOptions {
       const parsed = requiredValue(argv, index, arg, inlineValue);
       const category = normalizeCategory(parsed.value);
 
-      if (!category) throw new Error(`Unknown category: ${parsed.value}`);
+      if (!category) throw new Error(unknownCategoryMessage(parsed.value));
 
       options.categories.push(category);
       index = parsed.nextIndex;
@@ -808,7 +809,7 @@ function runRulesCommand(argv: string[]): void {
 
         category = normalizeCategory(value);
 
-        if (!category) throw new Error(`Unknown category: ${value}`);
+        if (!category) throw new Error(unknownCategoryMessage(value));
       } else throw new Error(`Unknown rules list option: ${arg}`);
     }
 
@@ -1017,7 +1018,7 @@ function runRulesCommand(argv: string[]): void {
     const category = normalizeCategory(rawCategory);
     const severity = normalizeRuleSetting(rawSeverity);
 
-    if (!category) throw new Error(`Unknown category: ${rawCategory}`);
+    if (!category) throw new Error(unknownCategoryMessage(rawCategory));
 
     if (!severity)
       throw new Error(
