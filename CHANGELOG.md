@@ -52,6 +52,16 @@
 - `effect-needs-cleanup` now reports subscriptions whose unsubscribe function is thrown away or never called in cleanup, like `store.subscribe(listener)` or `React.__subscribeToBinding`. Doctor reads the module to check that the function really returns an unsubscribe, so other functions that return a function are left alone
 - `effect-needs-cleanup` now suggests cancelling tweens an effect plays on things the component doesn't own, like `workspace.CurrentCamera` or `Lighting`. They keep running after the effect runs again or unmounts and fight other code that sets the same properties. A tween kept in a ref and cancelled before the next one starts counts as handled
 - `effect-needs-cleanup` now suggests restoring client-wide settings an effect changes, like `GamepadService:EnableGamepadCursor`, `StarterGui:SetCoreGuiEnabled`, and `UserInputService.MouseBehavior` or `MouseIconEnabled`, when the cleanup never sets them back
+- `rules-of-hooks` now reports a condition, loop or early return once and says how many hooks it affects, instead of repeating the finding for every hook below it. Editors still underline each hook
+- `effect-needs-cleanup` now also reports `:Once` connections, threads started with `coroutine.wrap`, tweens that repeat forever on something the component doesn't own, connections returned by a function in the same file, cleanup returned on only some paths, and effects passed to your own hooks like `useMount(function() ... end)`
+- `exhaustive-deps` now checks callbacks passed by name, like `useEffect(connect, {})`, and says which local a missing value is reached through
+- `rerender-unstable-memo-props` now also checks children, props merged with a join, and props written onto a table after it is created
+- `no-side-effects-in-render` now also reports `FireServer`, `InvokeServer`, `SetCore`, `:Once` and playing sounds during render, and no longer reports `TweenService:Create(...):Play()` twice
+- `no-yield-in-render` now reports waiting on a promise with `:expect()` or `:await()`, `no-task-spawn-in-render` reports the old global `spawn` and `delay`, and `no-create-root-in-render` checks `useMemo` callbacks
+- `no-impure-read-in-render` now reports `math.random` and `GenerateGUID` when they pick a new value on every render
+- `no-set-state-in-render` now checks custom hooks, and `no-ref-current-in-render` now reports `table.insert` and similar calls on a ref during render
+- `no-direct-state-mutation`, `no-instance-as-event-value`, `no-random-key`, `no-function-host-prop`, `no-nested-component-definition`, `unstable-context-value`, `no-state-relay-effect` and the `ContextActionService` rules catch more ways of writing the same mistake
+- Messages no longer end with a period
 - `rerender-high-frequency-state` now also reports state set in a `while` or `repeat` loop in a spawned thread that waits about a frame each pass, like `task.wait()` or `RunService.Heartbeat:Wait()`
 
 ### Fixed
@@ -59,7 +69,7 @@
 - Two modules with the same name, which is common in monorepos, no longer switch off the checks that follow your code between files. Requires now point to the right file whether they use `.luaurc` aliases, `@self`, relative paths or `script.Parent`
 - Packages named like `react-lua` are now recognized as React, and packages that just start with `react-`, like `react-ripple`, aren't anymore
 - Dependency lists and props wrapped in a type cast (`::`) are now checked instead of skipped
-- `exhaustive-deps` no longer assumes a custom hook's result never changes just because it's named something like `setValue` or `spring`. Doctor now reads the hook itself. Values that really never change can be left out, functions the hook recreates every render get a warning explaining why, and anything else is reported as missing
+- `exhaustive-deps` no longer assumes a custom hook's result never changes just because it's named something like `setValue` or `spring`. Doctor now reads the hook itself when it can find it. Values that really never change can be left out, functions the hook recreates every render get a warning explaining why, and anything else is reported as missing
 - `exhaustive-deps` now warns about function calls inside the dependency list, like `{ drag.isActive() }`
 - `exhaustive-deps` no longer asks you to list setters from animation hooks like `useTween` or `useSpring` that hand back a function from a `useMemo` that never reruns. This also works when the hook comes from a module that returns a table of hooks, like `Flow.useTween` or `local useTween = Flow.useTween`
 - `exhaustive-deps` no longer asks you to list hook results kept in a table, like `sounds.click.play` from `local sounds = { click = useSound() }`, state read without its setter, or a local built from `...` when the list already has `{ ... }`
@@ -74,7 +84,23 @@
 - `no-prop-mutation` no longer reports setting properties on a Roblox Instance passed in props, like `props.billboard.MaxDistance = 40`. Doctor knows a prop is an Instance from its type, such as `gui: ScreenGui`, or from how the component uses it, such as calling `GetChildren` or `IsA` on it or using it as a portal target
 - `effect-needs-cleanup` now sees cleanup that happens in a local function your cleanup calls, in a function you give to a Maid your cleanup cleans, in a loop over a list of threads, or in another effect's cleanup when the thread is kept in a ref. A spawned task that only preloads assets is no longer reported
 - `no-mutating-state-updater` now catches changes to tables reached by looping over the previous state or a shallow copy of it, like `for _, item in table.clone(previous) do item.count += 1 end`
-- `no-ref-current-in-render` no longer reports `ref.current = value` at the top of a component or hook, the usual way to keep the latest value for effects and handlers. Conditional writes and refs that render reads back are still reported
+- `no-ref-current-in-render` no longer reports `ref.current = value` at the top of a component or hook, the usual way to keep the latest value for effects and handlers. This includes computed values, functions, tables and single fields like `ref.current.onChange = onChange`. Conditional writes and refs that render reads back are still reported
+- `rules-of-hooks` no longer reports hooks behind feature flags that can't change while the game runs, like `game:GetFastFlag(...)`, a flags module your package re-exports, or several flags combined with `and`, `or` and `not`. It also allows the same custom hooks in every branch and local `use` helpers that call no hooks
+- `exhaustive-deps` no longer asks for setters and dispatchers from hooks Doctor can't read, the function in pairs like `local value, animate = Motion.useMotion()`, bindings made with `:map`, `self`, or values a listed expression like `props.item == nil` already covers
+- Functions named like a component but only ever called directly, like `CreateSettingsHub()`, are no longer treated as components. Components stored on a table, like `Views.Card = function(props)`, now are
+- `effect-needs-cleanup` now understands lowercase `connect` and `disconnect`, cancel flags kept in a ref, and delays that only destroy or disconnect something
+- `no-side-effects-in-render` no longer reports setup that only runs once, or Instances kept in `useMemo` or a ref that render never parents
+- `no-prop-mutation` no longer reports writing to a ref passed through props, like `props.innerRef.current = instance`
+- `rerender-unnecessary-usememo` no longer calls a memo trivial when it keeps a table the same between renders behind a cast, parentheses or an `if` expression
+- `rerender-state-only-in-handlers` and `rerender-static-state` no longer lose track of values declared inside a branch or read in a render callback
+- `rerender-high-frequency-state` no longer reports per-frame updates that rarely change the state, like a boolean, a fixed string or a countdown in whole seconds
+- `rerender-repeated-collection-scan` no longer counts loops in branches that can't both run
+- `no-derived-state-effect` no longer reports values read from a ref, state that feeds back into its own source, or flags like `hasOpened` that record something happened
+- `no-self-updating-effect` no longer reports an effect that returns early once the state settles
+- `no-mutable-in-deps` no longer reports refs that render writes itself, and `no-binding-in-deps` no longer reports callbacks that read the binding when they run
+- `no-static-name-prop` only reports a `Name` that repeats the child's key
+- `no-array-index-as-key` respects an explicit `key`, `no-random-key` ignores `key` fields that aren't on elements, `no-create-binding-in-render` allows lazy setup with more than one condition, and `rerender-functional-setstate` no longer treats `useCallback` as a custom hook
+- `no-function-host-prop` allows callback members like `OnInvoke` on a `BindableFunction`
 
 ## 0.22.1
 
