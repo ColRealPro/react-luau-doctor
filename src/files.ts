@@ -8,6 +8,8 @@ const DEFAULT_IGNORES = new Set([
   "Packages",
   "DevPackages",
   "ServerPackages",
+  // Where Wally keeps the packages themselves, wherever they were copied to
+  "_Index",
   "build",
   "dist",
   "out",

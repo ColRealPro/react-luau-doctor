@@ -13,7 +13,7 @@ import {
   type ModuleIdentity,
 } from "./module-resolution";
 import { scannedModuleCleanupClass } from "./dependency-modules";
-import { apiFunctionReference, apiInstanceMethodReference } from "./api-reference";
+import { apiFunctionReference, apiInstanceMethodReference, ENGINE_LOOKUPS } from "./api-reference";
 import { parseLuau } from "./parser";
 import type { AnalysisWorkerPool } from "./parallel";
 import type { BindingReturnSummary, CleanupClassSummary, HookReturnSummary, ScanFileInput, SourceEffectModuleSummary, SourceEffectStep } from "./types";
@@ -244,9 +244,54 @@ function declarationParts(node: SyntaxNode): { names: string[]; expressions: Syn
   const variables = assignment ? child(assignment, "variable_list") : child(node, "variable_list");
   const expressions = assignment ? child(assignment, "expression_list") : null;
   return {
-    names: variableListTargets(variables).filter((candidate) => candidate.type === "identifier").map((candidate) => candidate.text),
+    names: variableListTargets(variables).filter((candidate) => candidate.type === "identifier").map(nameOf),
     expressions: expressions?.namedChildren ?? [],
   };
+}
+
+// Names for locals that reuse a name from another scope of the same function, so
+// the analysis can key what it knows by name
+const scopedNames = new WeakMap<SyntaxNode, string>();
+const nameOf = (identifier: SyntaxNode) => scopedNames.get(identifier) ?? identifier.text;
+
+function separateReusedNames(parameters: Iterable<string>, body: SyntaxNode): void {
+  const declared = new Map<string, number>();
+  for (const name of parameters) declared.set(name, 1);
+
+  const declare = (scope: Map<string, string>, target: SyntaxNode) => {
+    if (target.type !== "identifier") return;
+    const count = declared.get(target.text) ?? 0;
+    declared.set(target.text, count + 1);
+    scope.set(target.text, count === 0 ? target.text : `${target.text}__${count + 1}`);
+    if (count > 0) scopedNames.set(target, scope.get(target.text)!);
+  };
+
+  const visit = (node: SyntaxNode, scope: Map<string, string>): void => {
+    if (node.type === "identifier") {
+      const name = scope.get(node.text);
+      if (name && name !== node.text) scopedNames.set(node, name);
+      return;
+    }
+    if (node.type === "function_definition" || node.type === "function_declaration") return;
+    if (node.type === "variable_declaration") {
+      // The values are read before the new names exist
+      const assignment = child(node, "assignment_statement");
+      const values = assignment && child(assignment, "expression_list");
+      if (values) visit(values, scope);
+      for (const target of variableListTargets(child(assignment ?? node, "variable_list"))) declare(scope, target);
+      return;
+    }
+
+    const inner = node.type === "block" || node.type === "for_statement" ? new Map(scope) : scope;
+    for (const part of node.namedChildren) {
+      if (part.type === "for_generic_clause") {
+        const values = child(part, "expression_list");
+        if (values) visit(values, inner);
+        for (const target of variableListTargets(child(part, "variable_list"))) declare(inner, target);
+      } else visit(part, inner);
+    }
+  };
+  visit(body, new Map());
 }
 
 function assignmentSides(node: SyntaxNode): { left: SyntaxNode[]; right: SyntaxNode[] } {
@@ -271,24 +316,36 @@ function unwrapExpression(node: SyntaxNode): SyntaxNode {
   return current;
 }
 
-function rootIdentifier(input: SyntaxNode | null | undefined): string | null {
+function rootNode(input: SyntaxNode | null | undefined): SyntaxNode | null {
   if (!input) return null;
   const node = unwrapExpression(input);
-  if (node.type === "identifier") return node.text;
-  if (
-    node.type === "dot_index_expression" ||
-    node.type === "bracket_index_expression" ||
-    node.type === "method_index_expression"
-  ) {
-    return rootIdentifier(node.namedChildren[0]);
+  switch (node.type) {
+    case "identifier":
+      return node;
+    case "dot_index_expression":
+    case "bracket_index_expression":
+    case "method_index_expression":
+    // `items or {}` can be `items`
+    case "binary_expression":
+      return rootNode(node.namedChildren[0]);
+    case "if_expression":
+      return rootNode(node.childForFieldName("consequence")) ?? rootNode(node.childForFieldName("alternative"));
+    case "function_call":
+      return returnsExistingValue(node) ? rootNode(node.namedChildren[0]) : null;
+    default:
+      return null;
   }
-  const text = node.text.trim();
-  const root = text.match(/^([A-Za-z_][A-Za-z0-9_]*)/)?.[1] ?? null;
-  // Literals such as `nil` and operators such as `not` never name a value
-  return root && LUAU_KEYWORDS.has(root) ? null : root;
 }
 
-const LUAU_KEYWORDS = new Set(["nil", "true", "false", "not"]);
+function rootIdentifier(input: SyntaxNode | null | undefined): string | null {
+  const root = rootNode(input);
+  return root && nameOf(root);
+}
+
+// What any other call returns is unknown unless its function can be read
+function returnsExistingValue(call: SyntaxNode): boolean {
+  return ENGINE_LOOKUPS.has(callPath(call)?.match(/:([A-Za-z_][A-Za-z0-9_]*)$/)?.[1] ?? "");
+}
 
 function callArguments(node: SyntaxNode): SyntaxNode[] {
   if (node.type !== "function_call") return [];
@@ -335,7 +392,8 @@ function createsFreshEngineValue(node: SyntaxNode): boolean {
   if (node.type !== "function_call") return false;
   const path = callPath(node) ?? "";
   const method = path.match(/:([A-Za-z_][A-Za-z0-9_]*)$/)?.[1];
-  return (method ? apiInstanceMethodReference(method) : apiFunctionReference(path))?.allocation === "new";
+  const reference = method ? apiInstanceMethodReference(method) ?? apiFunctionReference(`string.${method}`) : apiFunctionReference(path);
+  return reference?.allocation === "new";
 }
 
 const createsFreshInstance = (node: SyntaxNode) => /^Instance\.new$|:Clone$/.test(callPath(node) ?? "");
@@ -544,15 +602,16 @@ function latestBlockAssignmentIsOwned(root: string, node: SyntaxNode, owned: Set
         }
         if (sibling.type === "assignment_statement") {
           const { left, right } = assignmentSides(sibling);
-          const targetIndex = left.findIndex((target) => target.type === "identifier" && target.text === root);
+          const targetIndex = left.findIndex((target) => target.type === "identifier" && nameOf(target) === root);
           if (targetIndex >= 0) {
-            const value = right[targetIndex];
-            return Boolean(value && expressionCreatesOwnedValue(value, owned));
+            const value = right[targetIndex] ?? right.at(-1);
+            // What an unknown call returned is not the value the variable started with
+            return Boolean(value && (expressionCreatesOwnedValue(value, owned) || (value.type === "function_call" && !rootIdentifier(value))));
           }
         }
         const reassignsLater = directNodes(sibling).some((candidate) =>
           candidate.type === "assignment_statement" &&
-          assignmentSides(candidate).left.some((target) => target.type === "identifier" && target.text === root),
+          assignmentSides(candidate).left.some((target) => target.type === "identifier" && nameOf(target) === root),
         );
         if (reassignsLater) return false;
       }
@@ -570,7 +629,12 @@ function iteratedCollection(clause: SyntaxNode): SyntaxNode | null {
   return path === "pairs" || path === "ipairs" ? callArguments(collection)[0] ?? null : collection;
 }
 
-const compactText = (node: SyntaxNode) => node.text.replace(/\s+/g, "");
+function compactText(node: SyntaxNode): string {
+  const text = node.text.replace(/\s+/g, "");
+  const root = ["identifier", "dot_index_expression", "bracket_index_expression"].includes(node.type) ? rootNode(node) : null;
+  const name = root && scopedNames.get(root);
+  return name ? text.replace(root.text, name) : text;
+}
 
 function disjuncts(condition: SyntaxNode): SyntaxNode[] {
   const node = unwrapExpression(condition);
@@ -625,7 +689,48 @@ function inLazyInitBranch(statement: SyntaxNode, body: SyntaxNode, aliases: Map<
       if (assignsSlot(current, aliases.get(text) ?? text, aliases)) return true;
     }
   }
+  return followsFilledSlotReturn(statement, body, aliases);
+}
+
+// `if slot then return end` followed by a write to the slot runs the rest only once
+function followsFilledSlotReturn(statement: SyntaxNode, body: SyntaxNode, aliases: Map<string, string>): boolean {
+  for (let current = statement; current.parent && current.id !== body.id; current = current.parent) {
+    const parent = current.parent;
+    if (parent.type !== "block" && parent.id !== body.id) continue;
+    const siblings = parent.namedChildren;
+    for (const [index, sibling] of siblings.entries()) {
+      if (sibling.startIndex >= current.startIndex) break;
+      const condition = returningCondition(sibling);
+      for (const tested of condition ? conjuncts(condition).map(filledSlotTested) : []) {
+        if (!tested || !["identifier", "dot_index_expression", "bracket_index_expression"].includes(tested.type)) continue;
+        const text = compactText(tested);
+        const slot = aliases.get(text) ?? text;
+        if (siblings.slice(index + 1).some((later) => fillsSlot(later, slot, aliases))) return true;
+      }
+    }
+  }
   return false;
+}
+
+function fillsSlot(statement: SyntaxNode, slot: string, aliases: Map<string, string>): boolean {
+  if (statement.type !== "assignment_statement") return false;
+  const { left, right } = assignmentSides(statement);
+  return left.some((target, index) => {
+    const text = compactText(target);
+    return (aliases.get(text) ?? text) === slot && !["nil", "false"].includes(right[index]?.type ?? "");
+  });
+}
+
+// The condition of an `if ... then return end` without other branches
+function returningCondition(statement: SyntaxNode): SyntaxNode | null {
+  if (statement.type !== "if_statement" || statement.namedChildren.some((part) => part.type === "elseif_statement" || part.type === "else_statement")) return null;
+  return statement.childForFieldName("consequence")?.namedChildren.at(-1)?.type === "return_statement" ? statement.childForFieldName("condition") : null;
+}
+
+function conjuncts(condition: SyntaxNode): SyntaxNode[] {
+  const node = unwrapExpression(condition);
+  if (node.type === "binary_expression" && node.children.some((part) => part.type === "and")) return node.namedChildren.flatMap(conjuncts);
+  return [node];
 }
 
 // Writes that only fill an empty slot leave the same value on every later call,
@@ -651,10 +756,8 @@ function fillsEmptySlot(statement: SyntaxNode, target: string, body: SyntaxNode,
     if (parent.type !== "block" && parent.id !== body.id) continue;
     for (const sibling of parent.namedChildren) {
       if (sibling.startIndex >= current.startIndex) break;
-      if (sibling.type !== "if_statement" || sibling.namedChildren.some((part) => part.type === "elseif_statement" || part.type === "else_statement")) continue;
-      const returns = sibling.childForFieldName("consequence")?.namedChildren.at(-1)?.type === "return_statement";
-      const condition = sibling.childForFieldName("condition");
-      if (returns && condition && slot(filledSlotTested(condition)) === target) return true;
+      const condition = returningCondition(sibling);
+      if (condition && slot(filledSlotTested(condition)) === target) return true;
     }
   }
 
@@ -684,7 +787,7 @@ function cacheAliasNames(nodes: SyntaxNode[], caches: Set<string>, outer?: Map<s
     if (node.type === "for_generic_clause") {
       const cache = cacheOf(rootIdentifier(iteratedCollection(node)));
       if (!cache) continue;
-      for (const target of variableListTargets(child(node, "variable_list"))) aliases.set(target.text, cache);
+      for (const target of variableListTargets(child(node, "variable_list"))) aliases.set(nameOf(target), cache);
       continue;
     }
     if (node.type !== "variable_declaration") continue;
@@ -747,7 +850,9 @@ function inMemoizedMissBranch(
     }
 
     if (parent.type !== "block" && parent.id !== body.id) continue;
-    const siblings = parent.namedChildren;
+    // The lookup may sit in a `do` block of its own
+    const siblings = parent.namedChildren.flatMap((sibling) =>
+      sibling.type === "do_statement" && sibling.endIndex <= current.startIndex ? child(sibling, "block")?.namedChildren ?? [] : [sibling]);
     for (let index = 0; index < siblings.length && siblings[index].startIndex < current.startIndex; index += 1) {
       const sibling = siblings[index];
       if (sibling.type !== "if_statement" || sibling.namedChildren.some((part) => part.type === "elseif_statement" || part.type === "else_statement")) continue;
@@ -896,8 +1001,11 @@ function analyzeFunction(
     parameters.add("self");
     parameterOrigins.set("self", -1);
   }
+  separateReusedNames(parameters, fn.body);
   const locals = new Set<string>();
   const owned = new Set<string>();
+  // Locals read from `ref.current`, by the ref they come from
+  const refContents = new Map<string, string>();
   const externalAliases = new Set<string>();
   const resultRoots = new Map<string, ResultRoot>();
   const refLocals = new Set<string>();
@@ -931,8 +1039,8 @@ function analyzeFunction(
       const parameterOrigin = root ? parameterOrigins.get(root) : undefined;
       if (parameterOrigin === undefined) continue;
       for (const target of variableListTargets(child(node, "variable_list"))) {
-        locals.add(target.text);
-        parameterOrigins.set(target.text, parameterOrigin);
+        locals.add(nameOf(target));
+        parameterOrigins.set(nameOf(target), parameterOrigin);
       }
       continue;
     }
@@ -953,6 +1061,7 @@ function analyzeFunction(
         if (parent) parents.push({ parent, statement: node });
       }
       const root = rootIdentifier(expression);
+      if (root && refLocals.has(root) && compactText(expression) === `${root}.current`) refContents.set(name, root);
       const parameterOrigin = root ? parameterOrigins.get(root) : undefined;
       // A call's first result follows the callee's returned value instead of the callee name
       const target = !createsOwnedValue && index === 0 && expressions[index] && expression.type === "function_call"
@@ -979,7 +1088,7 @@ function analyzeFunction(
 
       if (expression.type === "function_call") {
         const path = callPath(expression)?.replace(/\s+/g, "") ?? "";
-        if (path === "React.useRef") {
+        if (/(?:^|\.)useRef$/.test(path)) {
           refLocals.add(name);
           if (callArguments(expression)[0] && isTableConstructor(callArguments(expression)[0])) tableRefs.add(name);
         }
@@ -1006,6 +1115,7 @@ function analyzeFunction(
     });
   }
   for (const name of reassignedRefs) tableRefs.delete(name);
+  for (const [name, ref] of refContents) if (tableRefs.has(ref)) owned.add(name);
 
   const slotAliases = functionSlotAliases(nodes);
   const cacheAliases = cacheAliasNames(nodes, caches);
@@ -1014,7 +1124,7 @@ function analyzeFunction(
     const isAssignment = node.type === "assignment_statement" && node.parent?.type !== "variable_declaration";
     if (node.type !== "variable_declaration" && !isAssignment) continue;
     const { names, expressions } = isAssignment
-      ? (({ left, right }) => ({ names: left.map((target) => target.type === "identifier" ? target.text : null), expressions: right }))(assignmentSides(node))
+      ? (({ left, right }) => ({ names: left.map((target) => target.type === "identifier" ? nameOf(target) : null), expressions: right }))(assignmentSides(node))
       : declarationParts(node);
     names.forEach((name, index) => {
       if (!name) return;
@@ -1049,7 +1159,7 @@ function analyzeFunction(
       for (const [index, target] of left.entries()) {
         if (target.type === "identifier") {
           // Bookkeeping in a memoizing miss branch, like counting entries, runs once per key
-          if (!locals.has(target.text) && !parameters.has(target.text) && !fillsEmptySlot(node, target.text, fn.body, slotAliases) && !inMemoizedMissBranch(node, fn.body, slotAliases, caches))
+          if (!locals.has(nameOf(target)) && !parameters.has(target.text) && !fillsEmptySlot(node, target.text, fn.body, slotAliases) && !inMemoizedMissBranch(node, fn.body, slotAliases, caches))
             markDirectEffect(fn, effectSite(node));
           continue;
         }
@@ -1173,6 +1283,18 @@ function resultOrigin(fn: FunctionRecord, result: ResultRoot, depth: number): Ca
   };
 }
 
+// `if type(value) ~= "table" then return value end` hands back nothing that can be changed
+function isGuardedPrimitive(value: SyntaxNode): boolean {
+  for (let current = value; current.parent; current = current.parent) {
+    const parent = current.parent;
+    if (parent.type === "function_definition" || parent.type === "function_declaration") return false;
+    if (parent.type !== "if_statement" || parent.childForFieldName("consequence")?.id !== current.id) continue;
+    const condition = parent.childForFieldName("condition");
+    if (condition && conjuncts(condition).some((test) => new RegExp(`^type(?:of)?\\(${value.text}\\)~=["']table["']$`).test(test.text.replace(/\s+/g, "")))) return true;
+  }
+  return false;
+}
+
 function returnedOrigin(
   fn: FunctionRecord,
   returned: SyntaxNode | null,
@@ -1182,6 +1304,7 @@ function returnedOrigin(
   const node = unwrapExpression(returned);
   if (expressionCreatesOwnedValue(node, fn.ownedRoots)) return { kind: "local" };
   if (["nil", "true", "false", "number", "string"].includes(node.type)) return { kind: "local" };
+  if (node.type === "identifier" && isGuardedPrimitive(node)) return { kind: "local" };
   if (node.type === "function_call") {
     const target = callTarget(node);
     if (target) {

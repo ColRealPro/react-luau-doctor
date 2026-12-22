@@ -1037,11 +1037,10 @@ class Builder {
   }
 
   semicolon(from: number, limit: number): LuauNode | null {
-    const position = this.source.indexOf(";", from);
+    // Looking past the limit would read the rest of the file for every statement
+    const offset = this.source.slice(from, limit).indexOf(";");
 
-    if (position < 0 || position >= limit) return null;
-
-    return this.node(";", position, position + 1, false);
+    return offset < 0 ? null : this.node(";", from + offset, from + offset + 1, false);
   }
 
   ifExpression(raw: RawNode, start: number, end: number): LuauNode {

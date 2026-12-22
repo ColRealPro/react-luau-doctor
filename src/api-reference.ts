@@ -116,6 +116,8 @@ const instanceMethods = new Map<string, ApiFunctionReference>([
   ...[
     "GetChildren",
     "GetDescendants",
+    "QueryDescendants",
+    "GetTouchingParts",
     "GetAttributes",
     "GetTags",
     "GetPlayers",
@@ -134,6 +136,23 @@ const instanceMethods = new Map<string, ApiFunctionReference>([
     "Clone",
     { returnType: "Instance", allocation: "new", equality: "reference" },
   ],
+]);
+
+// Methods that hand out an object the engine already holds
+export const ENGINE_LOOKUPS: ReadonlySet<string> = new Set([
+  "GetService",
+  "FindService",
+  "FindFirstChild",
+  "FindFirstChildOfClass",
+  "FindFirstChildWhichIsA",
+  "FindFirstDescendant",
+  "FindFirstAncestor",
+  "FindFirstAncestorOfClass",
+  "FindFirstAncestorWhichIsA",
+  "WaitForChild",
+  "GetMouse",
+  "GetPlayerByUserId",
+  "GetPlayerFromCharacter",
 ]);
 
 export function apiInstanceMethodReference(
