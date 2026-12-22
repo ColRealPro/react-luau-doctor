@@ -20,8 +20,10 @@ import { reactApiPath, resolveLocalFunction, unwrapExpression } from "../ast/loc
 import { operatorOf } from "./or-default-after-arithmetic";
 
 import {
+  branchContaining,
   callNameNode,
   CONDITIONAL_TYPES,
+  containsNode,
   declarationNames,
   findAncestorBetween,
   isBindingShadowedBetween,
@@ -561,20 +563,6 @@ function staticModuleTables(context: RuleContext): Set<string> {
   }
 
   return candidates;
-}
-
-function containsNode(container: SyntaxNode, node: SyntaxNode): boolean {
-  return (
-    node.startIndex >= container.startIndex &&
-    node.endIndex <= container.endIndex
-  );
-}
-
-function branchContaining(
-  controlFlow: SyntaxNode,
-  node: SyntaxNode,
-): SyntaxNode | null {
-  return controlFlow.namedChildren.find((child) => containsNode(child, node)) ?? null;
 }
 
 function guardConditions(controlFlow: SyntaxNode, node: SyntaxNode): SyntaxNode[] {
@@ -1643,6 +1631,19 @@ export const rulesOfHooks: RuleDefinition = {
       );
     };
     const isHookFreeHelperCall = hookFreeLocalHelpers(context, isHookCall);
+    // One control-flow construct can affect every hook around it, so it gets a single diagnostic
+    const byCause = new Map<string, { diagnostic: DiagnosticInput; calls: SyntaxNode[]; message: (hooks: string, plural: boolean) => string }>();
+    const reportCause = (cause: SyntaxNode, call: SyntaxNode, message: (hooks: string, plural: boolean) => string, diagnostic: Omit<DiagnosticInput, "node" | "message">): void => {
+      const key = `${cause.id}:${context.nearestFunction(call)?.node.id}`;
+      const existing = byCause.get(key);
+      if (existing) {
+        existing.calls.push(call);
+        return;
+      }
+      const reported: DiagnosticInput = { ...diagnostic, node: callNameNode(call), message: "" };
+      byCause.set(key, { diagnostic: reported, calls: [call], message });
+      diagnostics.push(reported);
+    };
     const isModeHook = (rawPath: string) =>
       modeImports.has(rawPath) || currentModeSummary?.name === rawPath;
 
@@ -1819,12 +1820,9 @@ export const rulesOfHooks: RuleDefinition = {
           controlFlow.type === "while_statement" ||
           controlFlow.type === "repeat_statement";
 
-        diagnostics.push({
-          node: callNameNode(call),
-
-          message: loopLike
-            ? `Hook ${path} is called inside ${kind} whose size or iteration order may change between renders. If that happens, React will see a different hook sequence`
-            : `Hook ${path} is called inside ${kind}, so the hook may be skipped on some renders`,
+        reportCause(controlFlow, call, (hooks, plural) => loopLike
+          ? `Hook ${hooks} ${plural ? "are" : "is"} called inside ${kind} whose size or iteration order may change between renders. If that happens, React will see a different hook sequence`
+          : `Hook ${hooks} ${plural ? "are" : "is"} called inside ${kind}, so ${plural ? "the hooks" : "the hook"} may be skipped on some renders`, {
 
           summary: loopLike
             ? `${path} may run a different number of times between renders`
@@ -1852,24 +1850,34 @@ export const rulesOfHooks: RuleDefinition = {
         typeAliases,
       );
 
-      if (
-        earlierReturns.length > 0 &&
-        !earlierReturns.every((node) =>
-          returnIsControlledByStableTopologyMode(
-            node,
-            fn,
-            currentModeSummary,
-            context,
-            moduleInvariants,
-          ),
-        )
-      ) {
-        diagnostics.push({
-          node: callNameNode(call),
-          message: `Hook ${path} may run after an earlier reachable return, so some renders can execute fewer hooks.`,
-          help: "Move the hook before reachable early returns so hook order cannot change between renders.",
+      const skippingReturn = earlierReturns.find((node) =>
+        !returnIsControlledByStableTopologyMode(
+          node,
+          fn,
+          currentModeSummary,
+          context,
+          moduleInvariants,
+        ),
+      );
+
+      if (skippingReturn) {
+        reportCause(skippingReturn, call, (hooks) => `Hook ${hooks} may run after an earlier reachable return, so some renders can execute fewer hooks`, {
+          help: "Move the hook before reachable early returns so hook order cannot change between renders",
           fixPreview: earlyReturnFixPreview(path),
         });
+      }
+    }
+
+    for (const { diagnostic, calls, message } of byCause.values()) {
+      const [first, ...later] = calls;
+      const path = context.resolveCallPath(context.getCallPath(first) ?? "");
+      const plural = later.length > 0;
+      diagnostic.message = message(plural ? `${path} and ${later.length} more` : path, plural);
+      if (plural) {
+        diagnostic.editorRanges = calls.map((call) => ({
+          node: callNameNode(call),
+          summary: diagnostic.summary?.replace(path, context.resolveCallPath(context.getCallPath(call) ?? "")),
+        }));
       }
     }
 

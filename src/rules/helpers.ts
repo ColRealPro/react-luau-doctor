@@ -300,6 +300,33 @@ export function containsUnshadowedIdentifier(
   return false;
 }
 
+export function containsNode(container: SyntaxNode, node: SyntaxNode): boolean {
+  return (
+    node.startIndex >= container.startIndex &&
+    node.endIndex <= container.endIndex
+  );
+}
+
+export function branchContaining(
+  controlFlow: SyntaxNode,
+  node: SyntaxNode,
+): SyntaxNode | null {
+  return controlFlow.namedChildren.find((child) => containsNode(child, node)) ?? null;
+}
+
+/** Whether no single run of the function can reach both nodes, given that the first comes earlier in the source */
+export function runExclusively(first: SyntaxNode, second: SyntaxNode, boundary: SyntaxNode): boolean {
+  return findAncestorBetween(first, boundary, (ancestor) => {
+    if (ancestor.type !== "if_statement") return false;
+    const branch = branchContaining(ancestor, first);
+    if (!branch) return false;
+    const other = branchContaining(ancestor, second);
+    if (other) return other.id !== branch.id;
+    const block = branch.type === "block" ? branch : branch.namedChildren.find((child) => child.type === "block");
+    return block?.namedChildren.at(-1)?.type === "return_statement";
+  }) !== null;
+}
+
 export function directFunctionCalls(context: RuleContext, fn: FunctionInfo): SyntaxNode[] {
   if (!fn.body) return [];
   return [...context.walk(fn.body)].filter((node) => node.type === "function_call" && context.nearestFunction(node) === fn);

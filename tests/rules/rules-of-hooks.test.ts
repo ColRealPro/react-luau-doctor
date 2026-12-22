@@ -863,7 +863,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 5, column: 10, message: "Hook React.useCallback may run after an earlier reachable return, so some renders can execute fewer hooks." },
+        { line: 5, column: 10, message: "Hook React.useCallback may run after an earlier reachable return, so some renders can execute fewer hooks" },
       ],
     },
     {
@@ -1020,10 +1020,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 4, column: 5 },
-        { line: 5, column: 10 },
-        { line: 6, column: 5 },
-        { line: 8, column: 5 },
+        { line: 4, column: 5, message: "Hook React.useState and 3 more are called inside if statement, so the hooks may be skipped on some renders" },
       ],
     },
     {
@@ -1041,9 +1038,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 4, column: 5 },
-        { line: 6, column: 5, message: "Hook React.useBinding is called inside if statement, so the hook may be skipped on some renders" },
-        { line: 8, column: 5 },
+        { line: 4, column: 5, message: "Hook React.useState and 2 more are called inside if statement, so the hooks may be skipped on some renders" },
       ],
     },
     {
@@ -1127,7 +1122,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 7, column: 3, message: "Hook React.useState may run after an earlier reachable return, so some renders can execute fewer hooks." },
+        { line: 7, column: 3, message: "Hook React.useState may run after an earlier reachable return, so some renders can execute fewer hooks" },
       ],
     },
     {
@@ -1286,10 +1281,8 @@ ruleTester("react-luau/rules-of-hooks", {
         `,
       },
       errors: [
-        { line: 6, column: 13, file: "Component.luau" },
-        { line: 8, column: 13, file: "Component.luau" },
-        { line: 10, column: 37, file: "Component.luau" },
-        { line: 10, column: 53, file: "Component.luau" },
+        { line: 6, column: 13, file: "Component.luau", message: /^Hook useScale and 1 more are called inside if statement/ },
+        { line: 10, column: 37, file: "Component.luau", message: /^Hook useOther and 1 more are called inside if expression/ },
       ],
     },
     {
