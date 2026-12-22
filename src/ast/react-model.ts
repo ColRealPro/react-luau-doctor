@@ -231,6 +231,16 @@ function isMemberOrKeyName(identifier: SyntaxNode): boolean {
     && !parent.text.trimStart().startsWith("[");
 }
 
+// The last name in `Hooks.useThing = function` or `{ useThing = function }`
+function storedFieldName(node: SyntaxNode): string | null {
+  if (node.type !== "function_definition") return null;
+  if (node.parent?.type === "field") {
+    const name = node.parent.childForFieldName("name");
+    return name?.type === "identifier" ? name.text : null;
+  }
+  return storedValuePath(node)?.path.split(".").at(-1) ?? null;
+}
+
 // True when the file only ever calls the function by its name, as a helper or a
 // factory is used, and never hands the function itself to anything
 function isOnlyCalledDirectly(path: string, declaredAt: SyntaxNode, allNodes: SyntaxNode[]): boolean {
@@ -488,7 +498,7 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
       body,
       name,
       parameters,
-      isHook: Boolean(isReactFile && name && /^use[A-Z0-9_]/.test(name)),
+      isHook: Boolean(isReactFile && /^use[A-Z0-9_]/.test(name ?? storedFieldName(node) ?? "")),
       isComponent: false,
     };
     functions.push(info);

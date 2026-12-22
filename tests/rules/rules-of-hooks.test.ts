@@ -630,8 +630,36 @@ ruleTester("react-luau/rules-of-hooks", {
         return createPage
       `,
     },
+    {
+      name: "hooks stored on a table",
+      code: dedent`
+        local Hooks = {
+          useOpen = function()
+            return React.useState(false)
+          end,
+        }
+        Hooks.useCount = function(start)
+          local count = React.useState(start)
+          return count
+        end
+        return Hooks
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "a hook stored on a table follows the rules too",
+      code: dedent`
+        local Hooks = {}
+        Hooks.useCount = function(start)
+          if not start then return 0 end
+          local count = React.useState(start)
+          return count
+        end
+        return Hooks
+      `,
+      errors: [{ line: 4, message: /earlier reachable return/ }],
+    },
     {
       name: "hooks in callbacks inside a component are still reported",
       code: dedent`
