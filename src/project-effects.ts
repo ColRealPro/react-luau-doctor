@@ -889,6 +889,8 @@ function analyzeFunction(
   const externalAliases = new Set<string>();
   const resultRoots = new Map<string, ResultRoot>();
   const refLocals = new Set<string>();
+  // Refs whose current value is always a table this function builds
+  const tableRefs = new Set<string>();
   const freshInstances = new Set<string>();
   const parents: Array<{ parent: SyntaxNode; statement: SyntaxNode }> = [];
   const instanceAliases = new Map(moduleInstances);
@@ -965,7 +967,10 @@ function analyzeFunction(
 
       if (expression.type === "function_call") {
         const path = callPath(expression)?.replace(/\s+/g, "") ?? "";
-        if (path === "React.useRef") refLocals.add(name);
+        if (path === "React.useRef") {
+          refLocals.add(name);
+          if (callArguments(expression)[0] && isTableConstructor(callArguments(expression)[0])) tableRefs.add(name);
+        }
         const match = path.match(/^([A-Za-z_][A-Za-z0-9_]*)[.:]([A-Za-z_][A-Za-z0-9_]*)$/);
         if (match) {
           const moduleId = record.imports.get(match[1]);
@@ -975,6 +980,20 @@ function analyzeFunction(
       }
     }
   }
+
+  const reassignedRefs = new Set<string>();
+  for (const node of nodes) {
+    if (node.type !== "assignment_statement" || node.parent?.type === "variable_declaration") continue;
+    const { left, right } = assignmentSides(node);
+    left.forEach((target, index) => {
+      const root = rootIdentifier(target);
+      if (!root || !refLocals.has(root) || compactText(target) !== `${root}.current`) return;
+      const value = right[index];
+      if (value && isTableConstructor(value)) tableRefs.add(root);
+      else reassignedRefs.add(root);
+    });
+  }
+  for (const name of reassignedRefs) tableRefs.delete(name);
 
   const slotAliases = functionSlotAliases(nodes);
   const cacheAliases = cacheAliasNames(nodes, caches);
@@ -1030,7 +1049,10 @@ function analyzeFunction(
         if (freshInstances.has(root) && setsParent && value && joinsExistingTree(value)) markDirectEffect(fn, effectSite(node));
         if (owned.has(root) || mutatesCache(root)) continue;
         if (fillsEmptySlot(node, compactText(target), fn.body, slotAliases)) continue;
-        if (refLocals.has(root) && target.text.replace(/\s+/g, "") === `${root}.current`) continue;
+        const refPath = compactText(target).slice(root.length);
+        if (refLocals.has(root) && refPath === ".current") continue;
+        // A table built for a ref this function owns is private to the component instance
+        if (tableRefs.has(root) && /^\.current[.[]/.test(refPath)) continue;
         if (locals.has(root) && latestBlockAssignmentIsOwned(root, node, owned, fn.body)) continue;
         markMutationThroughRoot(fn, root, effectSite(node));
       }

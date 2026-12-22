@@ -292,6 +292,31 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
     },
+    {
+      name: "source effects ignore a hook updating the table it keeps in its own ref",
+      files: {
+        "Component.luau": dedent`
+          local useTracker = require(script.Parent.useTracker)
+          local function Component(props)
+            local ref = useTracker(props.onChanged)
+            return React.createElement("Frame", { ref = ref })
+          end
+        `,
+        "useTracker.luau": dedent`
+          local function useTracker(onChanged)
+            local trackerRef = React.useRef(nil)
+            if trackerRef.current == nil then
+              trackerRef.current = { onChanged = onChanged }
+            end
+            trackerRef.current.onChanged = onChanged
+            return React.useCallback(function(instance)
+              trackerRef.current.instance = instance
+            end, {})
+          end
+          return useTracker
+        `,
+      },
+    },
   ],
   invalid: [
     {
