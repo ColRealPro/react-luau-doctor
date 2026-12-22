@@ -48,8 +48,56 @@ ruleTester("react-luau/no-ref-current-in-render", {
         `,
       },
     },
+    {
+      name: "mirrors of computed values, functions and tables, and of one field, are allowed",
+      code: dedent`
+        local function Component(props)
+          local active = React.useRef(false)
+          local handlers = React.useRef({ step = props.step })
+          local notify = React.useRef(nil)
+          local tracker = React.useRef(nil)
+          active.current = (props.state == "active")
+          handlers.current = { step = props.step }
+          notify.current = function() props.onDone() end
+          if tracker.current == nil then
+            tracker.current = { onChange = props.onChange }
+          end
+          tracker.current.onChange = props.onChange
+          React.useEffect(function() print(active.current, handlers.current, notify.current, tracker.current) end, {})
+          return React.createElement("Frame")
+        end
+      `,
+    },
+    {
+      name: "a lazy initialization guard can check other values too",
+      code: dedent`
+        local function Component(props)
+          local cache = React.useRef(nil)
+          if props.enabled and cache.current == nil then
+            cache.current = {}
+          end
+          return React.createElement("Frame", { ref = cache })
+        end
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "counters and table calls that change the ref on every render",
+      code: dedent`
+        local function Component(props)
+          local renders = React.useRef(0)
+          local history = React.useRef({})
+          renders.current = renders.current + 1
+          table.insert(history.current, props.value)
+          return React.createElement("Frame")
+        end
+      `,
+      errors: [
+        { line: 4, message: "renders.current is mutated during component render" },
+        { line: 5, message: "history.current is mutated during component render" },
+      ],
+    },
     {
       name: "matching factory initializer is a render-time ref mirror",
       code: dedent`
@@ -62,7 +110,7 @@ ruleTester("react-luau/no-ref-current-in-render", {
         end
       `,
       errors: [
-        { line: 4, column: 3, message: "cacheRef.current mirrors its latest render value during render.", severity: "suggestion" },
+        { line: 4, column: 3, message: "cacheRef.current is written and read during render", severity: "suggestion" },
       ],
     },
     {
@@ -84,8 +132,8 @@ ruleTester("react-luau/no-ref-current-in-render", {
         end
       `,
       errors: [
-        { line: 6, column: 7, message: "mirrored.current mirrors its latest render value during render.", severity: "suggestion" },
-        { line: 10, column: 5, message: "imperative.current is mutated during component render.", severity: "warning" },
+        { line: 6, column: 7, message: "mirrored.current mirrors its latest render value during render", severity: "suggestion" },
+        { line: 10, column: 5, message: "imperative.current is mutated during component render", severity: "warning" },
       ],
     },
     {
@@ -106,7 +154,7 @@ ruleTester("react-luau/no-ref-current-in-render", {
         end
       `,
       errors: [
-        { line: 10, column: 5, message: "id.current is mutated during component render." },
+        { line: 10, column: 5, message: "id.current is mutated during component render" },
       ],
     },
     {
@@ -119,7 +167,7 @@ ruleTester("react-luau/no-ref-current-in-render", {
         end
       `,
       errors: [
-        { line: 3, column: 3, message: "latest.current mirrors its latest render value during render.", severity: "suggestion" },
+        { line: 3, column: 3, message: "latest.current is written and read during render", severity: "suggestion" },
       ],
     },
   ],
