@@ -383,6 +383,20 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
     },
+    {
+      name: "an object handed whole to a helper is covered by the members the table lists",
+      code: dedent`
+        local function onDrag(props, position)
+          props.setRect(props.rect, position)
+        end
+        local function Component(props)
+          local onDragged = React.useCallback(function(position)
+            onDrag(props, position)
+          end, { props.rect, props.setRect })
+          return React.createElement("Frame", { [React.Event.InputChanged] = onDragged })
+        end
+      `,
+    },
   ],
   invalid: [
     {

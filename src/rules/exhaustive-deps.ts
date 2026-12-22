@@ -470,6 +470,31 @@ function dependencySatisfies(captured: string, dependencies: Set<string>): boole
   return false;
 }
 
+// `helper(props)` with `props.a` listed: the table names what the helper reads, which Doctor cannot see
+function membersListedForHelper(
+  callback: SyntaxNode,
+  capture: string,
+  dependencies: Set<string>,
+  context: RuleContext,
+): boolean {
+  if (![...dependencies].some((dependency) => dependency.startsWith(`${capture}.`))) return false;
+
+  const root = rootIdentifier(capture);
+  if (!root) return false;
+
+  let passed = false;
+  for (const node of runtimeDescendants(callback)) {
+    if (node.type !== "identifier" && node.type !== "dot_index_expression") continue;
+    if (normalizeExpressionText(node.text) !== capture || !outermostDotPath(node)) continue;
+    const rootNode = node.type === "identifier" ? node : rootIdentifierNode(node, root);
+    if (!rootNode || isPropertyName(rootNode) || isLocallyBoundOccurrence(rootNode, callback, root)) continue;
+    const call = node.parent?.type === "arguments" ? node.parent.parent : null;
+    if (call?.type !== "function_call" || !context.callArguments(call).some((argument) => sameNode(argument, node))) return false;
+    passed = true;
+  }
+  return passed;
+}
+
 function minimalMissingDependencies(captured: Iterable<string>, dependencies: Set<string>): string[] {
   const missing = [...captured]
     .filter((name) => !dependencySatisfies(name, dependencies))
@@ -707,7 +732,9 @@ export const exhaustiveDeps: RuleDefinition = {
       }
 
       const missing = minimalMissingDependencies(captured.keys(), dependencies)
-        .filter((dependency) => !reportedAsCalls.has(dependency) && !byContract(dependency));
+        .filter((dependency) => !reportedAsCalls.has(dependency) && !byContract(dependency))
+        .filter((dependency) => captured.get(dependency) !== undefined
+          || !membersListedForHelper(callback, dependency, dependencies, context));
       if (missing.length === 0) return;
 
       if (dynamicUnpack) {
