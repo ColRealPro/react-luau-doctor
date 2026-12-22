@@ -223,6 +223,25 @@ ruleTester("react-luau/no-array-index-as-key", {
   ],
   invalid: [
     {
+      name: "an index with constant text around it",
+      code: dedent`
+        local function Component(props)
+          local items = table.clone(props.items)
+          table.sort(items, props.less)
+          local rows = {}
+          for i, item in ipairs(items) do
+            rows["row" .. i] = React.createElement("TextBox", { Text = item.name })
+            rows[item.id .. i] = React.createElement("TextBox", { Text = item.name })
+          end
+          for i, item in ipairs(items) do
+            rows[\`slot{i}\`] = React.createElement("TextBox", { Text = item.name })
+          end
+          return React.createElement("Frame", nil, rows)
+        end
+      `,
+      errors: [{ line: 6 }, { line: 10 }],
+    },
+    {
       name: "filtered and sorted list keyed by loop index",
       code: dedent`
         local function Component(props)

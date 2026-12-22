@@ -5,7 +5,7 @@ import { variableListTargets } from "../ast/walk";
 import { isBindingShadowedBetween } from "./helpers";
 import { visibleBinding } from "./parameter-mutations";
 
-const INSTANCE_METHODS = new Set([
+export const INSTANCE_METHODS = new Set([
   "AddTag",
   "ClearAllChildren",
   "FindFirstAncestor",
@@ -74,7 +74,7 @@ export function propsPath(
   return node.text === propsName && !isBindingShadowedBetween(node, component, propsName) ? [] : null;
 }
 
-function typeAliases(context: RuleContext): Map<string, SyntaxNode> {
+export function typeAliases(context: RuleContext): Map<string, SyntaxNode> {
   const result = new Map<string, SyntaxNode>();
   for (const node of context.walk(context.root)) {
     if (node.type !== "type_definition") continue;
@@ -105,7 +105,7 @@ function objectFieldType(type: SyntaxNode | undefined, field: string, aliases: M
 
 // A bare type name that is neither a Luau type nor declared in the file is a Roblox
 // global type such as ScreenGui, and imported types are written as Module.Type
-function isEngineObjectType(type: SyntaxNode | null, aliases: Map<string, SyntaxNode>): boolean {
+export function isEngineObjectType(type: SyntaxNode | null, aliases: Map<string, SyntaxNode>): boolean {
   if (!type) return false;
   const named = type.type === "optional_type" ? type.namedChildren[0] : type;
   return named?.type === "identifier" && /^[A-Z]/.test(named.text) && !aliases.has(named.text) && !DATA_TYPES.has(named.text);

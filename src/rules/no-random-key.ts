@@ -1,8 +1,10 @@
 import type { SyntaxNode } from "../syntax";
 import type { RuleContext, RuleDefinition } from "../types";
-import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
+import { resolveLocalFunction, resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { variableListTargets } from "../ast/walk";
 import { fieldName, fieldValue } from "./helpers";
+import { executingFunction } from "./local-calls";
+import { handlerKey } from "./no-setter-as-event-handler";
 
 const FRESH_CALLS = [
   /^math\.random$/,
@@ -17,7 +19,18 @@ const FRESH_CALLS = [
   /:NextNumber$/,
 ];
 
+// A new generator gives the same first number every time when its seed does not change
+function isSeeded(node: SyntaxNode, context: RuleContext): boolean {
+  const name = node.childForFieldName("name");
+  const receiver = name?.type === "method_index_expression" ? name.namedChildren[0] : null;
+  const generator = receiver ? unwrapExpression(receiver) : node;
+  if (generator.type !== "function_call" || context.getCallPath(generator) !== "Random.new") return false;
+  const seed = context.callArguments(generator)[0];
+  return Boolean(seed) && !freshDescription(seed!, context);
+}
+
 function isFreshCall(node: SyntaxNode, context: RuleContext): boolean {
+  if (isSeeded(node, context)) return false;
   const path = context.getCallPath(node) ?? "";
   return FRESH_CALLS.some((pattern) => pattern.test(path)) || /Random\.new\s*\([^)]*\)\s*:\s*Next(?:Integer|Number)/s.test(node.text);
 }
@@ -58,12 +71,44 @@ function freshLocalValue(node: SyntaxNode, context: RuleContext, depth = 0): Syn
   return null;
 }
 
+const DEFERRING_CALLS = /:(?:Connect|Once)$|^task\.(?:spawn|defer|delay)$/;
+
+// Module code, hook callbacks and event handlers do not run again with each render, and neither
+// do functions only they use. A callback handed to anything else in a component may
+function runsWithEachRender(node: SyntaxNode, context: RuleContext, seen = new Set<number>()): boolean {
+  const fn = executingFunction(context, node);
+  if (!fn || seen.has(fn.node.id)) return false;
+  if (fn.isComponent || fn.isHook) return true;
+  seen.add(fn.node.id);
+
+  const usedByRender = (use: SyntaxNode): boolean => {
+    if (use.parent?.type === "field" && handlerKey(context, use.parent)) return false;
+    const call = use.parent?.type === "arguments" ? use.parent.parent : null;
+    if (call) {
+      const path = context.resolveCallPath(context.getCallPath(call) ?? "");
+      if (path.startsWith("React.use") || DEFERRING_CALLS.test(path)) return false;
+    }
+    return runsWithEachRender(use, context, seen);
+  };
+
+  const uses = [...context.walk()].filter((use) =>
+    use.type === "identifier" && use.text === fn.name && isValueRead(use) && resolveLocalFunction(context, use) === fn);
+
+  return uses.length > 0 ? uses.some(usedByRender) : usedByRender(fn.node);
+}
+
+// Declaring a function also writes its name, which does not use it
+function isValueRead(node: SyntaxNode): boolean {
+  const parent = node.parent;
+  return parent?.type !== "function_declaration" && parent?.type !== "variable_list";
+}
+
 function freshDescription(node: SyntaxNode, context: RuleContext): string | null {
   for (const child of context.walk(node)) {
     let fresh: SyntaxNode | null = null;
     if (child.type === "function_call" && isFreshCall(child, context)) fresh = child;
     else if (child.type === "identifier" && isValueIdentifier(child)) fresh = freshLocalValue(child, context);
-    if (fresh) return `${context.getCallPath(fresh) || "fresh-value call"}()`;
+    if (fresh && runsWithEachRender(fresh, context)) return `${context.getCallPath(fresh) || "fresh-value call"}()`;
   }
   return null;
 }

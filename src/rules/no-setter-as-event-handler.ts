@@ -3,10 +3,11 @@ import {
   resolveLocalValue,
   unwrapExpression,
 } from "../ast/local-values";
-import { normalizeExpressionText } from "../ast/walk";
+import { normalizeExpressionText, variableListTargets } from "../ast/walk";
 import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, RuleContext, RuleDefinition } from "../types";
 import { fieldValue } from "./helpers";
+import { INSTANCE_METHODS, isEngineObjectType, typeAliases } from "./instance-props";
 
 const SETTER_HOOKS = new Set(["React.useState", "React.useBinding"]);
 
@@ -36,13 +37,35 @@ export function handlerKey(context: RuleContext, field: SyntaxNode): HandlerKey 
   return null;
 }
 
-export function isStateOrBindingSetter(context: RuleContext, value: SyntaxNode): boolean {
+/** Whether `value` is a state or binding setter that is not meant to receive an Instance */
+export function isValueSetter(context: RuleContext, value: SyntaxNode): boolean {
   const resolved = resolveLocalValue(context, value);
   if (!resolved || resolved.returnIndex !== 1) return false;
   if (resolved.value.type !== "function_call") return false;
 
   const path = reactApiPath(context, resolved.value);
-  return path !== null && SETTER_HOOKS.has(path);
+  return path !== null && SETTER_HOOKS.has(path) && !holdsInstance(context, resolved.value);
+}
+
+// State such as the hovered button is meant to hold the Instance, which its type or its use shows
+function holdsInstance(context: RuleContext, hook: SyntaxNode): boolean {
+  const list = hook.parent?.parent?.namedChildren.find((child) => child.type === "variable_list");
+  const [name, annotation] = list?.namedChildren ?? [];
+  const initial = context.callArguments(hook)[0];
+  const cast = initial?.type === "cast_expression" ? initial.namedChildren[1] : null;
+  const isNameType = annotation && variableListTargets(list).every((target) => target.id !== annotation.id);
+  const types = [cast, isNameType ? annotation : null].filter((type) => type != null);
+
+  if (types.length > 0) {
+    const aliases = typeAliases(context);
+    if (types.some((type) => isEngineObjectType(type, aliases))) return true;
+  }
+
+  const owner = context.nearestFunction(hook);
+  return Boolean(owner && name) && [...context.walk(owner!.node)].some((node) => {
+    const [base, method] = node.type === "method_index_expression" ? node.namedChildren : [];
+    return base?.type === "identifier" && base.text === name!.text && INSTANCE_METHODS.has(method?.text ?? "");
+  });
 }
 
 export const noSetterAsEventHandler: RuleDefinition = {
@@ -67,7 +90,7 @@ export const noSetterAsEventHandler: RuleDefinition = {
       if (value?.type !== "identifier") continue;
 
       const key = handlerKey(context, field);
-      if (!key || !isStateOrBindingSetter(context, value)) continue;
+      if (!key || !isValueSetter(context, value)) continue;
 
       const setter = value.sourceText;
       const handler =

@@ -2,7 +2,7 @@ import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
 import { resolveLocalFunction, unwrapExpression } from "../ast/local-values";
 import { sameNode, variableListTargets } from "../ast/walk";
-import { assignmentLeft, fieldName, fieldValue, isHookPath } from "./helpers";
+import { fieldName, fieldValue, isHookPath } from "./helpers";
 import { collectionKeyKindResolver, isUnshadowedBuiltin } from "./collection-key-kind";
 import { filterGuard, listReorderingResolver, loopCollection, readsRenderValues, type ListChange, type Reordering } from "./list-reordering";
 
@@ -126,6 +126,28 @@ function assignsElementDirectly(call: SyntaxNode, assignment: SyntaxNode): boole
   return true;
 }
 
+// The index alone, or with only constants around it, as in `row{i}`, "slot" .. i or tostring(i)
+function isPositionKey(expression: SyntaxNode | null | undefined, index: string, context: RuleContext): boolean {
+  if (!expression) return false;
+  const node = unwrapExpression(expression);
+  if (node.type === "identifier") return node.text === index;
+
+  if (node.type === "string") {
+    const parts = node.namedChildren.filter((child) => child.type === "interpolation");
+    return parts.length > 0 && parts.every((part) => isPositionKey(part.namedChildren[0], index, context));
+  }
+
+  if (node.type === "binary_expression") {
+    const isConstant = (side: SyntaxNode) => side.type === "number" || (side.type === "string" && side.namedChildren.every((child) => child.type !== "interpolation"));
+    const sides = node.namedChildren.map(unwrapExpression);
+    return node.children.some((child) => ["..", "+", "-"].includes(child.type)) &&
+      sides.some((side) => !isConstant(side)) && sides.every((side) => isConstant(side) || isPositionKey(side, index, context));
+  }
+
+  if (node.type !== "function_call" || context.getCallPath(node) !== "tostring" || !isUnshadowedBuiltin(node, "tostring")) return false;
+  return isPositionKey(context.callArguments(node)[0], index, context);
+}
+
 function loopIndex(loop: SyntaxNode): { name: string; annotation: SyntaxNode | null } | null {
   const numeric = loop.namedChildren.find((child) => child.type === "for_numeric_clause");
   if (numeric) return numeric.namedChildren[0] ? { name: numeric.namedChildren[0].text, annotation: null } : null;
@@ -216,23 +238,20 @@ export const noArrayIndexAsKey: RuleDefinition = {
 
       if (!walksByPosition(context, loop) && kindFor(collection, loop) === "dictionary") continue;
 
-      const escaped = index.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const indexedTarget = new RegExp(`\\[\\s*${escaped}\\s*\\]\\s*$`);
       const keys: SyntaxNode[] = [];
 
       for (const call of elements) {
         if (call.startIndex < loop.startIndex || call.endIndex > loop.endIndex || !mayKeepState(context, call)) continue;
 
         const keyField = explicitKey(context, call);
-        if (keyField && fieldValue(keyField)?.text.trim() === index.name) keys.push(fieldValue(keyField) ?? keyField);
+        if (keyField && isPositionKey(fieldValue(keyField), index.name, context)) keys.push(fieldValue(keyField) ?? keyField);
 
         const assignment = keyField ? null : assignmentAncestor(call, loop);
         const target = assignment?.namedChildren.find((child) => child.type === "variable_list")?.namedChildren[0];
         if (
           assignment && target &&
-          indexedTarget.test(assignmentLeft(assignment.text)) &&
-          assignsElementDirectly(call, assignment) &&
-          kindFor(target.namedChildren[0] ?? target, assignment) !== "dictionary"
+          target.type === "bracket_index_expression" && isPositionKey(target.namedChildren[1], index.name, context) &&
+          assignsElementDirectly(call, assignment)
         ) {
           keys.push(target.namedChildren[1] ?? assignment);
         }

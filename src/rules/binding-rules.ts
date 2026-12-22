@@ -41,7 +41,7 @@ export function isBinding(
   );
 }
 
-// Identifiers of refs whose `ref.current == nil` check must hold for the condition to pass,
+// Identifiers of refs whose `ref.current == nil` or `not ref.current` check must hold for the condition to pass,
 // including each side of an `and`
 function nilCheckedRefs(condition: SyntaxNode): SyntaxNode[] {
   const node = unwrapExpression(condition);
@@ -49,7 +49,7 @@ function nilCheckedRefs(condition: SyntaxNode): SyntaxNode[] {
     return node.namedChildren.flatMap(nilCheckedRefs);
   }
   const text = normalizeExpressionText(node.text);
-  if (!/^(?:[A-Za-z_]\w*\.current==nil|nil==[A-Za-z_]\w*\.current)$/.test(text)) return [];
+  if (!/^(?:[A-Za-z_]\w*\.current==nil|nil==[A-Za-z_]\w*\.current|not[A-Za-z_]\w*\.current)$/.test(text.replace(/\s+/g, ""))) return [];
   const ref = node.namedChildren
     .map((side) => unwrapExpression(side))
     .find((side) => side.type === "dot_index_expression")

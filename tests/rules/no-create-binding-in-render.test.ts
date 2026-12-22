@@ -3,6 +3,18 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-create-binding-in-render", {
   valid: [
     {
+      name: "a binding kept in a ref behind not ref.current",
+      code: dedent`
+        local function Component()
+          local ref = React.useRef(nil)
+          if not ref.current then
+            ref.current = React.createBinding(0)
+          end
+          return React.createElement("Frame", { LayoutOrder = ref.current })
+        end
+      `,
+    },
+    {
       name: "binding creation in guarded lazy ref initialization",
       code: dedent`
         local createBinding = React.createBinding

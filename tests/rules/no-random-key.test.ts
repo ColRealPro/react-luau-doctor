@@ -3,6 +3,22 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-random-key", {
   valid: [
     {
+      name: "keys made once, for a memo or by an event do not change with each render",
+      code: dedent`
+        local HttpService = game:GetService("HttpService")
+        local id = HttpService:GenerateGUID(false)
+        local function Component(props)
+          local child = React.useMemo(function()
+            return React.createElement("Frame", { key = math.random() })
+          end, {})
+          local function add()
+            props.add(React.createElement("Frame", { key = HttpService:GenerateGUID(false) }))
+          end
+          return React.createElement("TextButton", { key = id, [React.Event.Activated] = add }, child)
+        end
+      `,
+    },
+    {
       name: "stable identifiers are component keys",
       code: dedent`
         local function buildInitialItems()
@@ -42,6 +58,21 @@ ruleTester("react-luau/no-random-key", {
     },
   ],
   invalid: [
+    {
+      name: "fresh keys in functions that render calls",
+      code: dedent`
+        local function row()
+          return React.createElement("Frame", { key = math.random() })
+        end
+        local function Component(props)
+          return React.createElement("Frame", nil, {
+            row(),
+            React.createElement(props.List, { renderItem = function() return React.createElement("Frame", { key = tick() }) end }),
+          })
+        end
+      `,
+      errors: [{ line: 2 }, { line: 7 }],
+    },
     {
       name: "random value used as a key",
       code: dedent`

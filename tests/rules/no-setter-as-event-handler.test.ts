@@ -3,6 +3,24 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-setter-as-event-handler", {
   valid: [
     {
+      name: "state that holds the Instance",
+      code: dedent`
+        local function Component()
+          local target, setTarget = React.useState(nil :: TextBox?)
+          local hovered: GuiObject?, setHovered = React.useState(nil)
+          local pressed, setPressed = React.useState(nil)
+          React.useEffect(function()
+            if pressed then print(pressed:GetFullName(), target, hovered) end
+          end, { pressed, target, hovered })
+          return React.createElement("TextBox", {
+            [React.Change.Text] = setTarget,
+            [React.Event.MouseEnter] = setHovered,
+            [React.Event.Focused] = setPressed,
+          })
+        end
+      `,
+    },
+    {
       name: "setter handler: [React.Event.FocusLost] = props.onFocusLost,",
       code: dedent`
         local function Component(props)

@@ -2,7 +2,7 @@ import { resolveLocalFunction } from "../ast/local-values";
 import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, RuleContext, RuleDefinition } from "../types";
 import { fieldValue } from "./helpers";
-import { handlerKey, isStateOrBindingSetter } from "./no-setter-as-event-handler";
+import { handlerKey, isValueSetter } from "./no-setter-as-event-handler";
 
 // InputObject members that a GuiObject does not have, so reading them from the Instance throws
 const INPUT_OBJECT_MEMBERS = new Set(["KeyCode", "UserInputType", "UserInputState", "Delta"]);
@@ -58,7 +58,7 @@ function misusedRead(
 
     if (parent.type === "arguments") {
       const callee = parent.parent?.childForFieldName("name");
-      if (callee?.type === "identifier" && isStateOrBindingSetter(context, callee)) return node;
+      if (callee?.type === "identifier" && isValueSetter(context, callee)) return node;
     }
 
     if (parent.type === "binary_expression") {
