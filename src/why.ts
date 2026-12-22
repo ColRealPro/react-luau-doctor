@@ -13,6 +13,7 @@ export const WHY_ANSI = {
   red: "\u001b[31m",
   yellow: "\u001b[33m",
   magenta: "\u001b[35m",
+  cyan: "\u001b[36m",
 };
 
 function whyRgb(red: number, green: number, blue: number): string {
@@ -817,7 +818,7 @@ export function renderWhyDiagnostic(
   const width = Math.min(textWidth, MAX_TEXT_WIDTH);
 
   const lines: string[] = [
-    `${whySeverityPaint(colorized, diagnostic.severity, diagnostic.severity)} ${whyPaint(colorized, diagnostic.rule, WHY_ANSI.bold)}${whyPaint(colorized, ` - ${diagnostic.category}`, WHY_ANSI.dim)}`,
+    `${whySeverityPaint(colorized, diagnostic.severity, diagnostic.severity)} ${whyPaint(colorized, diagnostic.rule, WHY_ANSI.bold)}${whyPaint(colorized, " - ", WHY_ANSI.dim)}${whyPaint(colorized, diagnostic.category, WHY_ANSI.bold, WHY_ANSI.cyan)}`,
     whyPaint(
       colorized,
       `${diagnostic.file}:${diagnostic.location.line}:${diagnostic.location.column}`,
