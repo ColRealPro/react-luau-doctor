@@ -74,18 +74,19 @@
 - Checks that follow your code between files no longer stop working when two modules have the same name
 - Files that take hooks out of React on one line, like `local useEffect, useState = React.useEffect, React.useState`, are now checked by the hook rules
 - Components written as `return function(props)` or stored in a table, like `Views.Card`, are recognized
-- Packages like `react-ripple` are no longer mistaken for React
+- Packages like `react-ripple`, and modules inside a folder called `React`, are no longer mistaken for React
 - `why` accepts `file:line:column`, so you can paste a location straight from a scan
 - `rules-of-hooks` catches hooks after an early return on a `boolean` parameter
 - `rules-of-hooks` allows hooks behind `if game:GetFastFlag("Name") then`, since the flag can't change while the game runs
+- `rules-of-hooks` no longer reports hooks in a loop over a list that is built when the module loads and never changes
 - `rules-of-hooks` no longer reports game functions that are only named like hooks, like `Inventory:useItem()` or `props.useItem()`
-- `effect-needs-cleanup` understands cleanup done in another function, in a loop or in another effect
-- `exhaustive-deps` no longer asks for setters that never change, like the ones from `useSpring`
-- `no-side-effects-in-render` no longer reports creating `GetTextBoundsParams` to measure text
+- `effect-needs-cleanup` understands cleanup done in another function, in a loop, in another effect or through a ref that holds the connection
+- `exhaustive-deps` no longer asks for setters that never change, like the ones from `useSpring`, and accepts `tostring(value)` in a dependency list
+- `no-side-effects-in-render` no longer reports creating `GetTextBoundsParams` to measure text, or helpers that load their data once
 - `no-prop-mutation` no longer reports writing to a ref passed as a prop, or setting a property on a prop typed as an Instance, like `humanoid: Humanoid`
 - `no-random-key` no longer reports keys that are only made once, like inside `useMemo`
 - `no-setter-as-event-handler` no longer reports setters for state that holds an Instance, since events pass the Instance first
-- `no-ref-current-in-render` no longer reports keeping the latest value in a ref with `ref.current = value`
+- `no-ref-current-in-render` no longer reports keeping the latest value in a ref with `ref.current = value`, or filling several refs on the first render
 - `rerender-high-frequency-state` no longer reports state that rarely changes, like a boolean or a countdown in whole seconds
 
 ## 0.22.1
