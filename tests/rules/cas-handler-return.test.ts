@@ -27,6 +27,20 @@ ruleTester("react-luau/cas-handler-return", {
   ],
   invalid: [
     {
+      name: "a memoized handler bound through a table of services",
+      code: dedent`
+        local Services = require(script.Parent.Services)
+        local function useAction(props)
+          local onAction = React.useCallback(function() props.onAction() end, { props.onAction })
+          React.useEffect(function()
+            Services.ContextActionService:BindAction("Jump", onAction, false, Enum.KeyCode.E)
+            return function() Services.ContextActionService:UnbindAction("Jump") end
+          end, { onAction })
+        end
+      `,
+      errors: [{ line: 5 }],
+    },
+    {
       name: "a handler with no return value",
       code: dedent`
         local function useAction(name, callback)

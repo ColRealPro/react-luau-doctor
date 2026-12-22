@@ -1,4 +1,4 @@
-import { resolveLocalFunction, resolveLocalValue } from "../ast/local-values";
+import { reactApiPath, resolveLocalFunction, resolveLocalValue } from "../ast/local-values";
 import { normalizeExpressionText, sameNode } from "../ast/walk";
 import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
@@ -17,6 +17,7 @@ interface ActionBinding {
 
 function isContextActionService(context: RuleContext, receiver: SyntaxNode): boolean {
   if (SERVICE.test(normalizeExpressionText(receiver.text))) return true;
+  if (receiver.type === "dot_index_expression") return receiver.childForFieldName("field")?.text === "ContextActionService";
   if (receiver.type !== "identifier") return false;
 
   const resolved = resolveLocalValue(context, receiver);
@@ -33,6 +34,15 @@ function inComponentOrHook(context: RuleContext, node: SyntaxNode): boolean {
   return false;
 }
 
+// Also sees through `local onAction = React.useCallback(function() ... end, deps)`
+function handlerFunction(context: RuleContext, argument: SyntaxNode): FunctionInfo | null {
+  const value = resolveLocalValue(context, argument);
+  const memoized = value?.returnIndex === 0 && value.value.type === "function_call" && reactApiPath(context, value.value) === "React.useCallback"
+    ? context.callArguments(value.value)[0]
+    : null;
+  return resolveLocalFunction(context, memoized ?? argument);
+}
+
 function actionBindings(context: RuleContext): ActionBinding[] {
   const bindings: ActionBinding[] = [];
 
@@ -46,7 +56,7 @@ function actionBindings(context: RuleContext): ActionBinding[] {
     if (!isContextActionService(context, receiver) || !inComponentOrHook(context, call)) continue;
 
     const [actionName, handlerArgument] = context.callArguments(call);
-    const handler = handlerArgument && resolveLocalFunction(context, handlerArgument);
+    const handler = handlerArgument && handlerFunction(context, handlerArgument);
     if (!handler?.body) continue;
 
     bindings.push({ call, name, actionName, handler });

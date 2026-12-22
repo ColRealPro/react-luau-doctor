@@ -1,7 +1,10 @@
-import { resolveLocalFunction } from "../ast/local-values";
+import { reactApiPath, resolveLocalFunction, resolveLocalValue } from "../ast/local-values";
 import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, RuleContext, RuleDefinition } from "../types";
 import { fieldName, fieldNameNode, fieldValue } from "./helpers";
+
+// Callback members such as BindableFunction.OnInvoke take a function as their value
+const CALLBACK_MEMBERS = new Set(["OnInvoke", "OnServerInvoke", "OnClientInvoke", "OnIncomingMessage", "OnBubbleAdded", "OnChatWindowAdded", "ShouldDeliverCallback"]);
 
 function hostClassName(element: SyntaxNode | undefined): string | null {
   if (element?.type !== "string" || element.namedChildren.some((child) => child.type === "interpolation")) return null;
@@ -12,7 +15,11 @@ function hostClassName(element: SyntaxNode | undefined): string | null {
 function isFunctionValue(context: RuleContext, value: SyntaxNode): boolean {
   if (value.type === "function_definition") return true;
 
-  return value.type === "identifier" && resolveLocalFunction(context, value) !== null;
+  if (value.type !== "identifier") return false;
+  if (resolveLocalFunction(context, value) !== null) return true;
+
+  const resolved = resolveLocalValue(context, value);
+  return resolved?.returnIndex === 0 && reactApiPath(context, resolved.value) === "React.useCallback";
 }
 
 export const noFunctionHostProp: RuleDefinition = {
@@ -42,7 +49,7 @@ export const noFunctionHostProp: RuleDefinition = {
         const value = fieldValue(field);
 
         // Callback refs are the one function a host element accepts as a plain prop
-        if (!name || name === "ref" || !value || !isFunctionValue(context, value)) continue;
+        if (!name || name === "ref" || CALLBACK_MEMBERS.has(name) || !value || !isFunctionValue(context, value)) continue;
 
         diagnostics.push({
           node: fieldNameNode(field),

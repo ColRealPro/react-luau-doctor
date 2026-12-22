@@ -39,8 +39,26 @@ ruleTester("react-luau/no-function-host-prop", {
         end
       `,
     },
+    {
+      name: "callback members take a function as their value",
+      code: dedent`
+        local function Component(props)
+          return React.createElement("BindableFunction", { OnInvoke = function() return props.value end })
+        end
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "a memoized handler is still a function",
+      code: dedent`
+        local function Component(props)
+          local onClick = React.useCallback(function() props.onClick() end, { props.onClick })
+          return React.createElement("TextButton", { Activated = onClick })
+        end
+      `,
+      errors: [{ line: 3, message: /^Activated is set to a function/ }],
+    },
     {
       name: "inline function on a plain host prop",
       code: dedent`
