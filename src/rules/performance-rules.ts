@@ -19,6 +19,7 @@ import { freshValueKind } from "../ast/value-identity";
 import { isHighFrequencyRunServiceCall } from "../roblox-semantics";
 import { perFrameLoop } from "../ast/binding-returns";
 import { knownBinding } from "./binding-rules";
+import { isBooleanExpression } from "./forwarding-effects";
 import { resolveLocalFunction } from "../ast/local-values";
 
 import {
@@ -30,6 +31,7 @@ import {
   fieldValue,
   isBindingShadowedBetween,
   isTableKeyName,
+  runExclusively,
   stateBindingsFor,
 } from "./helpers";
 
@@ -556,6 +558,32 @@ export const rerenderUnstableMemoProps: RuleDefinition = {
   },
 };
 
+function readsClock(context: RuleContext, expression: SyntaxNode, seen = new Set<number>()): boolean {
+  for (const node of context.walk(expression)) {
+    if (node.type === "function_call" && /(?:^|[.:])(?:os\.time|time|tick|now|\w*(?:clock|TimeNow))$/i.test(context.getCallPath(node) ?? "")) return true;
+    if (node.type !== "identifier") continue;
+    const resolved = resolveLocalValue(context, node);
+    if (!resolved || seen.has(resolved.value.id)) continue;
+    seen.add(resolved.value.id);
+    if (resolved.value.type !== "function_definition" && readsClock(context, resolved.value, seen)) return true;
+  }
+  return false;
+}
+
+// React skips an update to the value the state already has, so a literal, a boolean or a whole number
+// of seconds set every frame only rerenders on the few frames where it changes
+function rarelyChanges(context: RuleContext, setterCall: SyntaxNode): boolean {
+  const argument = context.callArguments(setterCall)[0];
+  if (!argument) return true;
+
+  const value = unwrapExpression(argument);
+  if (["string", "number", "nil"].includes(value.type) || isBooleanExpression(value)) return true;
+
+  return value.type === "function_call" &&
+    /^math\.(?:ceil|floor|round)$/.test(context.getCallPath(value) ?? "") &&
+    readsClock(context, value);
+}
+
 export const rerenderHighFrequencyState: RuleDefinition = {
   id: "react-luau/rerender-high-frequency-state",
   category: "Performance",
@@ -566,7 +594,7 @@ export const rerenderHighFrequencyState: RuleDefinition = {
 
   guidance: {
     explanation:
-      "Doctor found a state setter on a high-frequency callback path. Calling a setter every frame still has overhead, and any changed value can schedule React reconciliation. This rule now suppresses simple one-shot guards it can prove.",
+      "Doctor found a state setter on a high-frequency callback path. Calling a setter every frame still has overhead, and any changed value can schedule React reconciliation.",
 
     caveat:
       "A same-value state update can be bailed out by React, so this finding does not prove that the component actually rerenders every frame. It flags the per-frame setter path and is suppressed when Doctor can prove a simple one-shot or direct no-change guard.",
@@ -596,7 +624,8 @@ export const rerenderHighFrequencyState: RuleDefinition = {
       if (
         !binding ||
         setterIsNoChangeGuarded(call, callback, binding) ||
-        setterIsOneShotGuarded(call, callback)
+        setterIsOneShotGuarded(call, callback) ||
+        rarelyChanges(context, call)
       )
         continue;
 
@@ -1022,7 +1051,15 @@ export const rerenderRepeatedCollectionScan: RuleDefinition = {
         groups.set(collection, group);
       }
 
-      for (const { display, loops } of groups.values()) {
+      for (const { display, loops: scans } of groups.values()) {
+        // The most scans one render can run, since branches and early returns can rule each other out
+        const loops = scans
+          .map((_, index) => scans.slice(index + 1).reduce<SyntaxNode[]>(
+            (run, loop) => run.some((earlier) => runExclusively(earlier, loop, component.node)) ? run : [...run, loop],
+            [scans[index]],
+          ))
+          .reduce((longest, run) => run.length > longest.length ? run : longest);
+
         if (loops.length < 2) continue;
 
         const repeatedCollections = loops.map((loop) => {

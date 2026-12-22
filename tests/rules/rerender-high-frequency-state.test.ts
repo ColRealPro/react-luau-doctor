@@ -69,6 +69,27 @@ ruleTester("react-luau/rerender-high-frequency-state", {
         end
       `,
     },
+    {
+      name: "values that stay the same on most frames",
+      code: dedent`
+        local RunService = game:GetService("RunService")
+        local function Component(props)
+          local side, setSide = React.useState("")
+          local offscreen, setOffscreen = React.useState(false)
+          local seconds, setSeconds = React.useState(0)
+          React.useEffect(function()
+            local connection = RunService.Heartbeat:Connect(function()
+              local remaining = props.endsAt - os.clock()
+              setSide("Left")
+              setOffscreen(not props.visible)
+              setSeconds(math.ceil(remaining))
+            end)
+            return function() connection:Disconnect() end
+          end, {})
+          return React.createElement("TextLabel", { Text = side .. seconds, Visible = offscreen })
+        end
+      `,
+    },
   ],
   invalid: [
     {
