@@ -213,7 +213,7 @@ function dynamicHookModeFixPreview(
     kind: "pattern",
     before: `local value = ${hookName}(${argumentText})`,
     after: `local value = ${hookName}(${argumentText}) -- keep the hook-topology mode stable for this instance`,
-    note: "A custom hook may choose different internal hooks only when the value controlling that choice stays stable for the lifetime of the component instance.",
+    note: "A custom hook may choose different internal hooks only when the value controlling that choice stays stable for the lifetime of the component instance",
   };
 }
 
@@ -1457,7 +1457,7 @@ function conditionalFixPreview(kind: string, hookName: string): FixPreview {
       kind: "pattern",
       before: `if enabled then\n\tReact.useEffect(function()\n\t\tperformWork()\n\tend, {})\nend`,
       after: `React.useEffect(function()\n\tif enabled then\n\t\tperformWork()\n\tend\nend, { enabled })`,
-      note: "Call the hook every render and put the condition inside its callback.",
+      note: "Call the hook every render and put the condition inside its callback",
     };
   }
 
@@ -1466,7 +1466,7 @@ function conditionalFixPreview(kind: string, hookName: string): FixPreview {
       kind: "pattern",
       before: `for _, item in items do\n\tlocal value = ${hookName}(item)\nend`,
       after: `local function Item(props)\n\tlocal value = ${hookName}(props.item)\n\treturn renderItem(value)\nend\n\nfor _, item in items do\n\tchildren[item.id] = React.createElement(Item, {\n\t\titem = item,\n\t})\nend`,
-      note: "When collection size can change, move the hook into a child component so each component instance owns a fixed hook sequence.",
+      note: "When collection size can change, move the hook into a child component so each component instance owns a fixed hook sequence",
     };
   }
 
@@ -1475,7 +1475,7 @@ function conditionalFixPreview(kind: string, hookName: string): FixPreview {
       kind: "pattern",
       before: `while condition do\n\tlocal value = ${hookName}()\nend`,
       after: `local value = ${hookName}()\n\nwhile condition do\n\t-- use value without creating another hook call\nend`,
-      note: "Hook count must not depend on how many times a runtime loop executes.",
+      note: "Hook count must not depend on how many times a runtime loop executes",
     };
   }
 
@@ -1483,7 +1483,7 @@ function conditionalFixPreview(kind: string, hookName: string): FixPreview {
     kind: "pattern",
     before: `if enabled then\n\tlocal value = ${hookName}()\nend`,
     after: `local value = ${hookName}()\n\nif enabled then\n\t-- use value here\nend`,
-    note: "Keep the hook call unconditional, then branch on its result.",
+    note: "Keep the hook call unconditional, then branch on its result",
   };
 }
 
@@ -1492,7 +1492,7 @@ function earlyReturnFixPreview(hookName: string): FixPreview {
     kind: "pattern",
     before: `if not ready then\n\treturn nil\nend\n\nlocal value = ${hookName}()`,
     after: `local value = ${hookName}()\n\nif not ready then\n\treturn nil\nend`,
-    note: "Call hooks before any reachable early return so every render executes the same hook sequence.",
+    note: "Call hooks before any reachable early return so every render executes the same hook sequence",
   };
 }
 
@@ -1598,11 +1598,11 @@ export const rulesOfHooks: RuleDefinition = {
   severity: "error",
 
   description:
-    "Hooks must run in the same order on every render of a React component or custom hook.",
+    "Hooks must run in the same order on every render of a React component or custom hook",
 
   guidance: {
-    summary: "Hook calls must stay in the same order between renders.",
-    help: "Call hooks at the top level of a component or custom hook, before conditional returns.",
+    summary: "Hook calls must stay in the same order between renders",
+    help: "Call hooks at the top level of a component or custom hook, before conditional returns",
   },
 
   run(context) {
@@ -1763,8 +1763,8 @@ export const rulesOfHooks: RuleDefinition = {
               .map((control) => control.value ?? control.argument)
               .filter((node): node is SyntaxNode => Boolean(node)),
 
-            message: `Hook ${rawPath} receives hook-topology mode ${parameterName} from ${argumentText}, which is updated between renders and can make the custom hook execute a different hook sequence.`,
-            help: `Keep ${parameterName} stable for this hook instance, or refactor ${rawPath} so it always calls the same hooks regardless of that mode.`,
+            message: `Hook ${rawPath} receives hook-topology mode ${parameterName} from ${argumentText}, which is updated between renders and can make the custom hook execute a different hook sequence`,
+            help: `Keep ${parameterName} stable for this hook instance, or refactor ${rawPath} so it always calls the same hooks regardless of that mode`,
             fixPreview: dynamicHookModeFixPreview(rawPath, argumentText),
           });
         }

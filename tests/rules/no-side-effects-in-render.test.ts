@@ -382,8 +382,8 @@ ruleTester("react-luau/no-side-effects-in-render", {
         return createPage
       `,
       errors: [
-        { line: 4, column: 5, message: "RunService.Heartbeat:Connect performs a side effect directly during component render." },
-        { line: 11, column: 20, message: "Instance.new performs a side effect directly during component render." },
+        { line: 4, column: 5, message: "RunService.Heartbeat:Connect performs a side effect directly during component render" },
+        { line: 11, column: 20, message: "Instance.new performs a side effect directly during component render" },
       ],
     },
     {
@@ -396,7 +396,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
       errors: [
-        { line: 3, column: 3, message: "RunService.RenderStepped:Connect performs a side effect directly during component render." },
+        { line: 3, column: 3, message: "RunService.RenderStepped:Connect performs a side effect directly during component render" },
       ],
     },
     {
@@ -447,7 +447,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
       errors: [
-        { line: 2, column: 3, message: "Instance.new performs a side effect directly during component render." },
+        { line: 2, column: 3, message: "Instance.new performs a side effect directly during component render" },
       ],
     },
     {
@@ -460,7 +460,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
       errors: [
-        { line: 3, column: 17, message: "TweenService:Create performs a side effect directly during component render." },
+        { line: 3, column: 17, message: "TweenService:Create performs a side effect directly during component render" },
       ],
     },
     {
@@ -474,7 +474,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         end
       `,
       errors: [
-        { line: 4, column: 3, message: "tween:Play performs a side effect directly during component render." },
+        { line: 4, column: 3, message: "tween:Play performs a side effect directly during component render" },
       ],
     },
     {
@@ -503,7 +503,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { line: 4, column: 3, message: "instance:flushAll runs during render, and code it calls eventually changes state outside the current render.", file: "Component.luau" },
+        { line: 4, column: 3, message: "instance:flushAll runs during render, and code it calls eventually changes state outside the current render", file: "Component.luau" },
       ],
     },
     {
@@ -533,7 +533,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { line: 4, column: 3, message: "performWork runs during render, and code it calls eventually changes state outside the current render.", file: "Component.luau" },
+        { line: 4, column: 3, message: "performWork runs during render, and code it calls eventually changes state outside the current render", file: "Component.luau" },
       ],
     },
     {
@@ -566,7 +566,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { line: 5, column: 3, message: "useImpureValue runs during render, and code it calls eventually changes state outside the current render.", file: "Component.luau" },
+        { line: 5, column: 3, message: "useImpureValue runs during render, and code it calls eventually changes state outside the current render", file: "Component.luau" },
       ],
     },
     {
@@ -641,7 +641,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { line: 5, column: 17, message: "Lookup.count runs during render, and code it calls eventually changes state outside the current render.", file: "Component.luau" },
+        { line: 5, column: 17, message: "Lookup.count runs during render, and code it calls eventually changes state outside the current render", file: "Component.luau" },
       ],
     },
     {
@@ -718,8 +718,8 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { line: 5, column: 20, message: "Registry.recentFor runs during render, and code it calls eventually changes state outside the current render.", file: "Component.luau" },
-        { line: 6, column: 5, message: "Registry.markSeen runs during render, and code it calls eventually changes state outside the current render.", file: "Component.luau" },
+        { line: 5, column: 20, message: "Registry.recentFor runs during render, and code it calls eventually changes state outside the current render", file: "Component.luau" },
+        { line: 6, column: 5, message: "Registry.markSeen runs during render, and code it calls eventually changes state outside the current render", file: "Component.luau" },
       ],
     },
     {
@@ -798,9 +798,9 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { file: "Component.luau", line: 9, column: 3, message: "Lib.mountLabel runs during render, and code it calls eventually changes state outside the current render.", severity: "error", explanation: "Doctor followed the code behind this call. Lib.mountLabel changes state outside the render at Lib.luau:37 (`label.Parent = parent`). If React abandons this render, that change still happens" },
-        { file: "Component.luau", line: 10, column: 3, message: "Lib.create runs during render, and code it calls eventually changes state outside the current render.", severity: "error", explanation: "Doctor followed the code behind this call. Lib.create changes state outside the render at Lib.luau:43 (`object[key] = value`). If React abandons this render, that change still happens" },
-        { file: "Component.luau", line: 11, column: 3, message: "Lib.renameTarget runs during render, and code it calls eventually changes state outside the current render.", severity: "error", explanation: "Doctor followed the code behind this call. Lib.renameTarget calls renameWorld at Lib.luau:52, then renameWorld changes state outside the render at Lib.luau:49 (`target.Name = \"Renamed\"`). If React abandons this render, that change still happens" },
+        { file: "Component.luau", line: 9, column: 3, message: "Lib.mountLabel runs during render, and code it calls eventually changes state outside the current render", severity: "error", explanation: "Doctor followed the code behind this call. Lib.mountLabel changes state outside the render at Lib.luau:37 (`label.Parent = parent`). If React abandons this render, that change still happens" },
+        { file: "Component.luau", line: 10, column: 3, message: "Lib.create runs during render, and code it calls eventually changes state outside the current render", severity: "error", explanation: "Doctor followed the code behind this call. Lib.create changes state outside the render at Lib.luau:43 (`object[key] = value`). If React abandons this render, that change still happens" },
+        { file: "Component.luau", line: 11, column: 3, message: "Lib.renameTarget runs during render, and code it calls eventually changes state outside the current render", severity: "error", explanation: "Doctor followed the code behind this call. Lib.renameTarget calls renameWorld at Lib.luau:52, then renameWorld changes state outside the render at Lib.luau:49 (`target.Name = \"Renamed\"`). If React abandons this render, that change still happens" },
       ],
     },
     {
@@ -866,7 +866,7 @@ ruleTester("react-luau/no-side-effects-in-render", {
         `,
       },
       errors: [
-        { file: "Component.luau", line: 7, column: 58, message: "bump runs during render, and code it calls eventually changes state outside the current render.", severity: "error" },
+        { file: "Component.luau", line: 7, column: 58, message: "bump runs during render, and code it calls eventually changes state outside the current render", severity: "error" },
       ],
     },
   ],

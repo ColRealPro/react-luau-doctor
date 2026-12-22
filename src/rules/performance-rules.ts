@@ -590,14 +590,14 @@ export const rerenderHighFrequencyState: RuleDefinition = {
   severity: "warning",
 
   description:
-    "Find state updates from frame callbacks that can rerender expensive component trees continuously.",
+    "Find state updates from frame callbacks that can rerender expensive component trees continuously",
 
   guidance: {
     explanation:
-      "Doctor found a state setter on a high-frequency callback path. Calling a setter every frame still has overhead, and any changed value can schedule React reconciliation.",
+      "Doctor found a state setter on a high-frequency callback path. Calling a setter every frame still has overhead, and any changed value can schedule React reconciliation",
 
     caveat:
-      "A same-value state update can be bailed out by React, so this finding does not prove that the component actually rerenders every frame. It flags the per-frame setter path and is suppressed when Doctor can prove a simple one-shot or direct no-change guard.",
+      "A same-value state update can be bailed out by React, so this finding does not prove that the component actually rerenders every frame. It flags the per-frame setter path and is suppressed when Doctor can prove a simple one-shot or direct no-change guard",
   },
 
   run(context) {
@@ -641,13 +641,13 @@ export const rerenderHighFrequencyState: RuleDefinition = {
         node: callNameNode(binding.call),
         severity: "warning",
         message: frameCallback
-          ? `${binding.valueName} has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes.`
+          ? `${binding.valueName} has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes`
           : `${binding.valueName} has a state setter called from a loop that waits one frame per pass and may cause frequent rerenders when its value changes`,
 
         help:
           renderCost.length > 0
-            ? `This render also performs ${renderCost.join(" and ")}. Isolate or throttle the high-frequency state, or use Bindings for host-property-only updates.`
-            : "Isolate or throttle the high-frequency state. Use React.useBinding when the value only drives host Instance properties.",
+            ? `This render also performs ${renderCost.join(" and ")}. Isolate or throttle the high-frequency state, or use Bindings for host-property-only updates`
+            : "Isolate or throttle the high-frequency state. Use React.useBinding when the value only drives host Instance properties",
       });
     }
 
@@ -760,7 +760,7 @@ export const rerenderUnnecessaryUseMemo: RuleDefinition = {
   severity: "warning",
 
   description:
-    "Find trivial derived values that cost more to memoize than to compute directly.",
+    "Find trivial derived values that cost more to memoize than to compute directly",
 
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
@@ -796,8 +796,8 @@ export const rerenderUnnecessaryUseMemo: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(call),
-        message: "useMemo caches a trivial derived value.",
-        help: "Compute the value directly unless stable identity or a genuinely expensive calculation is required.",
+        message: "useMemo caches a trivial derived value",
+        help: "Compute the value directly unless stable identity or a genuinely expensive calculation is required",
       });
     }
 
@@ -876,7 +876,7 @@ export const rerenderUnnecessaryUseCallback: RuleDefinition = {
   severity: "warning",
 
   description:
-    "Find useCallback values whose stable function identity is never observed.",
+    "Find useCallback values whose stable function identity is never observed",
 
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
@@ -920,8 +920,8 @@ export const rerenderUnnecessaryUseCallback: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(call),
-        message: `${name} is wrapped in useCallback, but its identity is never observed.`,
-        help: "Use a normal local function. Keep useCallback when the function is passed to a memoized child, retained by another hook, or otherwise compared by identity.",
+        message: `${name} is wrapped in useCallback, but its identity is never observed`,
+        help: "Use a normal local function. Keep useCallback when the function is passed to a memoized child, retained by another hook, or otherwise compared by identity",
       });
     }
 
@@ -947,7 +947,7 @@ export const rerenderStaticDiscoveryInRender: RuleDefinition = {
   severity: "warning",
 
   description:
-    "Find static Instance/module discovery repeated during component render.",
+    "Find static Instance/module discovery repeated during component render",
 
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
@@ -976,11 +976,11 @@ export const rerenderStaticDiscoveryInRender: RuleDefinition = {
       diagnostics.push({
         node: callNameNode(call),
         severity: "warning",
-        message: `${path} runs during component render${requiresModules ? " and feeds module requires" : ""}.`,
+        message: `${path} runs during component render${requiresModules ? " and feeds module requires" : ""}`,
 
         help: requiresModules
-          ? "Discover and require static modules once outside the component, or cache the derived catalog by the inputs that can actually change."
-          : "Move static discovery outside the component or memoize the derived result when the source can change.",
+          ? "Discover and require static modules once outside the component, or cache the derived catalog by the inputs that can actually change"
+          : "Move static discovery outside the component or memoize the derived result when the source can change",
       });
     }
 
@@ -1012,7 +1012,7 @@ export const rerenderRepeatedCollectionScan: RuleDefinition = {
   severity: "warning",
 
   description:
-    "Find repeated direct render passes over the same collection expression.",
+    "Find repeated direct render passes over the same collection expression",
 
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
@@ -1073,8 +1073,8 @@ export const rerenderRepeatedCollectionScan: RuleDefinition = {
         diagnostics.push({
           node: repeatedCollections[1],
           highlights: repeatedCollections,
-          message: `${display} is scanned ${loops.length} times during this render.`,
-          help: "Consider combining the passes or deriving a lookup when the collection is large or the component rerenders frequently.",
+          message: `${display} is scanned ${loops.length} times during this render`,
+          help: "Consider combining the passes or deriving a lookup when the collection is large or the component rerenders frequently",
         });
       }
     }
@@ -1089,7 +1089,7 @@ export const rerenderStaticState: RuleDefinition = {
   severity: "warning",
 
   description:
-    "Find React state whose setter is never used and therefore cannot change.",
+    "Find React state whose setter is never used and therefore cannot change",
 
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
@@ -1124,8 +1124,8 @@ export const rerenderStaticState: RuleDefinition = {
             identifierNode(binding.declaration, binding.setterName) ??
             binding.declaration,
 
-          message: `${binding.valueName} cannot change because ${binding.setterName} is never used.`,
-          help: "Use a normal derived value. If the initial value must be captured once for the component lifetime, use a ref.",
+          message: `${binding.valueName} cannot change because ${binding.setterName} is never used`,
+          help: "Use a normal derived value. If the initial value must be captured once for the component lifetime, use a ref",
         });
       }
     }
@@ -1167,7 +1167,7 @@ export const preferUseRefForMutableCell: RuleDefinition = {
   severity: "suggestion",
 
   description:
-    "Prefer useRef over useMemo-created tables that only emulate a mutable current cell.",
+    "Prefer useRef over useMemo-created tables that only emulate a mutable current cell",
 
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
@@ -1185,8 +1185,8 @@ export const preferUseRefForMutableCell: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(call),
-        message: `${name} uses useMemo to create a { current = ... } mutable cell.`,
-        help: "Use React.useRef(initialValue) to express the same lifetime and mutable-cell intent directly.",
+        message: `${name} uses useMemo to create a { current = ... } mutable cell`,
+        help: "Use React.useRef(initialValue) to express the same lifetime and mutable-cell intent directly",
       });
     }
 

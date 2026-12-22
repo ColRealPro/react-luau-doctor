@@ -27,7 +27,7 @@ ruleTester("react-luau/rerender-static-discovery-in-render", {
         end
       `,
       errors: [
-        { line: 4, column: 20, message: "ReplicatedStorage.Shared.Modules:GetChildren runs during component render and feeds module requires.", category: "Performance" },
+        { line: 4, column: 20, message: "ReplicatedStorage.Shared.Modules:GetChildren runs during component render and feeds module requires", category: "Performance" },
       ],
     },
   ],

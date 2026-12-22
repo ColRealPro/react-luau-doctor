@@ -68,7 +68,7 @@ ruleTester("react-luau/rerender-state-only-in-handlers", {
         end
       `,
       errors: [
-        { line: 2, column: 9, message: "handlerOnly is updated as React state but is never read by the component's render path or hook arguments." },
+        { line: 2, column: 9, message: "handlerOnly is updated as React state but is never read by the component's render path or hook arguments" },
       ],
     },
     {

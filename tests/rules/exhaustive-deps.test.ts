@@ -483,14 +483,14 @@ ruleTester("react-luau/exhaustive-deps", {
         `,
       },
       errors: [
-        { line: 7, file: "Component.luau", message: "useSignal dependency table is missing visible." },
+        { line: 7, file: "Component.luau", message: "useSignal dependency table is missing visible" },
         {
           line: 8,
           file: "Component.luau",
-          message: "useSignal dependency table is missing visible.",
+          message: "useSignal dependency table is missing visible",
           help: "useSignal runs with an empty dependency table when its third argument is left out, so pass one with visible",
         },
-        { line: 9, file: "Component.luau", message: "useBindingEffect dependency table is missing props.limit." },
+        { line: 9, file: "Component.luau", message: "useBindingEffect dependency table is missing props.limit" },
       ],
     },
     {
@@ -518,8 +518,8 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
       errors: [
-        { line: 12, message: "React.useCallback dependency table is missing refs.n." },
-        { line: 19, message: "React.useEffect dependency table is missing start, startLatest." },
+        { line: 12, message: "React.useCallback dependency table is missing refs.n" },
+        { line: 19, message: "React.useEffect dependency table is missing start, startLatest" },
       ],
     },
     {
@@ -559,7 +559,7 @@ ruleTester("react-luau/exhaustive-deps", {
           end, {})
         end
       `,
-      errors: [{ line: 5, message: "React.useEffect dependency table is missing plugin." }],
+      errors: [{ line: 5, message: "React.useEffect dependency table is missing plugin" }],
     },
     {
       name: "results of hooks whose source is unavailable are ordinary dependencies, unless named like a setter or dispatcher",
@@ -583,7 +583,7 @@ ruleTester("react-luau/exhaustive-deps", {
           end, { value })
         end
       `,
-      errors: [{ line: 17, severity: "warning", message: "React.useEffect dependency table is missing drag.cancel." }],
+      errors: [{ line: 17, severity: "warning", message: "React.useEffect dependency table is missing drag.cancel" }],
     },
     {
       name: "a hook's source shows which returned values are created on every render",
@@ -618,7 +618,7 @@ ruleTester("react-luau/exhaustive-deps", {
       },
       errors: [
         { line: 10, file: "Component.luau", message: /uses drag\.cancel, which useDrag rebuilds from render values/ },
-        { line: 10, file: "Component.luau", message: "React.useEffect dependency table is missing drag.active." },
+        { line: 10, file: "Component.luau", message: "React.useEffect dependency table is missing drag.active" },
       ],
     },
     {
@@ -644,7 +644,7 @@ ruleTester("react-luau/exhaustive-deps", {
           return useScaled
         `,
       },
-      errors: [{ line: 5, file: "Component.luau", message: "React.useEffect dependency table is missing scaled." }],
+      errors: [{ line: 5, file: "Component.luau", message: "React.useEffect dependency table is missing scaled" }],
     },
     {
       name: "a function that captures nothing reactive behaves the same from any render",
@@ -722,7 +722,7 @@ ruleTester("react-luau/exhaustive-deps", {
           end, {})
         end
       `,
-      errors: [{ line: 9, message: "React.useEffect dependency table is missing count." }],
+      errors: [{ line: 9, message: "React.useEffect dependency table is missing count" }],
     },
     {
       name: "dependency analysis resolves shadowed module locals inside initializers without hiding later reactive reads",
@@ -735,7 +735,7 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
       errors: [
-        { line: 5, column: 52, message: "React.useEffect dependency table is missing catalog." },
+        { line: 5, column: 52, message: "React.useEffect dependency table is missing catalog" },
       ],
     },
     {
@@ -747,7 +747,7 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
       errors: [
-        { line: 3, column: 48, message: "React.useEffect dependency table is missing count." },
+        { line: 3, column: 48, message: "React.useEffect dependency table is missing count" },
       ],
     },
     {
@@ -758,7 +758,7 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
       errors: [
-        { line: 2, column: 54, message: "React.useEffect dependency table is missing props.title." },
+        { line: 2, column: 54, message: "React.useEffect dependency table is missing props.title" },
       ],
     },
     {
@@ -771,7 +771,7 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
       errors: [
-        { line: 4, column: 52, message: "React.useMemo dependency table is missing props.store." },
+        { line: 4, column: 52, message: "React.useMemo dependency table is missing props.store" },
       ],
     },
     {
@@ -796,7 +796,7 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
       errors: [
-        { line: 2, column: 48, message: "React.useEffect dependency table is missing value." },
+        { line: 2, column: 48, message: "React.useEffect dependency table is missing value" },
       ],
     },
     {
@@ -818,7 +818,7 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
       errors: [
-        { line: 13, column: 8, message: "React.useEffect dependency table is missing props.Instance, props.value." },
+        { line: 13, column: 8, message: "React.useEffect dependency table is missing props.Instance, props.value" },
       ],
     },
     {
@@ -847,10 +847,10 @@ ruleTester("react-luau/exhaustive-deps", {
         }
       `,
       errors: [
-        { line: 2, column: 54, message: "React.useEffect uses dynamic unpack(...) dependencies, so exhaustive dependency analysis is partial.", severity: "suggestion" },
-        { line: 10, column: 8, message: "React.useEffect captures memoized value memoizedCallback, memoizedValue without listing them directly, but their memo dependencies are already covered.", severity: "suggestion" },
-        { line: 11, column: 56, message: "React.useEffect dependency table is missing memoizedValue.", severity: "warning" },
-        { line: 16, column: 53, message: "React.useEffect dependency table is missing props.total (from isComplete).", severity: "warning" },
+        { line: 2, column: 54, message: "React.useEffect uses dynamic unpack(...) dependencies, so exhaustive dependency analysis is partial", severity: "suggestion" },
+        { line: 10, column: 8, message: "React.useEffect captures memoized value memoizedCallback, memoizedValue without listing them directly, but their memo dependencies are already covered", severity: "suggestion" },
+        { line: 11, column: 56, message: "React.useEffect dependency table is missing memoizedValue", severity: "warning" },
+        { line: 16, column: 53, message: "React.useEffect dependency table is missing props.total (from isComplete)", severity: "warning" },
       ],
     },
     {
@@ -863,7 +863,7 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
       errors: [
-        { line: 4, column: 71, message: "React.useEffect dependency table is missing props.category." },
+        { line: 4, column: 71, message: "React.useEffect dependency table is missing props.category" },
       ],
     },
     {
@@ -901,7 +901,7 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
       errors: [
-        { line: 5, column: 51, message: "React.useEffect captures memoized value result without listing it directly, but its memo dependencies are already covered.", severity: "suggestion" },
+        { line: 5, column: 51, message: "React.useEffect captures memoized value result without listing it directly, but its memo dependencies are already covered", severity: "suggestion" },
       ],
     },
     {
@@ -969,7 +969,7 @@ ruleTester("react-luau/exhaustive-deps", {
           end, { props.selected })
         end
       `,
-      errors: [{ line: 6, message: "React.useEffect dependency table is missing props.hidden (from open), props.id (from report)." }],
+      errors: [{ line: 6, message: "React.useEffect dependency table is missing props.hidden (from open), props.id (from report)" }],
     },
   ],
 });

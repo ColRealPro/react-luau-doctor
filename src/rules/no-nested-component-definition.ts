@@ -40,7 +40,7 @@ export const noNestedComponentDefinition: RuleDefinition = {
   id: "react-luau/no-nested-component-definition",
   category: "Components",
   severity: "warning",
-  description: "Do not define rendered component types inside another component.",
+  description: "Do not define rendered component types inside another component",
   run(context) {
     const diagnostics = [];
 
@@ -52,7 +52,7 @@ export const noNestedComponentDefinition: RuleDefinition = {
       diagnostics.push({
         node: componentNameNode(context, candidate),
         message: `${candidate.name} is defined inside ${parent.name ?? "another component"} and rendered as a component type`,
-        help: "Move the nested component to module scope. Recreating a component type on each parent render can remount it and discard its local state.",
+        help: "Move the nested component to module scope. Recreating a component type on each parent render can remount it and discard its local state",
       });
     }
 

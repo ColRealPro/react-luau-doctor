@@ -429,10 +429,10 @@ export const noDerivedStateEffect: RuleDefinition = {
   severity: "warning",
 
   description:
-    "Avoid copying render-known derived values into state from an effect.",
+    "Avoid copying render-known derived values into state from an effect",
 
   guidance: {
-    help: "Calculate the value during render and remove the state setter. Keep the effect only if it does other work. Keep state if the delay is intentional.",
+    help: "Calculate the value during render and remove the state setter. Keep the effect only if it does other work. Keep state if the delay is intentional",
   },
 
   run(context) {
@@ -498,16 +498,16 @@ export const noDerivedStateEffect: RuleDefinition = {
 
         diagnostics.push({
           node: callNameNode(setterCall),
-          message: `${setter}() stores a value derived from ${sourceNames.slice(0, 3).join(", ")} inside an effect.`,
-          summary: `${targetState} can be calculated during render.`,
-          explanation: `${setter} copies a value derived from ${sourceNames.slice(0, 3).join(", ")} into state after render.`,
-          help: "Compute the value during render when it is fully derived from render-known inputs.",
+          message: `${setter}() stores a value derived from ${sourceNames.slice(0, 3).join(", ")} inside an effect`,
+          summary: `${targetState} can be calculated during render`,
+          explanation: `${setter} copies a value derived from ${sourceNames.slice(0, 3).join(", ")} into state after render`,
+          help: "Compute the value during render when it is fully derived from render-known inputs",
 
           fixPreview: {
             kind: "pattern" as const,
             before: setterCall.sourceText,
             after: `local ${targetState} = ${argument.sourceText}`,
-            note: "Remove the state pair and the setter call if the effect has no other work. Keep state when the delay is intentional.",
+            note: "Remove the state pair and the setter call if the effect has no other work. Keep state when the delay is intentional",
           },
         });
       }
@@ -575,7 +575,7 @@ export const noSelfUpdatingEffect: RuleDefinition = {
   severity: "warning",
 
   description:
-    "Effects should not unconditionally update state in a way that schedules themselves again.",
+    "Effects should not unconditionally update state in a way that schedules themselves again",
 
   run(context) {
     const diagnostics = [];
@@ -609,8 +609,8 @@ export const noSelfUpdatingEffect: RuleDefinition = {
 
             diagnostics.push({
               node: callNameNode(setterCall),
-              message: `${binding.setterName}() updates ${binding.valueName}, which is also in this effect's dependency table.`,
-              help: "Guard the update so it converges, move it to the originating event, or derive the value during render.",
+              message: `${binding.setterName}() updates ${binding.valueName}, which is also in this effect's dependency table`,
+              help: "Guard the update so it converges, move it to the originating event, or derive the value during render",
             });
           }
         }
@@ -636,8 +636,8 @@ export const noSelfUpdatingEffect: RuleDefinition = {
 
           diagnostics.push({
             node: callNameNode(setterCall),
-            message: `${binding.setterName}() unconditionally changes ${binding.valueName} in an effect that runs after every render.`,
-            help: "Add a dependency table or convergence guard, move the update to the event that owns it, or derive the value during render.",
+            message: `${binding.setterName}() unconditionally changes ${binding.valueName} in an effect that runs after every render`,
+            help: "Add a dependency table or convergence guard, move the update to the event that owns it, or derive the value during render",
           });
         }
       }
@@ -711,7 +711,7 @@ export const noMutableInDeps: RuleDefinition = {
   severity: "error",
 
   description:
-    "Mutable ref.current values do not belong in hook dependency tables.",
+    "Mutable ref.current values do not belong in hook dependency tables",
 
   run(context) {
     const diagnostics = [];
@@ -746,8 +746,8 @@ export const noMutableInDeps: RuleDefinition = {
 
         diagnostics.push({
           node: dependency,
-          message: `${dependency.sourceText.trim()} is mutable ref state and will not itself trigger a React render when it changes.`,
-          help: "Read ref.current inside the hook body. Depend on reactive inputs that actually cause renders instead of listing the mutable current value.",
+          message: `${dependency.sourceText.trim()} is mutable ref state and will not itself trigger a React render when it changes`,
+          help: "Read ref.current inside the hook body. Depend on reactive inputs that actually cause renders instead of listing the mutable current value",
         });
       }
     }

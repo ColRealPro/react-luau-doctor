@@ -48,7 +48,7 @@ ruleTester("react-luau/rerender-functional-setstate", {
         end
       `,
       errors: [
-        { line: 3, column: 30, message: "setCount() reads count from a captured callback value." },
+        { line: 3, column: 30, message: "setCount() reads count from a captured callback value" },
       ],
     },
     {

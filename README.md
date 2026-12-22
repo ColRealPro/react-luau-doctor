@@ -76,7 +76,7 @@ React-Luau Doctor would report the following for this component:
 src/PlayerList.lua
 
   X error    Hook React.useEffect may run after an earlier reachable return,
-             so some renders can execute fewer hooks.
+             so some renders can execute fewer hooks
              react-luau/rules-of-hooks
 
   ! warning  setPlayerCount() stores a value derived from props inside an effect.

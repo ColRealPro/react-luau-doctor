@@ -178,7 +178,7 @@ export const noPropMutation: RuleDefinition = {
   id: "react-luau/no-prop-mutation",
   category: "State",
   severity: "error",
-  description: "Component props should be treated as immutable inputs.",
+  description: "Component props should be treated as immutable inputs",
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
     const instancePropsByComponent = new Map<number, Set<string>>();
@@ -213,8 +213,8 @@ export const noPropMutation: RuleDefinition = {
 
           diagnostics.push({
             node: target,
-            message: `Component mutates ${propsName} directly.`,
-            help: "Treat props as immutable. Derive a local value, clone a table you own, or update state in the owner instead.",
+            message: `Component mutates ${propsName} directly`,
+            help: "Treat props as immutable. Derive a local value, clone a table you own, or update state in the owner instead",
           });
         }
         continue;
@@ -246,10 +246,10 @@ export const noPropMutation: RuleDefinition = {
       diagnostics.push({
         node: callNameNode(node),
         highlights: [mutatedArgument],
-        message: `${path} mutates an argument derived from ${propsName}.`,
+        message: `${path} mutates an argument derived from ${propsName}`,
         help: refValue
           ? "Give the parent a callback prop that registers the value and returns a function to unregister it, then call that function from the effect cleanup"
-          : "Treat props as immutable. Clone the table before passing it to a mutating helper, or move the mutation into the owner that controls the value.",
+          : "Treat props as immutable. Clone the table before passing it to a mutating helper, or move the mutation into the owner that controls the value",
         ...(refValue ? { fixPreview: registerPreview(mutatedArgument.sourceText.trim()) } : {}),
       });
     }

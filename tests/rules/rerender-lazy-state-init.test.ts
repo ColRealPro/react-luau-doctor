@@ -36,7 +36,7 @@ ruleTester("react-luau/rerender-lazy-state-init", {
         end
       `,
       errors: [
-        { line: 3, column: 36, message: "buildCache is evaluated every render before useState can reuse the existing state." },
+        { line: 3, column: 36, message: "buildCache is evaluated every render before useState can reuse the existing state" },
       ],
     },
   ],

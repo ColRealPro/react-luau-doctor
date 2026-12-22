@@ -65,7 +65,7 @@ export const noYieldInEffect: RuleDefinition = {
   id: "react-luau/no-yield-in-effect",
   category: "Effects",
   severity: "error",
-  description: "Effects must not yield before they return.",
+  description: "Effects must not yield before they return",
 
   guidance: {
     explanation: YIELD_EXPLANATION,
@@ -304,7 +304,7 @@ export const noUnguardedAsyncSetState: RuleDefinition = {
   id: "react-luau/no-unguarded-async-set-state",
   category: "Effects",
   severity: "warning",
-  description: "State set after an effect's thread or handler yields must check the effect is still current.",
+  description: "State set after an effect's thread or handler yields must check the effect is still current",
 
   guidance: {
     help: "Set a cancelled flag in the effect's cleanup, or bump a counter each time the work starts, and check it after waiting and before setting state. Cancel spawned threads in cleanup with task.cancel",

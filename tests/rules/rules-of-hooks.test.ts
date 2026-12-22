@@ -829,7 +829,7 @@ ruleTester("react-luau/rules-of-hooks", {
         end
       `,
       errors: [
-        { line: 3, column: 5, message: "Hook React.useState is called inside for statement whose size or iteration order may change between renders. If that happens, React will see a different hook sequence", fixPreview: {"kind":"pattern","before":"for _, item in items do\n\tlocal value = React.useState(item)\nend","after":"local function Item(props)\n\tlocal value = React.useState(props.item)\n\treturn renderItem(value)\nend\n\nfor _, item in items do\n\tchildren[item.id] = React.createElement(Item, {\n\t\titem = item,\n\t})\nend","note":"When collection size can change, move the hook into a child component so each component instance owns a fixed hook sequence."} },
+        { line: 3, column: 5, message: "Hook React.useState is called inside for statement whose size or iteration order may change between renders. If that happens, React will see a different hook sequence", fixPreview: {"kind":"pattern","before":"for _, item in items do\n\tlocal value = React.useState(item)\nend","after":"local function Item(props)\n\tlocal value = React.useState(props.item)\n\treturn renderItem(value)\nend\n\nfor _, item in items do\n\tchildren[item.id] = React.createElement(Item, {\n\t\titem = item,\n\t})\nend","note":"When collection size can change, move the hook into a child component so each component instance owns a fixed hook sequence"} },
       ],
     },
     {
@@ -888,7 +888,7 @@ ruleTester("react-luau/rules-of-hooks", {
         `,
       },
       errors: [
-        { line: 4, column: 34, message: "Hook useObservedValue receives hook-topology mode binding from binding, which is updated between renders and can make the custom hook execute a different hook sequence.", file: "Component.luau" },
+        { line: 4, column: 34, message: "Hook useObservedValue receives hook-topology mode binding from binding, which is updated between renders and can make the custom hook execute a different hook sequence", file: "Component.luau" },
       ],
     },
     {
@@ -913,7 +913,7 @@ ruleTester("react-luau/rules-of-hooks", {
         `,
       },
       errors: [
-        { line: 4, column: 46, message: "Hook useObservedValue receives hook-topology mode options.binding from binding, which is updated between renders and can make the custom hook execute a different hook sequence.", file: "Component.luau" },
+        { line: 4, column: 46, message: "Hook useObservedValue receives hook-topology mode options.binding from binding, which is updated between renders and can make the custom hook execute a different hook sequence", file: "Component.luau" },
       ],
     },
     {

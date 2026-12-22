@@ -217,7 +217,7 @@ function renderUpdateNotice(
   latest: string,
   colorized: boolean,
 ): string {
-  return `${renderUpdateHeader(current, latest, colorized)}\nRun \`react-luau-doctor update --check\` to see what's new.`;
+  return `${renderUpdateHeader(current, latest, colorized)}\nRun \`react-luau-doctor update --check\` to see what's new`;
 }
 
 function renderChangelogInline(
@@ -282,9 +282,9 @@ function renderUpdateCheck(
   ];
 
   if (releaseNotesUnavailable) {
-    lines.push("  Release notes could not be loaded from GitHub.");
+    lines.push("  Release notes could not be loaded from GitHub");
   } else if (releases.length === 0) {
-    lines.push("  No changelog entries were found between these versions.");
+    lines.push("  No changelog entries were found between these versions");
   } else {
     for (const release of releases) {
       lines.push("", whyPaint(colorized, `v${release.version}`, WHY_ANSI.bold));
@@ -294,7 +294,7 @@ function renderUpdateCheck(
     }
   }
 
-  lines.push("", "Run `react-luau-doctor update` to update.");
+  lines.push("", "Run `react-luau-doctor update` to update");
 
   return lines.join("\n");
 }
@@ -341,7 +341,7 @@ async function runUpdateCommand(argv: string[]): Promise<void> {
 
   if (!command) {
     throw new Error(
-      `Could not determine the global package manager for this installation. Run \`npm install -g ${packageJson.name}@latest\` manually.`,
+      `Could not determine the global package manager for this installation. Run \`npm install -g ${packageJson.name}@latest\` manually`,
     );
   }
 

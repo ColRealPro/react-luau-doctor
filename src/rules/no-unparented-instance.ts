@@ -134,7 +134,7 @@ export const noUnparentedInstance: RuleDefinition = {
   id: "react-luau/no-unparented-instance",
   category: "Effects",
   severity: "warning",
-  description: "An effect configures a new Instance that is never parented, so it has no visible effect.",
+  description: "An effect configures a new Instance that is never parented, so it has no visible effect",
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
 

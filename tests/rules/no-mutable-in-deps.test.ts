@@ -58,7 +58,7 @@ ruleTester("react-luau/no-mutable-in-deps", {
         end
       `,
       errors: [
-        { line: 3, column: 61, message: "cacheRef.current is mutable ref state and will not itself trigger a React render when it changes." },
+        { line: 3, column: 61, message: "cacheRef.current is mutable ref state and will not itself trigger a React render when it changes" },
       ],
     },
   ],

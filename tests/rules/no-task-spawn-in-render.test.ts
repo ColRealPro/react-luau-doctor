@@ -36,7 +36,7 @@ ruleTester("react-luau/no-task-spawn-in-render", {
         end
       `,
       errors: [
-        { line: 2, column: 3, message: "task.spawn schedules work during component render." },
+        { line: 2, column: 3, message: "task.spawn schedules work during component render" },
       ],
     },
     {

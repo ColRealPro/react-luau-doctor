@@ -213,7 +213,7 @@ function renderHeader(report: ScanReport, colorized: boolean): string[] {
   const scopeSuffix = report.scope && report.scope !== "full" ? ` (${report.scope} scope)` : "";
   const lines = [title, `Scanned ${report.scannedFiles} React-Luau files in ${report.durationMs.toFixed(2)}ms${scopeSuffix}`];
   if (report.partial) {
-    const message = `Partial scan: ${(report.skippedFiles ?? []).length} candidate files skipped after the time budget.`;
+    const message = `Partial scan: ${(report.skippedFiles ?? []).length} candidate files skipped after the time budget`;
     lines.push(colorized ? severityPaint("warning", message) : message);
   }
   return lines;
@@ -221,7 +221,7 @@ function renderHeader(report: ScanReport, colorized: boolean): string[] {
 
 function renderVerboseDiagnostics(report: ScanReport, colorized: boolean, width: number): string[] {
   if (report.diagnostics.length === 0) {
-    return [colorized ? paint("No issues found.", ANSI.bold, ANSI.green) : "No issues found."];
+    return [colorized ? paint("No issues found", ANSI.bold, ANSI.green) : "No issues found"];
   }
 
   const lines: string[] = [];
@@ -291,7 +291,7 @@ function collapseRootCauses(diagnostics: Diagnostic[]): { diagnostic: Diagnostic
 
 function renderCompactDiagnostics(report: ScanReport, colorized: boolean, width: number): string[] {
   if (report.diagnostics.length === 0) {
-    return [colorized ? paint("No issues found.", ANSI.bold, ANSI.green) : "No issues found."];
+    return [colorized ? paint("No issues found", ANSI.bold, ANSI.green) : "No issues found"];
   }
 
   const groups = groupedDiagnostics(report);
@@ -329,7 +329,7 @@ function renderCompactDiagnostics(report: ScanReport, colorized: boolean, width:
   const hiddenFindings = report.diagnostics.length - shownFindings;
   if (hiddenRules > 0 || hiddenFindings > 0) {
     lines.push("");
-    lines.push(`+${hiddenRules} more rules and ${hiddenFindings} more findings. Run react-luau-doctor --verbose for every finding.`);
+    lines.push(`+${hiddenRules} more rules and ${hiddenFindings} more findings. Run react-luau-doctor --verbose for every finding`);
   }
   return lines;
 }

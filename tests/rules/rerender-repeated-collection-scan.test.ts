@@ -47,7 +47,7 @@ ruleTester("react-luau/rerender-repeated-collection-scan", {
         end
       `,
       errors: [
-        { line: 3, column: 18, message: "props.items or {} is scanned 2 times during this render.", category: "Performance" },
+        { line: 3, column: 18, message: "props.items or {} is scanned 2 times during this render", category: "Performance" },
       ],
     },
   ],

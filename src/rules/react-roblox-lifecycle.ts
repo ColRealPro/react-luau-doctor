@@ -6,7 +6,7 @@ export const noCreateRootInRender: RuleDefinition = {
   id: "react-luau/no-create-root-in-render",
   category: "Render",
   severity: "error",
-  description: "Do not create ReactRoblox roots during component render.",
+  description: "Do not create ReactRoblox roots during component render",
   run(context) {
     const diagnostics = [];
 
@@ -17,8 +17,8 @@ export const noCreateRootInRender: RuleDefinition = {
       if (!owner || !runsDuringRender(call, owner, context)) continue;
       diagnostics.push({
         node: callNameNode(call),
-        message: "ReactRoblox.createRoot() is called during component render.",
-        help: "Own top-level roots outside component render. When a component intentionally creates a separate root, create it in an effect and unmount that exact root in cleanup.",
+        message: "ReactRoblox.createRoot() is called during component render",
+        help: "Own top-level roots outside component render. When a component intentionally creates a separate root, create it in an effect and unmount that exact root in cleanup",
       });
     }
 

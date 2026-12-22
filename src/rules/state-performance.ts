@@ -455,7 +455,7 @@ export const rerenderFunctionalSetstate: RuleDefinition = {
   severity: "warning",
 
   description:
-    "Use the functional state setter form when deferred callbacks update from the previous state value.",
+    "Use the functional state setter form when deferred callbacks update from the previous state value",
 
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
@@ -495,12 +495,12 @@ export const rerenderFunctionalSetstate: RuleDefinition = {
         diagnostics.push({
           node: callNameNode(call),
           severity: lifetime === "custom-hook" ? "suggestion" : "warning",
-          message: `${binding.setterName}() reads ${binding.valueName} from a captured callback value.`,
+          message: `${binding.setterName}() reads ${binding.valueName} from a captured callback value`,
 
           help:
             lifetime === "custom-hook"
-              ? `Use ${binding.setterName}(function(previous) return ... end) if the custom hook can retain this callback across renders.`
-              : `Use ${binding.setterName}(function(previous) return ... end) when the next value depends on previous state.`,
+              ? `Use ${binding.setterName}(function(previous) return ... end) if the custom hook can retain this callback across renders`
+              : `Use ${binding.setterName}(function(previous) return ... end) when the next value depends on previous state`,
         });
       }
     }
@@ -515,7 +515,7 @@ export const rerenderLazyStateInit: RuleDefinition = {
   severity: "warning",
 
   description:
-    "Expensive useState initializers should use React's lazy initializer form.",
+    "Expensive useState initializers should use React's lazy initializer form",
 
   run(context) {
     const diagnostics = [];
@@ -547,9 +547,9 @@ export const rerenderLazyStateInit: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(eagerCall),
-        message: `${eagerPath || "This initializer call"} is evaluated every render before useState can reuse the existing state.`,
-        summary: `${eagerPath || "This initializer"} runs every render. Pass an initializer function to useState.`,
-        help: "Wrap expensive initial state creation in function() ... end so it only runs when the state is first initialized.",
+        message: `${eagerPath || "This initializer call"} is evaluated every render before useState can reuse the existing state`,
+        summary: `${eagerPath || "This initializer"} runs every render. Pass an initializer function to useState`,
+        help: "Wrap expensive initial state creation in function() ... end so it only runs when the state is first initialized",
       });
     }
 
@@ -563,7 +563,7 @@ export const rerenderLazyRefInit: RuleDefinition = {
   severity: "warning",
 
   description:
-    "Avoid eagerly rebuilding expensive values passed to useRef on every render.",
+    "Avoid eagerly rebuilding expensive values passed to useRef on every render",
 
   run(context) {
     const diagnostics = [];
@@ -589,8 +589,8 @@ export const rerenderLazyRefInit: RuleDefinition = {
 
       diagnostics.push({
         node: callNameNode(initializer),
-        message: `${eagerPath || "This initializer call"} is rebuilt before useRef returns the existing ref on every render.`,
-        help: "Initialize the ref from a predictable nil-guarded render pattern when construction is pure, or create owned resources in an effect with cleanup. Do not put side-effectful resource creation into useRef just to silence this warning.",
+        message: `${eagerPath || "This initializer call"} is rebuilt before useRef returns the existing ref on every render`,
+        help: "Initialize the ref from a predictable nil-guarded render pattern when construction is pure, or create owned resources in an effect with cleanup. Do not put side-effectful resource creation into useRef just to silence this warning",
       });
     }
 
@@ -604,13 +604,13 @@ export const rerenderStateOnlyInHandlers: RuleDefinition = {
   severity: "warning",
 
   description:
-    "State that is only read from callbacks may be mutable data rather than rendered state.",
+    "State that is only read from callbacks may be mutable data rather than rendered state",
 
   guidance: {
     explanation:
-      "This state is written, but the component does not read it while rendering or preparing hooks.",
+      "This state is written, but the component does not read it while rendering or preparing hooks",
 
-    help: "Use a ref when callbacks need the latest value without rerendering. Keep state if a write must update the UI or an effect dependency.",
+    help: "Use a ref when callbacks need the latest value without rerendering. Keep state if a write must update the UI or an effect dependency",
   },
 
   run(context) {
@@ -664,9 +664,9 @@ end)`,
             identifierNode(binding.declaration, binding.valueName) ??
             binding.declaration,
 
-          message: `${binding.valueName} is updated as React state but is never read by the component's render path or hook arguments.`,
-          summary: `${binding.valueName} isn't read during render. Use a ref if updates needn't rerender.`,
-          help: "When a value is only read by event or signal callbacks, consider useRef so updates do not rerender the component. Keep useState when the update intentionally invalidates rendering or feeds a hook dependency.",
+          message: `${binding.valueName} is updated as React state but is never read by the component's render path or hook arguments`,
+          summary: `${binding.valueName} isn't read during render. Use a ref if updates needn't rerender`,
+          help: "When a value is only read by event or signal callbacks, consider useRef so updates do not rerender the component. Keep useState when the update intentionally invalidates rendering or feeds a hook dependency",
         });
       }
     }
@@ -696,7 +696,7 @@ export const noDirectStateMutation: RuleDefinition = {
   id: "react-luau/no-direct-state-mutation",
   category: "State",
   severity: "warning",
-  description: "Do not mutate table state in place.",
+  description: "Do not mutate table state in place",
 
   run(context) {
     const diagnostics = [];
@@ -781,9 +781,9 @@ export const noDirectStateMutation: RuleDefinition = {
               ? callNameNode(node)
               : assignmentTargetNode(node),
 
-          message: `${binding.valueName} is React state backed by a table and is mutated in place.`,
-          summary: `${binding.valueName} is mutated in place. Create a new table before updating state.`,
-          help: `Create a new table and pass the new identity to ${binding.setterName}. In-place mutation can leave React with the same state identity and makes update ordering harder to reason about.`,
+          message: `${binding.valueName} is React state backed by a table and is mutated in place`,
+          summary: `${binding.valueName} is mutated in place. Create a new table before updating state`,
+          help: `Create a new table and pass the new identity to ${binding.setterName}. In-place mutation can leave React with the same state identity and makes update ordering harder to reason about`,
         });
       }
     }

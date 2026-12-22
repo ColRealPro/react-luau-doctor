@@ -64,7 +64,7 @@ export const noDiscardedCleanup: RuleDefinition = {
   id: "react-luau/no-discarded-cleanup",
   category: "Effects",
   severity: "warning",
-  description: "A callback returns cleanup to a caller that ignores what its callback returns.",
+  description: "A callback returns cleanup to a caller that ignores what its callback returns",
   run(context) {
     const diagnostics: DiagnosticInput[] = [];
 

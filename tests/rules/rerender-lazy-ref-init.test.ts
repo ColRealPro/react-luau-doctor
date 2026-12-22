@@ -36,7 +36,7 @@ ruleTester("react-luau/rerender-lazy-ref-init", {
         end
       `,
       errors: [
-        { line: 3, column: 33, message: "buildCache is rebuilt before useRef returns the existing ref on every render." },
+        { line: 3, column: 33, message: "buildCache is rebuilt before useRef returns the existing ref on every render" },
       ],
     },
   ],

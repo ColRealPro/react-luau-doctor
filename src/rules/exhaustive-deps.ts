@@ -662,7 +662,7 @@ export const exhaustiveDeps: RuleDefinition = {
   id: "react-luau/exhaustive-deps",
   category: "Hooks",
   severity: "warning",
-  description: "React hook dependency tables should include captured reactive render values.",
+  description: "React hook dependency tables should include captured reactive render values",
   run(context: RuleContext) {
     const diagnostics: DiagnosticInput[] = [];
     const derivedDependenciesByOwner = new Map<number, Map<string, Set<string>>>();
@@ -771,8 +771,8 @@ export const exhaustiveDeps: RuleDefinition = {
         diagnostics.push({
           node: depsNode,
           severity: "suggestion",
-          message: `${path} uses dynamic unpack(...) dependencies, so exhaustive dependency analysis is partial.`,
-          help: "The analyzer cannot prove which values unpack(...) contributes. Review the explicit dependencies and the custom hook contract.",
+          message: `${path} uses dynamic unpack(...) dependencies, so exhaustive dependency analysis is partial`,
+          help: "The analyzer cannot prove which values unpack(...) contributes. Review the explicit dependencies and the custom hook contract",
         });
         return;
       }
@@ -816,8 +816,8 @@ export const exhaustiveDeps: RuleDefinition = {
         });
         diagnostics.push({
           node: depsNode,
-          message: `${path} dependency table is missing ${named.join(", ")}.`,
-          help: missingHelp?.(reactiveMissing) ?? `Add ${reactiveMissing.join(", ")} to the dependency table, or stop capturing ${reactiveMissing.length === 1 ? "that value" : "those values"} in the callback.`,
+          message: `${path} dependency table is missing ${named.join(", ")}`,
+          help: missingHelp?.(reactiveMissing) ?? `Add ${reactiveMissing.join(", ")} to the dependency table, or stop capturing ${reactiveMissing.length === 1 ? "that value" : "those values"} in the callback`,
         });
       }
 
@@ -825,8 +825,8 @@ export const exhaustiveDeps: RuleDefinition = {
         diagnostics.push({
           node: depsNode,
           severity: "suggestion",
-          message: `${path} captures memoized value ${transitivelyCoveredMemoized.join(", ")} without listing ${transitivelyCoveredMemoized.length === 1 ? "it directly" : "them directly"}, but ${transitivelyCoveredMemoized.length === 1 ? "its memo dependencies are" : "their memo dependencies are"} already covered.`,
-          help: "The producing memo dependencies are already covered. Listing the memoized value directly can make the dependency relationship clearer.",
+          message: `${path} captures memoized value ${transitivelyCoveredMemoized.join(", ")} without listing ${transitivelyCoveredMemoized.length === 1 ? "it directly" : "them directly"}, but ${transitivelyCoveredMemoized.length === 1 ? "its memo dependencies are" : "their memo dependencies are"} already covered`,
+          help: "The producing memo dependencies are already covered. Listing the memoized value directly can make the dependency relationship clearer",
         });
       }
 

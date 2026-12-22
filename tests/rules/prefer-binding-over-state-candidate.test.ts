@@ -135,7 +135,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       `,
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { line: 3, column: 33, message: "State position has presentation-oriented consumers, but other uses still appear to need React reconciliation.", severity: "suggestion" },
+        { line: 3, column: 33, message: "State position has presentation-oriented consumers, but other uses still appear to need React reconciliation", severity: "suggestion" },
       ],
     },
     {
@@ -169,7 +169,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Consumer.luau", line: 4, column: 24, message: "useObservedGuiMetric mirrors AbsoluteSize through React state, and the dependent React effect only derives presentation state or Bindings from measuredSize.", severity: "suggestion" },
+        { file: "Consumer.luau", line: 4, column: 24, message: "useObservedGuiMetric mirrors AbsoluteSize through React state, and the dependent React effect only derives presentation state or Bindings from measuredSize", severity: "suggestion" },
       ],
     },
     {
@@ -203,7 +203,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Consumer.luau", line: 3, column: 24, message: "VisualState:GetReactState subscribes transparency through React state for transparency, while GetReactBinding is also available and every analyzed consumer is presentation-only.", severity: "suggestion" },
+        { file: "Consumer.luau", line: 3, column: 24, message: "VisualState:GetReactState subscribes transparency through React state for transparency, while GetReactBinding is also available and every analyzed consumer is presentation-only", severity: "suggestion" },
       ],
     },
     {
@@ -228,7 +228,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Consumer.luau", line: 3, column: 33, message: "State position mirrors an external reactive value and only feeds presentation updates, but Doctor cannot prove the source changes frequently enough for Binding to be clearly preferable.", severity: "suggestion" },
+        { file: "Consumer.luau", line: 3, column: 33, message: "State position mirrors an external reactive value and only feeds presentation updates, but Doctor cannot prove the source changes frequently enough for Binding to be clearly preferable", severity: "suggestion" },
       ],
     },
     {
@@ -246,7 +246,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       `,
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Component.luau", line: 4, column: 33, message: "State rotation has presentation-oriented consumers, but other uses still appear to need React reconciliation.", severity: "suggestion" },
+        { file: "Component.luau", line: 4, column: 33, message: "State rotation has presentation-oriented consumers, but other uses still appear to need React reconciliation", severity: "suggestion" },
       ],
     },
     {
@@ -328,7 +328,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "StructuralConsumer.luau", line: 4, column: 24, message: "useProperty updates measuredSize through React state and some consumers are presentation-only, but other consumers may still require React reconciliation.", severity: "suggestion" },
+        { file: "StructuralConsumer.luau", line: 4, column: 24, message: "useProperty updates measuredSize through React state and some consumers are presentation-only, but other consumers may still require React reconciliation", severity: "suggestion" },
       ],
     },
     {
@@ -346,7 +346,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       `,
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Component.luau", line: 3, column: 27, message: "State value has presentation-oriented consumers, but other uses still appear to need React reconciliation.", severity: "suggestion" },
+        { file: "Component.luau", line: 3, column: 27, message: "State value has presentation-oriented consumers, but other uses still appear to need React reconciliation", severity: "suggestion" },
       ],
     },
     {
@@ -379,7 +379,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Consumer.luau", line: 4, column: 18, message: "useObservedProperty has a Binding-returning mode and health is only used for presentation, but Doctor cannot prove the updates are frequent enough to make the Binding version clearly preferable.", severity: "suggestion" },
+        { file: "Consumer.luau", line: 4, column: 18, message: "useObservedProperty has a Binding-returning mode and health is only used for presentation, but Doctor cannot prove the updates are frequent enough to make the Binding version clearly preferable", severity: "suggestion" },
       ],
     },
     {
@@ -407,7 +407,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       },
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Consumer.luau", line: 4, column: 20, message: "useSignalValue mirrors an external reactive value through React state, and rotation is only used for presentation.", severity: "suggestion" },
+        { file: "Consumer.luau", line: 4, column: 20, message: "useSignalValue mirrors an external reactive value through React state, and rotation is only used for presentation", severity: "suggestion" },
       ],
     },
     {
@@ -425,7 +425,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       `,
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Component.luau", line: 2, column: 27, message: "State alpha mirrors an external reactive value and only feeds presentation updates, but Doctor cannot prove the source changes frequently enough for Binding to be clearly preferable.", severity: "suggestion" },
+        { file: "Component.luau", line: 2, column: 27, message: "State alpha mirrors an external reactive value and only feeds presentation updates, but Doctor cannot prove the source changes frequently enough for Binding to be clearly preferable", severity: "suggestion" },
       ],
     },
     {
@@ -457,7 +457,7 @@ ruleTester("react-luau/prefer-binding-over-state-candidate", {
       `,
       config: {"rules":{"react-luau/prefer-binding-over-state-candidate":"suggestion"}},
       errors: [
-        { file: "Component.luau", line: 2, column: 27, message: "State value mirrors an external reactive value and only feeds presentation updates, but Doctor cannot prove the source changes frequently enough for Binding to be clearly preferable.", severity: "suggestion" },
+        { file: "Component.luau", line: 2, column: 27, message: "State value mirrors an external reactive value and only feeds presentation updates, but Doctor cannot prove the source changes frequently enough for Binding to be clearly preferable", severity: "suggestion" },
       ],
     },
   ],

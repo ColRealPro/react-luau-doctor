@@ -103,7 +103,7 @@ ruleTester("react-luau/rerender-high-frequency-state", {
         end
       `,
       errors: [
-        { line: 3, column: 39, message: "currentTime has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes.", category: "Performance" },
+        { line: 3, column: 39, message: "currentTime has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes", category: "Performance" },
       ],
     },
     {

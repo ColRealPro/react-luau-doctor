@@ -102,7 +102,7 @@ test("specific Binding warning supersedes generic high-frequency state warning",
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "State position is updated from a high-frequency callback and only feeds presentation updates that do not need React reconciliation.",
+      message: "State position is updated from a high-frequency callback and only feeds presentation updates that do not need React reconciliation",
       severity: "warning"
     }
   ]);
@@ -141,7 +141,7 @@ test("high-frequency state warning remains when React reconciliation is required
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "position has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes.",
+      message: "position has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes",
       severity: "warning"
     }
   ]);
@@ -190,7 +190,7 @@ test("mixed high-frequency state keeps generic warning and Binding candidate", a
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "position has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes.",
+      message: "position has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes",
       severity: "warning"
     },
     {
@@ -198,7 +198,7 @@ test("mixed high-frequency state keeps generic warning and Binding candidate", a
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "State position has presentation-oriented consumers, but other uses still appear to need React reconciliation.",
+      message: "State position has presentation-oriented consumers, but other uses still appear to need React reconciliation",
       severity: "suggestion"
     }
   ]);
@@ -242,7 +242,7 @@ test("a lower-severity Binding diagnostic does not hide a stronger high-frequenc
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "position has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes.",
+      message: "position has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes",
       severity: "warning"
     },
     {
@@ -250,7 +250,7 @@ test("a lower-severity Binding diagnostic does not hide a stronger high-frequenc
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "State position is updated from a high-frequency callback and only feeds presentation updates that do not need React reconciliation.",
+      message: "State position is updated from a high-frequency callback and only feeds presentation updates that do not need React reconciliation",
       severity: "suggestion"
     }
   ]);
@@ -294,7 +294,7 @@ test("disabling the specific Binding rule preserves the high-frequency warning",
       file: "Component.luau",
       line: 5,
       column: 33,
-      message: "position has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes.",
+      message: "position has a state setter called from a per-frame callback and may cause frequent rerenders when its value changes",
       severity: "warning"
     }
   ]);
@@ -346,7 +346,7 @@ test("accepts modern Luau const, export-by-value, attributes, type functions, ex
     rule: "react-luau/no-prop-mutation",
     file: "Modern.luau",
     location: { line: 15, column: 3 },
-    message: "Component mutates props directly.",
+    message: "Component mutates props directly",
     severity: "error",
   }]);
   expect(report.diagnostics).toHaveLength(1);
@@ -371,7 +371,7 @@ test("typed hook syntax parses and diagnostics after non-ASCII text keep source 
       file: "Component.luau",
       line: 3,
       column: 53,
-      message: "Component mutates props directly.",
+      message: "Component mutates props directly",
       severity: "error"
     }
   ]);
@@ -431,7 +431,7 @@ test("scans of part of a project keep transitive effects without caching a parti
         file: `${area}/${area}Component.luau`,
         line: 4,
         column: 3,
-        message: "performWork runs during render, and code it calls eventually changes state outside the current render.",
+        message: "performWork runs during render, and code it calls eventually changes state outside the current render",
       }]);
   }
 });

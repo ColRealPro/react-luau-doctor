@@ -697,7 +697,7 @@ export const noYieldInRender: RuleDefinition = {
   id: "react-luau/no-yield-in-render",
   category: "Render",
   severity: "error",
-  description: "React render functions must not yield.",
+  description: "React render functions must not yield",
 
   run(context) {
     const diagnostics = [];
@@ -723,7 +723,7 @@ export const noYieldInRender: RuleDefinition = {
         message:
           phase === "useMemo"
             ? `${path} can yield inside a useMemo callback, which runs during render`
-            : `${path} can yield during component render.`,
+            : `${path} can yield during component render`,
         help: `Move yielding work outside render, usually into an effect or an external data-loading boundary. ${reason}`,
       });
     }
@@ -736,13 +736,13 @@ export const noTaskSpawnInRender: RuleDefinition = {
   id: "react-luau/no-task-spawn-in-render",
   category: "Render",
   severity: "error",
-  description: "Do not schedule asynchronous work during render.",
+  description: "Do not schedule asynchronous work during render",
 
   guidance: {
     explanation:
-      "Work started during render can continue even if React abandons that render.",
+      "Work started during render can continue even if React abandons that render",
 
-    help: "Start the task from the event that requests it, or from an effect if it belongs to the mounted component. Cancel effect-owned work in cleanup.",
+    help: "Start the task from the event that requests it, or from an effect if it belongs to the mounted component. Cancel effect-owned work in cleanup",
   },
 
   run(context) {
@@ -768,9 +768,9 @@ export const noTaskSpawnInRender: RuleDefinition = {
         message:
           phase === "useMemo"
             ? `${path} schedules work inside a useMemo callback, which runs during render`
-            : `${path} schedules work during component render.`,
-        summary: `${path} schedules work during render.`,
-        help: "Move the scheduled work into an effect or the event that actually owns the side effect.",
+            : `${path} schedules work during component render`,
+        summary: `${path} schedules work during render`,
+        help: "Move the scheduled work into an effect or the event that actually owns the side effect",
       });
     }
 
@@ -784,10 +784,10 @@ export const noSideEffectsInRender: RuleDefinition = {
   severity: "error",
 
   description:
-    "Do not create Instances, start tweens, subscribe, or perform other externally observable side effects during component render.",
+    "Do not create Instances, start tweens, subscribe, or perform other externally observable side effects during component render",
 
   guidance: {
-    help: "Move this work to an event handler or an effect. Clean up resources started by an effect.",
+    help: "Move this work to an event handler or an effect. Clean up resources started by an effect",
   },
 
   run(context) {
@@ -837,25 +837,25 @@ export const noSideEffectsInRender: RuleDefinition = {
 
         message:
           inferredFromSource && !knownPattern
-            ? `${path} runs during render, and code it calls eventually changes state outside the current render.`
+            ? `${path} runs during render, and code it calls eventually changes state outside the current render`
             : phase === "useMemo"
               ? `${path} performs a side effect inside a useMemo callback, which runs during render`
-              : `${path} performs a side effect directly during component render.`,
+              : `${path} performs a side effect directly during component render`,
 
-        summary: `${path} has side effects during render.`,
+        summary: `${path} has side effects during render`,
 
         explanation:
           inferredFromSource && !knownPattern
             ? (inferred?.trace && describeEffectTrace(inferred.trace)) ??
-              "Doctor is not judging this call by its name. It followed the code behind the call and found a mutation that can affect existing state outside this render. That means the call can change the app even if React later abandons this render."
-            : `${path} performs work outside React's render calculation.`,
+              "Doctor is not judging this call by its name. It followed the code behind the call and found a mutation that can affect existing state outside this render. That means the call can change the app even if React later abandons this render"
+            : `${path} performs work outside React's render calculation`,
 
         help:
           inferredFromSource && !knownPattern
-            ? "Move this call into an effect, event handler, or another committed lifecycle boundary so an abandoned render cannot still change application state."
+            ? "Move this call into an effect, event handler, or another committed lifecycle boundary so an abandoned render cannot still change application state"
             : phase === "useMemo"
               ? MEMO_HELP
-              : "Move imperative work into an effect or event handler with explicit ownership and cleanup. Use React.createElement for React-owned Instances. Destroy imperative Instances, cancel tweens, and disconnect subscriptions when their owner is cleaned up.",
+              : "Move imperative work into an effect or event handler with explicit ownership and cleanup. Use React.createElement for React-owned Instances. Destroy imperative Instances, cancel tweens, and disconnect subscriptions when their owner is cleaned up",
 
         fixPreview:
           inferredFromSource && !knownPattern
@@ -863,7 +863,7 @@ export const noSideEffectsInRender: RuleDefinition = {
                 kind: "pattern" as const,
                 before: call.sourceText,
                 after: `local function handleChange()\n\t${call.sourceText}\nend`,
-                note: "Connect this handler to the event that causes the change. Use an effect instead when a prop or state change should trigger it.",
+                note: "Connect this handler to the event that causes the change. Use an effect instead when a prop or state change should trigger it",
               }
             : undefined,
       });

@@ -24,7 +24,7 @@ ruleTester("react-luau/no-create-context-in-render", {
         end
       `,
       errors: [
-        { line: 2, column: 24, message: "React.createContext() is called during component render in Component." },
+        { line: 2, column: 24, message: "React.createContext() is called during component render in Component" },
       ],
     },
   ],

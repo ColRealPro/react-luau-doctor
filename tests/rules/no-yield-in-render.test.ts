@@ -59,7 +59,7 @@ ruleTester("react-luau/no-yield-in-render", {
         end
       `,
       errors: [
-        { line: 2, column: 3, message: "task.wait can yield during component render." },
+        { line: 2, column: 3, message: "task.wait can yield during component render" },
       ],
     },
     {
@@ -73,7 +73,7 @@ ruleTester("react-luau/no-yield-in-render", {
         end
       `,
       errors: [
-        { line: 4, column: 17, message: "store:GetAsync can yield during component render." },
+        { line: 4, column: 17, message: "store:GetAsync can yield during component render" },
       ],
     },
     {
@@ -86,7 +86,7 @@ ruleTester("react-luau/no-yield-in-render", {
         end
       `,
       errors: [
-        { line: 3, column: 3, message: "ContentProvider:PreloadAsync can yield during component render." },
+        { line: 3, column: 3, message: "ContentProvider:PreloadAsync can yield during component render" },
       ],
     },
     {
@@ -108,7 +108,7 @@ ruleTester("react-luau/no-yield-in-render", {
       `,
       errors: [
         { line: 9, column: 12, message: "measure runs inside a useMemo callback, which runs during render, and calls TextService:GetTextBoundsAsync, which can yield", explanation: "Doctor followed the code behind this call. measure calls TextService:GetTextBoundsAsync at line 5" },
-        { line: 11, column: 18, message: "TextService:GetTextBoundsAsync can yield during component render." },
+        { line: 11, column: 18, message: "TextService:GetTextBoundsAsync can yield during component render" },
       ],
     },
     {
@@ -122,9 +122,9 @@ ruleTester("react-luau/no-yield-in-render", {
         end
       `,
       errors: [
-        { line: 2, column: 20, message: "props.character:WaitForChild can yield during component render." },
-        { line: 3, column: 3, message: "props.player.CharacterAdded:Wait can yield during component render." },
-        { line: 4, column: 3, message: "wait can yield during component render." },
+        { line: 2, column: 20, message: "props.character:WaitForChild can yield during component render" },
+        { line: 3, column: 3, message: "props.player.CharacterAdded:Wait can yield during component render" },
+        { line: 4, column: 3, message: "wait can yield during component render" },
       ],
     },
   ],

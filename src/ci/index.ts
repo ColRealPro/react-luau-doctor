@@ -458,7 +458,7 @@ function openPullRequest(cwd: string, files: string[], action: "install" | "upgr
     "--title",
     title,
     "--body",
-    "Adds React-Luau Doctor pull request analysis.",
+    "Adds React-Luau Doctor pull request analysis",
   ]);
   process.stdout.write(`${url}\n`);
 }

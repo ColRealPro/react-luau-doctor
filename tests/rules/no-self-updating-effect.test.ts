@@ -72,7 +72,7 @@ ruleTester("react-luau/no-self-updating-effect", {
         end
       `,
       errors: [
-        { line: 3, column: 30, message: "setCount() updates count, which is also in this effect's dependency table." },
+        { line: 3, column: 30, message: "setCount() updates count, which is also in this effect's dependency table" },
       ],
     },
     {
@@ -84,7 +84,7 @@ ruleTester("react-luau/no-self-updating-effect", {
         end
       `,
       errors: [
-        { line: 3, column: 30, message: "setCount() unconditionally changes count in an effect that runs after every render." },
+        { line: 3, column: 30, message: "setCount() unconditionally changes count in an effect that runs after every render" },
       ],
     },
     {
@@ -96,7 +96,7 @@ ruleTester("react-luau/no-self-updating-effect", {
         end
       `,
       errors: [
-        { line: 3, column: 36, message: "setItems() unconditionally changes items in an effect that runs after every render." },
+        { line: 3, column: 36, message: "setItems() unconditionally changes items in an effect that runs after every render" },
       ],
     },
     {
@@ -108,7 +108,7 @@ ruleTester("react-luau/no-self-updating-effect", {
         end
       `,
       errors: [
-        { line: 3, column: 30, message: "setState() unconditionally changes state in an effect that runs after every render." },
+        { line: 3, column: 30, message: "setState() unconditionally changes state in an effect that runs after every render" },
       ],
     },
     {

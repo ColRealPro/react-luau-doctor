@@ -51,7 +51,7 @@ ruleTester("react-luau/no-random-key", {
         end
       `,
       errors: [
-        { line: 3, column: 47, message: "React key is created from HttpService:GenerateGUID(), so its identity can change every render." },
+        { line: 3, column: 47, message: "React key is created from HttpService:GenerateGUID(), so its identity can change every render" },
       ],
     },
     {
@@ -71,9 +71,9 @@ ruleTester("react-luau/no-random-key", {
         end
       `,
       errors: [
-        { line: 5, column: 14, message: "React key is created from HttpService:GenerateGUID(), so its identity can change every render." },
+        { line: 5, column: 14, message: "React key is created from HttpService:GenerateGUID(), so its identity can change every render" },
         { line: 7, column: 14 },
-        { line: 8, column: 14, message: "React key is created from tick(), so its identity can change every render." },
+        { line: 8, column: 14, message: "React key is created from tick(), so its identity can change every render" },
         { line: 9, column: 69 },
       ],
     },

@@ -39,7 +39,7 @@ ruleTester("react-luau/rerender-static-state", {
         end
       `,
       errors: [
-        { line: 2, column: 20, message: "textColor cannot change because setTextColor is never used.", category: "Performance" },
+        { line: 2, column: 20, message: "textColor cannot change because setTextColor is never used", category: "Performance" },
       ],
     },
   ],

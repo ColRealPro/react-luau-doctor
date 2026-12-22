@@ -76,7 +76,7 @@ ruleTester("react-luau/no-direct-state-mutation", {
         end
       `,
       errors: [
-        { line: 3, column: 3, message: "items is React state backed by a table and is mutated in place." },
+        { line: 3, column: 3, message: "items is React state backed by a table and is mutated in place" },
       ],
     },
     {
@@ -115,7 +115,7 @@ ruleTester("react-luau/no-direct-state-mutation", {
         `,
       },
       errors: [
-        { line: 5, column: 3, message: "state is React state backed by a table and is mutated in place.", file: "Component.luau" },
+        { line: 5, column: 3, message: "state is React state backed by a table and is mutated in place", file: "Component.luau" },
       ],
     },
     {
@@ -136,9 +136,9 @@ ruleTester("react-luau/no-direct-state-mutation", {
         end
       `,
       errors: [
-        { line: 6, column: 5, message: "items is React state backed by a table and is mutated in place." },
-        { line: 8, column: 5, message: "points is React state backed by a table and is mutated in place." },
-        { line: 9, column: 5, message: "selected is React state backed by a table and is mutated in place." },
+        { line: 6, column: 5, message: "items is React state backed by a table and is mutated in place" },
+        { line: 8, column: 5, message: "points is React state backed by a table and is mutated in place" },
+        { line: 9, column: 5, message: "selected is React state backed by a table and is mutated in place" },
       ],
     },
   ],
