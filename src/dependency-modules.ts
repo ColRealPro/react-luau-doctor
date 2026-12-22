@@ -70,9 +70,7 @@ function projectFilePath(directory: string): string | null {
   return typeof mapped === "string" ? path.resolve(directory, mapped) : null;
 }
 
-// Most guesses name a folder that does not exist, so one listing per folder rules them out without probing each extension
-function moduleFile(base: string, listings: Map<string, Set<string> | null>): string | null {
-  const directory = path.dirname(base);
+function namesIn(directory: string): Set<string> | null {
   let names = listings.get(directory);
 
   if (names === undefined) {
@@ -84,6 +82,12 @@ function moduleFile(base: string, listings: Map<string, Set<string> | null>): st
     listings.set(directory, names);
   }
 
+  return names;
+}
+
+// Most guesses name a folder that does not exist, so one listing per folder rules them out without probing each extension
+function moduleFile(base: string): string | null {
+  const names = namesIn(path.dirname(base));
   const name = path.basename(base);
   if (!names || ![name, `${name}.luau`, `${name}.lua`].some((entry) => names.has(entry))) return null;
 
@@ -150,15 +154,8 @@ function projectTreeBases(segments: string[], directory: string, tree: Record<st
 }
 
 function projectFileBases(segments: string[], root: string): string[] {
-  let names: string[];
-
-  try {
-    names = fs.readdirSync(root).filter((name) => name.endsWith(".project.json"));
-  } catch {
-    return [];
-  }
-
-  return names
+  return [...(namesIn(root) ?? [])]
+    .filter((name) => name.endsWith(".project.json"))
     .sort((left, right) => Number(right === "default.project.json") - Number(left === "default.project.json"))
     .flatMap((name) => {
       const tree = (readJson(path.join(root, name)) as { tree?: unknown } | null)?.tree;
@@ -220,10 +217,29 @@ function dependencyRoot(origin: RequireOrigin): string | null {
   const scanned = projectRoot(origin);
   if (!scanned) return null;
 
+  const known = rootsByScan.get(scanned);
+  if (known) return known;
+
+  let root = scanned;
   for (let directory = path.resolve(scanned); ; directory = path.dirname(directory)) {
-    if (isFile(path.join(directory, "default.project.json"))) return directory;
-    if (path.dirname(directory) === directory) return scanned;
+    if (isFile(path.join(directory, "default.project.json"))) root = directory;
+    if (root === directory || path.dirname(directory) === directory) break;
   }
+
+  rootsByScan.set(scanned, root);
+  return root;
+}
+
+// Many rules ask about the same requires, so what one pass found on disk is kept until the next one starts
+const rootsByScan = new Map<string, string>();
+const filesByRequire = new Map<string, string | null>();
+const listings = new Map<string, Set<string> | null>();
+
+/** Makes the next lookup read the disk again */
+export function forgetFoundModules(): void {
+  rootsByScan.clear();
+  filesByRequire.clear();
+  listings.clear();
 }
 
 function originIn(root: string, file: string): RequireOrigin {
@@ -235,15 +251,22 @@ export function resolveDependencyModule(text: string, origin: RequireOrigin): st
   const root = dependencyRoot(origin);
   if (!root) return null;
 
+  const key = lookupKey({ text, absolutePath: origin.absolutePath });
+  const known = filesByRequire.get(key);
+  if (known !== undefined) return known;
+
   const self = path.resolve(origin.absolutePath);
-  const listings = new Map<string, Set<string> | null>();
+  let found: string | null = null;
 
   for (const base of candidateBases(text, originIn(root, self), root)) {
-    const file = moduleFile(base, listings);
-    if (file && file !== self && isInsideRoot(root, file)) return file;
+    const file = moduleFile(base);
+    if (!file || file === self || !isInsideRoot(root, file)) continue;
+    found = file;
+    break;
   }
 
-  return null;
+  filesByRequire.set(key, found);
+  return found;
 }
 
 // Each process records what it looked up, and workers hand theirs back with their results
@@ -270,6 +293,7 @@ function recordLookup(text: string, origin: RequireOrigin, file: string | null):
 export function takeDependencyLookups(): DependencyLookup[] {
   const taken = [...lookups.values()];
   lookups.clear();
+  forgetFoundModules();
   return taken;
 }
 

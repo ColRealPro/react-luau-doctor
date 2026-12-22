@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { SyntaxTree } from "./syntax";
+import { forgetFoundModules } from "./dependency-modules";
 import { createRuleContext } from "./ast/context";
 import { buildReactModel } from "./ast/react-model";
 import { effectiveSeverity } from "./config";
@@ -134,6 +135,9 @@ export async function analyzeReactFile(
   tree?: SyntaxTree,
   selectedRules: readonly RuleDefinition[] = rules,
 ): Promise<ReactFileAnalysisResult> {
+  // Files can change between two analyses in the editor, while a scan is one pass
+  if (input.lsp) forgetFoundModules();
+
   const parsedTree = tree ?? (await parseLuau(input.source));
 
   try {
