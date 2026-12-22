@@ -12,6 +12,7 @@
 ### Before you update
 
 - The Correctness and Architecture categories are gone. If your config `categories` or `--category` uses them, switch to the new names. Correctness rules are now in Render, State, Components, Bindings, Hooks, Luau or Roblox, and Architecture is part of Components
+- A scan that runs out of `--max-duration` now fails, because the files it skipped were never checked. Raise the limit if this fails your CI, or use `--blocking none` to let it pass
 
 ### New rules
 
@@ -71,15 +72,19 @@
 ### Fixed
 
 - Checks that follow your code between files no longer stop working when two modules have the same name
+- Files that take hooks out of React on one line, like `local useEffect, useState = React.useEffect, React.useState`, are now checked by the hook rules
 - Components written as `return function(props)` or stored in a table, like `Views.Card`, are recognized
 - Packages like `react-ripple` are no longer mistaken for React
 - `why` accepts `file:line:column`, so you can paste a location straight from a scan
 - `rules-of-hooks` catches hooks after an early return on a `boolean` parameter
 - `rules-of-hooks` allows hooks behind `if game:GetFastFlag("Name") then`, since the flag can't change while the game runs
+- `rules-of-hooks` no longer reports game functions that are only named like hooks, like `Inventory:useItem()` or `props.useItem()`
 - `effect-needs-cleanup` understands cleanup done in another function, in a loop or in another effect
 - `exhaustive-deps` no longer asks for setters that never change, like the ones from `useSpring`
 - `no-side-effects-in-render` no longer reports creating `GetTextBoundsParams` to measure text
-- `no-prop-mutation` no longer reports setting a property on an Instance or writing to a ref passed as a prop
+- `no-prop-mutation` no longer reports writing to a ref passed as a prop, or setting a property on a prop typed as an Instance, like `humanoid: Humanoid`
+- `no-random-key` no longer reports keys that are only made once, like inside `useMemo`
+- `no-setter-as-event-handler` no longer reports setters for state that holds an Instance, since events pass the Instance first
 - `no-ref-current-in-render` no longer reports keeping the latest value in a ref with `ref.current = value`
 - `rerender-high-frequency-state` no longer reports state that rarely changes, like a boolean or a countdown in whole seconds
 
