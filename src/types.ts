@@ -181,6 +181,8 @@ export interface HookReturnSummary {
   members?: Record<string, HookReturnSummary | string>;
   /** Set when the hook hands some of its arguments to React as a dependency table */
   forwardsDeps?: HookDependencyForwarding;
+  /** Arguments the hook hands to React as an effect callback, so their return value is its cleanup */
+  effectCallbacks?: number[];
 }
 
 export interface HookDependencyForwarding {

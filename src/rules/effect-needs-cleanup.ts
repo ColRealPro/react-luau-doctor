@@ -1,5 +1,6 @@
 import type { SyntaxNode } from "../syntax";
 import type { CleanupClassSummary, DiagnosticInput, FixPreview, FunctionInfo, RuleContext, RuleDefinition, Severity } from "../types";
+import { calledHookSummary } from "../ast/hook-returns";
 import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { sameNode } from "../ast/walk";
 import { isPropertyName } from "../ast/captures";
@@ -1382,9 +1383,19 @@ function effectCallbacks(context: RuleContext): EffectCallback[] {
 
   for (const call of context.findCalls()) {
     const path = context.resolveCallPath(context.getCallPath(call) ?? "");
-    if (path !== "React.useEffect" && path !== "React.useLayoutEffect") continue;
-    const callback = functionInfoForNode(context, firstFunctionArgument(context, call));
-    if (callback) effects.push({ call, callback });
+    if (path === "React.useEffect" || path === "React.useLayoutEffect") {
+      const callback = functionInfoForNode(context, firstFunctionArgument(context, call));
+      if (callback) effects.push({ call, callback });
+      continue;
+    }
+
+    // Custom hooks that hand a callback to React as an effect
+    if (path.startsWith("React.") || !/^use[A-Z0-9_]/.test(path.split(/[.:]/).at(-1) ?? "")) continue;
+    const args = context.callArguments(call);
+    for (const index of calledHookSummary(call, context)?.effectCallbacks ?? []) {
+      const callback = args[index]?.type === "function_definition" ? functionInfoForNode(context, args[index]) : null;
+      if (callback) effects.push({ call, callback });
+    }
   }
 
   return effects;

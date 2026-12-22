@@ -202,6 +202,37 @@ function forwardedDependencies(
   };
 }
 
+// Arguments the hook passes to React as an effect, directly or as `return effect()` from its own callback, so what they return is the effect's cleanup
+function forwardedEffectCallbacks(hook: FunctionInfo, body: SyntaxNode, model: ReactModel, reassigned: Set<string>): number[] {
+  const indexes = new Set<number>();
+  const parameterIndex = (node: SyntaxNode | null | undefined): number => {
+    const value = node && unwrapExpression(node);
+    if (value?.type !== "identifier" || reassigned.has(value.text)) return -1;
+    return hook.parameters.indexOf(value.text);
+  };
+
+  for (const call of ownNodes(body)) {
+    if (call.type !== "function_call") continue;
+    const path = reactCallPath(call, model);
+    if (path !== "React.useEffect" && path !== "React.useLayoutEffect") continue;
+
+    const callback = call.childForFieldName("arguments")?.namedChildren[0];
+    const direct = parameterIndex(callback);
+    if (direct >= 0) indexes.add(direct);
+    if (!callback || !isFunctionNode(callback)) continue;
+
+    const block = callback.namedChildren.find((child) => child.type === "block");
+    for (const statement of block ? ownNodes(block) : []) {
+      if (statement.type !== "return_statement") continue;
+      const value = statement.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0];
+      const index = value?.type === "function_call" ? parameterIndex(value.childForFieldName("name")) : -1;
+      if (index >= 0) indexes.add(index);
+    }
+  }
+
+  return [...indexes].sort();
+}
+
 /** Arguments a hook hands to React as dependencies, which its callers have to fill */
 export function forwardedParameters(hook: FunctionInfo, model: ReactModel): HookDependencyForwarding | undefined {
   return hook.body ? forwardedDependencies(hook, hook.body, model, writtenNames(hook.body).reassigned) : undefined;
@@ -321,9 +352,10 @@ export function summarizeHookReturn(
     .map((node) => node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren ?? []);
 
   const forwardsDeps = forwardedDependencies(hook, body, model, reassigned);
-  const extra = forwardsDeps ? { forwardsDeps } : {};
+  const effectCallbacks = forwardedEffectCallbacks(hook, body, model, reassigned);
+  const extra = { ...(forwardsDeps ? { forwardsDeps } : {}), ...(effectCallbacks.length > 0 ? { effectCallbacks } : {}) };
 
-  if (returns.length === 0) return forwardsDeps ? { positions: [], fields: {}, ...extra } : null;
+  if (returns.length === 0) return forwardsDeps || effectCallbacks.length > 0 ? { positions: [], fields: {}, ...extra } : null;
 
   const positions = returns.map((values) => values.map((value) => expressionValue(value)));
   const fields = returns.map((values) => returnedFields(values[0]));
@@ -453,8 +485,9 @@ export function settleHookReturns(summaries: Map<string, SourceEffectModuleSumma
     return settle(target?.positions[value.position], seen);
   };
 
-  const settleSummary = ({ positions, fields, forwardsDeps }: HookReturnSummary): HookReturnSummary => ({
+  const settleSummary = ({ positions, fields, forwardsDeps, effectCallbacks }: HookReturnSummary): HookReturnSummary => ({
     ...(forwardsDeps ? { forwardsDeps } : {}),
+    ...(effectCallbacks ? { effectCallbacks } : {}),
     positions: positions.map((value) => settle(value, new Set())),
     fields: Object.fromEntries(Object.entries(fields).flatMap(([name, value]) => {
       const settled = settle(value, new Set());
