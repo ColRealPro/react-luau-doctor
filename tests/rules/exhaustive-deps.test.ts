@@ -397,8 +397,54 @@ ruleTester("react-luau/exhaustive-deps", {
         end
       `,
     },
+    {
+      name: "the updater of a pair from a hook in another package is stable",
+      code: dedent`
+        local Motion = require(Packages.Motion)
+        local function Component(props)
+          local values, animate = Motion.useMotion(0)
+          React.useEffect(function() animate(if props.open then 1 else 0) end, { props.open })
+          return React.createElement("Frame", { Size = values })
+        end
+      `,
+    },
+    {
+      name: "joining a list lists what it holds",
+      code: dedent`
+        local function useProperties(names: { string }, onChange)
+          return React.useCallback(function(instance)
+            for _, name in names do onChange(instance[name]) end
+          end, { table.concat(names, ","), onChange })
+        end
+      `,
+    },
+    {
+      name: "self is the object a method component belongs to",
+      code: dedent`
+        local Store = {}
+        function Store:useValue()
+          local value, setValue = React.useState(0)
+          React.useEffect(function()
+            return self:listen(setValue)
+          end, {})
+          return value
+        end
+      `,
+    },
   ],
   invalid: [
+    {
+      name: "a named callback is checked like an inline one",
+      code: dedent`
+        local function Component(props)
+          local function connect()
+            print(props.name)
+          end
+          React.useEffect(connect, {})
+        end
+      `,
+      errors: [{ line: 5, message: /missing props\.name/ }],
+    },
     {
       name: "a custom hook's forwarded dependency table must cover its callback, also when left out and defaulted to empty",
       files: {

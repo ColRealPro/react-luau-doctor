@@ -750,7 +750,6 @@ export function buildReactModel(root: SyntaxNode, project?: ProjectModel, origin
     if (!info.isComponent && !info.isHook) continue;
     const names = collectDirectLocals(info.body);
     for (const parameter of info.parameters) names.add(parameter);
-    if (info.name?.includes(":")) names.add("self");
     componentLocals.set(nodeKey(info.node), names);
   }
 

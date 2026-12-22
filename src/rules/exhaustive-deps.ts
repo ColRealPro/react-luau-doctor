@@ -6,7 +6,7 @@ import { nodeKey, normalizeExpressionText, rootIdentifier, sameNode, variableLis
 import { mutableDependencyBase } from "../roblox-semantics";
 import { callNameNode, declarationNames, dependencyExpressions, tableStartNode } from "./helpers";
 import { HOOK_ARGUMENTS, resolveDependencyTable } from "./dependency-tables";
-import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
+import { resolveLocalFunction, resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { isLocallyBoundOccurrence, isPropertyName, runtimeDescendants } from "../ast/captures";
 
 const GLOBALS = new Set([
@@ -214,6 +214,11 @@ function isPathExpression(node: SyntaxNode): boolean {
 // `value or fallback` can stay the same when value changes
 function expressionReads(node: SyntaxNode): string[] {
   const expression = unwrapExpression(node);
+  // Joining a list into a string keys the hook on what the list holds
+  if (expression.type === "function_call" && callNameNode(expression).text === "table.concat") {
+    const list = expression.childForFieldName("arguments")?.namedChildren[0];
+    return list ? [normalizeExpressionText(unwrapExpression(list).text)] : [];
+  }
   if (isPathExpression(expression) || expression.type === "function_call") return [];
   if (expression.type === "binary_expression" && expression.children.some((child) => child.type === "or")) return [];
 
@@ -532,6 +537,27 @@ function provenIdentity(value: HookValue | undefined): HookValueIdentity | null 
 // Setters and dispatchers keep their identity by convention, like React's own
 const CONVENTIONALLY_STABLE_RESULT = /^(?:set[A-Z0-9_]|dispatch(?:[A-Z0-9_]|$))|[a-z0-9]Dispatch$/;
 
+function isOnlyCalled(owner: FunctionInfo, name: string, context: RuleContext): boolean {
+  if (!owner.body) return false;
+  let calls = 0;
+
+  for (const node of context.walk(owner.body)) {
+    if (node.type !== "identifier" || node.text !== name || isPropertyName(node)) continue;
+    const parent = node.parent;
+    if (parent?.type === "function_call" && sameNode(callNameNode(parent), node)) calls += 1;
+    else if (parent?.type !== "variable_list" && !isListedDependency(node)) return false;
+  }
+
+  return calls > 0;
+}
+
+function isListedDependency(node: SyntaxNode): boolean {
+  const table = node.parent?.type === "field" ? node.parent.parent : null;
+  let current = table?.parent;
+  while (current && /cast|parenthesized/.test(current.type)) current = current.parent;
+  return table?.type === "table_constructor" && current?.type === "arguments";
+}
+
 // Other hook results get no benefit of the doubt: only the hook's own source can prove what they are
 function hookResultIdentities(owner: FunctionInfo, context: RuleContext): Map<string, HookResultIdentity> {
   const identities = new Map<string, HookResultIdentity>();
@@ -543,9 +569,12 @@ function hookResultIdentities(owner: FunctionInfo, context: RuleContext): Map<st
     const summary = calledHookSummary(call, context);
     const hook = callNameNode(call).text;
 
+    // `local value, animate = useMotion(...)` from a package follows the useState pair
+    const updater = !summary && names.length === 2 && isOnlyCalled(owner, names[1], context) ? names[1] : null;
+
     names.forEach((name, index) => {
       const identity = provenIdentity(summary?.positions[index])
-        ?? (CONVENTIONALLY_STABLE_RESULT.test(name) ? "stable" : null);
+        ?? (CONVENTIONALLY_STABLE_RESULT.test(name) || name === updater ? "stable" : null);
       if (identity) identities.set(name, { identity, hook });
     });
 
@@ -718,6 +747,7 @@ export const exhaustiveDeps: RuleDefinition = {
           if (/^(?:table\.)?unpack$/.test(normalizeExpressionText(called.text))) continue;
 
           const calledPath = normalizeExpressionText(called.text);
+          if (isPureCallPath(context.resolveCallPath(calledPath))) continue;
 
           if (expression.type === "function_call" && callNameNode(expression).type !== "method_index_expression") {
             reportedAsCalls.add(resolveAliasPath(calledPath, transparentAliases));
@@ -764,14 +794,18 @@ export const exhaustiveDeps: RuleDefinition = {
       const uncovered = unproven.filter((dependency) => !transitivelyCoveredMemoized.includes(dependency));
       const reactiveMissing = uncovered.filter((dependency) => hookResults.get(dependency)?.identity !== "fresh");
 
+      const rebuiltByHook = new Map<string, string[]>();
       for (const dependency of uncovered) {
         const result = hookResults.get(dependency);
-        if (result?.identity !== "fresh") continue;
+        if (result?.identity === "fresh") rebuiltByHook.set(result.hook, [...rebuiltByHook.get(result.hook) ?? [], dependency]);
+      }
 
+      for (const [hook, rebuilt] of rebuiltByHook) {
+        const names = rebuilt.join(", ");
         diagnostics.push({
           node: depsNode,
-          message: `${path} uses ${dependency}, which ${result.hook} rebuilds from render values, so the callback can keep a stale copy`,
-          help: `Wrap it in useCallback or useMemo inside ${result.hook}, then add ${dependency} to the dependency table. Listing it before that makes this hook run on every render`,
+          message: `${path} uses ${names}, which ${hook} rebuilds from render values, so the callback can keep a stale copy`,
+          help: `Wrap ${rebuilt.length === 1 ? "it" : "them"} in useCallback or useMemo inside ${hook}, then add ${names} to the dependency table. Listing ${rebuilt.length === 1 ? "it" : "them"} before that makes this hook run on every render`,
         });
       }
 
@@ -809,10 +843,13 @@ export const exhaustiveDeps: RuleDefinition = {
       const shape = HOOK_ARGUMENTS.get(path);
 
       if (shape) {
-        const callback = args[shape.callbackIndex];
+        const callbackArgument = args[shape.callbackIndex];
+        const callback = callbackArgument?.type === "identifier"
+          ? resolveLocalFunction(context, callbackArgument)?.node
+          : callbackArgument;
         const depsArgument = args[shape.depsIndex];
         const deps = resolveDependencyTable(context, depsArgument);
-        if (callback?.type !== "function_definition" || !deps || !depsArgument) continue;
+        if ((callback?.type !== "function_definition" && callback?.type !== "function_declaration") || !deps || !depsArgument) continue;
         check({ path, callback, tables: [deps], depsNode: tableStartNode(depsArgument), owner });
         continue;
       }
