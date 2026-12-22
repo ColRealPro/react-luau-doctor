@@ -21,6 +21,20 @@ ruleTester("react-luau/no-nested-component-definition", {
   ],
   invalid: [
     {
+      name: "a nested component rendered from a loop callback",
+      code: dedent`
+        local function List(props)
+          local Row = function(row)
+            local open = React.useState(false)
+            return React.createElement("TextLabel", { Text = row.text, Visible = open })
+          end
+          local rows = map(props.items, function(item) return React.createElement(Row, item) end)
+          return React.createElement("Frame", nil, rows)
+        end
+      `,
+      errors: [{ line: 2, message: "Row is defined inside List and rendered as a component type" }],
+    },
+    {
       name: "child component declared inside render",
       code: dedent`
         local function Component(props)
@@ -31,7 +45,7 @@ ruleTester("react-luau/no-nested-component-definition", {
         end
       `,
       errors: [
-        { line: 2, column: 18, message: "NestedCard is defined inside Component and rendered as a component type." },
+        { line: 2, column: 18, message: "NestedCard is defined inside Component and rendered as a component type" },
       ],
     },
   ],

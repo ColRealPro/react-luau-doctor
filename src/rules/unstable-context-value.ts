@@ -1,6 +1,6 @@
 import type { RuleDefinition } from "../types";
 import { fieldName, fieldNameNode, fieldValue } from "./helpers";
-import { unwrapExpression } from "../ast/local-values";
+import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { freshValueKind } from "../ast/value-identity";
 
 export const unstableContextValue: RuleDefinition = {
@@ -24,7 +24,8 @@ export const unstableContextValue: RuleDefinition = {
       if (path !== "React.createElement") continue;
 
       const args = context.callArguments(call);
-      const element = args[0]?.text ?? "";
+      const resolved = args[0] && resolveLocalValue(context, args[0]);
+      const element = resolved?.returnIndex === 0 ? resolved.value.text : args[0]?.text ?? "";
       const props = args[1] && unwrapExpression(args[1]);
 
       if (

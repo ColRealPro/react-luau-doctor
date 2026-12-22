@@ -18,6 +18,17 @@ ruleTester("react-luau/unstable-context-value", {
   ],
   invalid: [
     {
+      name: "a provider kept in a local",
+      code: dedent`
+        local ThemeContext = React.createContext(nil)
+        local Provider = ThemeContext.Provider
+        local function Component(props)
+          return React.createElement(Provider, { value = { color = props.color } }, props.children)
+        end
+      `,
+      errors: [{ line: 4 }],
+    },
+    {
       name: "hook dependencies and context values share render reference analysis",
       code: dedent`
         local Context = React.createContext(nil)

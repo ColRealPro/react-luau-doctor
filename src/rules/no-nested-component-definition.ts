@@ -14,7 +14,6 @@ function isRenderedBy(context: RuleContext, component: FunctionInfo, name: strin
   if (!component.body) return false;
   for (const call of context.walk(component.body)) {
     if (call.type !== "function_call") continue;
-    if (context.nearestFunction(call) !== component) continue;
     const path = context.resolveCallPath(context.getCallPath(call) ?? "");
     if (path !== "React.createElement") continue;
     if (context.callArguments(call)[0]?.text.trim() === name) return true;
@@ -46,13 +45,13 @@ export const noNestedComponentDefinition: RuleDefinition = {
     const diagnostics = [];
 
     for (const candidate of context.model.functions) {
-      if (!candidate.isComponent || !candidate.name || !/^[A-Z]/.test(candidate.name)) continue;
+      if (!candidate.isComponent || !candidate.name) continue;
       const parent = enclosingComponent(context, candidate);
       if (!parent || !isRenderedBy(context, parent, candidate.name)) continue;
 
       diagnostics.push({
         node: componentNameNode(context, candidate),
-        message: `${candidate.name} is defined inside ${parent.name ?? "another component"} and rendered as a component type.`,
+        message: `${candidate.name} is defined inside ${parent.name ?? "another component"} and rendered as a component type`,
         help: "Move the nested component to module scope. Recreating a component type on each parent render can remount it and discard its local state.",
       });
     }
