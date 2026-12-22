@@ -344,9 +344,9 @@ function exportedFunctions(root: SyntaxNode, returned: SyntaxNode | undefined): 
   return exported;
 }
 
-/** Reads the class a module returns: how to build it, and which of its methods release what it holds */
-export function moduleCleanupClass(root: SyntaxNode): ModuleCleanupClass {
-  const returned = returnedExpression(root);
+/** Reads the class a module returns: how to build it, and which of its methods release what it holds. Given `exported`, reads that top-level local as if the module returned it */
+export function moduleCleanupClass(root: SyntaxNode, exported?: SyntaxNode): ModuleCleanupClass {
+  const returned = exported ?? returnedExpression(root);
   if (returned && isRequireCall(returned)) return { summary: null, forward: argumentsOf(returned)[0]?.text ?? null };
 
   const module = moduleClass(root, returned);
@@ -354,7 +354,7 @@ export function moduleCleanupClass(root: SyntaxNode): ModuleCleanupClass {
 
   const fn = exportedFunction(root, returned);
   const ignored = fn ? ignoredCallbackReturns(fn) : [];
-  const subscriptions = [...exportedFunctions(root, returned)].filter(([, exported]) => returnsReleaser(exported)).map(([name]) => name).sort();
+  const subscriptions = [...exportedFunctions(root, returned)].filter(([, candidate]) => returnsReleaser(candidate)).map(([name]) => name).sort();
   if (ignored.length === 0 && subscriptions.length === 0) return module;
 
   return {

@@ -27,6 +27,47 @@ const store = dedent`
 ruleTester("react-luau/effect-needs-cleanup", {
   valid: [
     {
+      name: "cleanup through a class and a subscribe function declared next to the component",
+      code: dedent`
+        local Bag = {}
+        Bag.__index = Bag
+        function Bag.new()
+          return setmetatable({ items = {} }, Bag)
+        end
+        function Bag:Add(item)
+          table.insert(self.items, item)
+        end
+        function Bag:Clean()
+          for _, item in self.items do item:Disconnect() end
+        end
+        function Bag:Forget()
+          table.clear(self.items)
+        end
+        local listeners = {}
+        local function subscribe(listener)
+          listeners[listener] = true
+          return function() listeners[listener] = nil end
+        end
+        local function Component(props)
+          React.useEffect(function()
+            local tasks = Bag.new()
+            tasks:Add(workspace.ChildAdded:Connect(print))
+            return function() tasks:Clean() end
+          end, {})
+          React.useEffect(function()
+            return subscribe(print)
+          end, {})
+          React.useEffect(function()
+            return if props.paused then nil else subscribe(print)
+          end, { props.paused })
+          React.useEffect(function()
+            local unsubscribe = subscribe(print)
+            return function() pcall(unsubscribe) end
+          end, {})
+        end
+      `,
+    },
+    {
       name: "effect cleanup recognizes named cleanup functions and Maid-style ownership: local connection = RunService.Heartbeat:Connect(function()",
       code: dedent`
         local RunService = game:GetService("RunService")
@@ -983,6 +1024,44 @@ ruleTester("react-luau/effect-needs-cleanup", {
       },
       errors: [
         { line: 7, file: "Component.luau", message: "Effect hands a connection/subscription to tasks, but tasks:Add, tasks:Fire in its cleanup do not release what tasks holds" },
+      ],
+    },
+    {
+      name: "a class and a subscribe function declared next to the component are read like required ones",
+      code: dedent`
+        local Bag = {}
+        Bag.__index = Bag
+        function Bag.new()
+          return setmetatable({ items = {} }, Bag)
+        end
+        function Bag:Add(item)
+          table.insert(self.items, item)
+        end
+        function Bag:Clean()
+          for _, item in self.items do item:Disconnect() end
+        end
+        function Bag:Forget()
+          table.clear(self.items)
+        end
+        local listeners = {}
+        local function subscribe(listener)
+          listeners[listener] = true
+          return function() listeners[listener] = nil end
+        end
+        local function Component(props)
+          React.useEffect(function()
+            local tasks = Bag.new()
+            tasks:Add(workspace.ChildAdded:Connect(print))
+            return function() tasks:Forget() end
+          end, {})
+          React.useEffect(function()
+            subscribe(print)
+          end, {})
+        end
+      `,
+      errors: [
+        { line: 23, message: "Effect hands a connection/subscription to tasks, but tasks:Forget in its cleanup does not release what tasks holds" },
+        { line: 27, message: "Effect creates subscription without cleaning it up" },
       ],
     },
     {

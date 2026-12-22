@@ -2,7 +2,7 @@ import type { SyntaxNode } from "../syntax";
 import type { DiagnosticInput, FunctionInfo, RuleContext, RuleDefinition } from "../types";
 import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { finalCallMember } from "../roblox-semantics";
-import { CONNECTION_RETURNING_METHODS, requiredClass } from "./effect-needs-cleanup";
+import { CONNECTION_RETURNING_METHODS, readClass } from "./effect-needs-cleanup";
 import { callNameNode, functionInfoForNode } from "./helpers";
 
 interface IgnoringCallee {
@@ -22,10 +22,8 @@ function ignoringCallee(call: SyntaxNode, context: RuleContext): IgnoringCallee 
 
   const callee = call.namedChildren[0];
   if (callee?.type !== "identifier") return null;
-  const required = resolveLocalValue(context, callee)?.value;
-  if (required?.type !== "function_call" || context.getCallPath(required) !== "require") return null;
 
-  const indexes = requiredClass(required, context)?.ignoredCallbackReturns ?? [];
+  const indexes = readClass(callee, context)?.ignoredCallbackReturns ?? [];
   return indexes.length > 0 ? { name: callee.text, indexes, hook: true } : null;
 }
 

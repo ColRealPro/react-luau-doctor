@@ -4,6 +4,7 @@ import { calledHookSummary } from "../ast/hook-returns";
 import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { sameNode } from "../ast/walk";
 import { isPropertyName } from "../ast/captures";
+import { moduleCleanupClass } from "../ast/cleanup-class";
 import { dependencyCleanupClass } from "../dependency-modules";
 import { normalizeRequireTarget, resolveModuleReference } from "../module-resolution";
 import { finalCallMember, functionYieldPoint, knownYieldReason } from "../roblox-semantics";
@@ -15,6 +16,8 @@ interface Resource {
   variable: string | null;
   detail?: string;
   severity?: Severity;
+  /** The call returns the function that undoes it, so returning it from the effect is the cleanup */
+  returnsCleanup?: boolean;
   cleanupMatches(cleanupText: string, variable: string | null, call: SyntaxNode): boolean;
 }
 
@@ -187,7 +190,8 @@ function cleanupIteratesAndDisconnects(cleanupText: string, path: string): boole
 }
 
 function cleanupCallsDisposer(cleanupText: string, variable: string): boolean {
-  return new RegExp(`(?:^|[^A-Za-z0-9_.:])${escapeRegExp(variable)}\\s*\\(`, "s").test(cleanupText);
+  const disposer = escapeRegExp(variable);
+  return new RegExp(`(?:^|[^A-Za-z0-9_.:])(?:${disposer}\\s*\\(|(?:x?pcall|task\\.spawn|task\\.defer)\\s*\\(\\s*${disposer}\\s*[,)])`, "s").test(cleanupText);
 }
 
 function methodReceiver(call: SyntaxNode): SyntaxNode | null {
@@ -226,8 +230,16 @@ function isServiceExpression(node: SyntaxNode, context: RuleContext): boolean {
   return /^game\s*:\s*GetService\s*\(/.test(value.text.trim());
 }
 
-export function requiredClass(requireCall: SyntaxNode, context: RuleContext): CleanupClassSummary | null {
-  const target = context.callArguments(requireCall)[0];
+/** Reads the class or function a local refers to, from the module it requires or from this file */
+export function readClass(object: SyntaxNode, context: RuleContext): CleanupClassSummary | null {
+  const value = resolveLocalValue(context, object)?.value;
+  if (!value) return null;
+
+  if (value.type !== "function_call" || context.getCallPath(value) !== "require") {
+    return context.nearestFunction(value.parent ?? value) ? null : moduleCleanupClass(context.root, object).summary;
+  }
+
+  const target = context.callArguments(value)[0];
   if (!target) return null;
 
   const scanned = resolveModuleReference(normalizeRequireTarget(target.text, context), context.project.sourceEffects);
@@ -250,10 +262,7 @@ function ownerClass(owner: SyntaxNode, context: RuleContext): CleanupClassSummar
     const [object, member] = callee.namedChildren;
     if (object?.type !== "identifier" || !member) continue;
 
-    const required = resolveLocalValue(context, object)?.value;
-    if (required?.type !== "function_call" || context.getCallPath(required) !== "require") continue;
-
-    const summary = requiredClass(required, context);
+    const summary = readClass(object, context);
     if (summary?.constructors.includes(member.text)) return summary;
   }
 
@@ -782,7 +791,7 @@ function cancelsTween(text: string, name: string): boolean {
 // React's binding subscribe hands back the disconnect function of the signal behind the binding
 const KNOWN_SUBSCRIPTIONS = new Set(["React.__subscribeToBinding"]);
 
-/** Calls that return a function undoing them, as read from the module that exports them */
+/** Calls that return a function undoing them, as read from the code of the function they call */
 function isSubscriptionCall(call: SyntaxNode, context: RuleContext): boolean {
   if (KNOWN_SUBSCRIPTIONS.has(context.resolveCallPath(context.getCallPath(call) ?? ""))) return true;
 
@@ -790,9 +799,7 @@ function isSubscriptionCall(call: SyntaxNode, context: RuleContext): boolean {
   const [object, member] = callee?.type === "dot_index_expression" || callee?.type === "method_index_expression" ? callee.namedChildren : [callee, undefined];
   if (object?.type !== "identifier") return false;
 
-  const required = resolveLocalValue(context, object)?.value;
-  if (required?.type !== "function_call" || context.getCallPath(required) !== "require") return false;
-  return requiredClass(required, context)?.subscriptions?.includes(member?.text ?? "") ?? false;
+  return readClass(object, context)?.subscriptions?.includes(member?.text ?? "") ?? false;
 }
 
 function subscriptionResource(call: SyntaxNode, variable: string | null): Resource {
@@ -800,6 +807,7 @@ function subscriptionResource(call: SyntaxNode, variable: string | null): Resour
     call,
     label: "subscription",
     variable,
+    returnsCleanup: true,
     cleanupMatches(text, name) {
       return Boolean(name && (cleanupCallsDisposer(text, name)
         || cleanupIteratesAndReleases(text, name, (body, item) => cleanupCallsDisposer(body, item))));
@@ -982,6 +990,17 @@ function returnedResourcePreview(resources: Resource[], context: RuleContext): F
   };
 }
 
+// What an expression like `ready and subscribe(update) or nil` can evaluate to
+function possibleResults(expression: SyntaxNode): SyntaxNode[] {
+  const value = unwrapExpression(expression);
+  if (value.type === "if_expression") {
+    return value.namedChildren.slice(1).flatMap((branch) =>
+      possibleResults(["elseif_clause", "else_clause"].includes(branch.type) ? branch.namedChildren.at(-1)! : branch));
+  }
+  const joined = value.type === "binary_expression" && value.children.some((child) => child.type === "and" || child.type === "or");
+  return joined ? value.namedChildren.flatMap(possibleResults) : [value];
+}
+
 function returnedResources(callback: FunctionInfo, resources: Resource[], context: RuleContext): Resource[] {
   if (!callback.body) return [];
 
@@ -993,8 +1012,10 @@ function returnedResources(callback: FunctionInfo, resources: Resource[], contex
     const value = node.namedChildren.find((child) => child.type === "expression_list")?.namedChildren[0];
     if (!value) continue;
 
-    for (const resource of resources) {
-      if (value.id === resource.call.id || (value.type === "identifier" && value.text === resource.variable)) returned.add(resource);
+    for (const result of possibleResults(value)) {
+      for (const resource of resources) {
+        if (result.id === resource.call.id || (result.type === "identifier" && result.text === resource.variable)) returned.add(resource);
+      }
     }
   }
 
@@ -1486,9 +1507,11 @@ export const effectNeedsCleanup: RuleDefinition = {
         });
       }
 
+      const allReturned = returnedResources(callback, missing, context);
+      const returned = allReturned.filter((resource) => !resource.returnsCleanup);
+      missing.splice(0, missing.length, ...missing.filter((resource) => returned.includes(resource) || !allReturned.includes(resource)));
       if (missing.length === 0) continue;
 
-      const returned = returnedResources(callback, missing, context);
       if (returned.length > 0) {
         const returnedLabels = [...new Set(returned.map((resource) => resource.label))];
 
