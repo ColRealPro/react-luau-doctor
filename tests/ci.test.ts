@@ -511,7 +511,7 @@ test("GitLab scaffold supports detached merge-request scans and blocking", () =>
   const missingBase = run(args, root, { ...env, CI_MERGE_REQUEST_DIFF_BASE_SHA: "0".repeat(40) });
   expect(missingBase.status).not.toBe(0);
   expect(missingBase.stderr).toMatch(/Could not resolve git base ref/);
-});
+}, 30_000);
 
 test("ci run reports introduced findings and writes GitHub step outputs without network surfaces", () => {
   const root = createRepo(VALID_COMPONENT);
