@@ -286,12 +286,14 @@ function leavesWhenOutdated(context: RuleContext, statement: SyntaxNode, local: 
   return Boolean(condition && exits.includes(exit) && isGuardCondition(context, condition, local));
 }
 
+const waitSite = (entry: ReachedCall): SyntaxNode => entry.via[0] ?? entry.call;
+
 // `for ... do task.wait() if cancelled then return end end` is still current once the loop ends
 function loopEndsWithCheck(context: RuleContext, loop: SyntaxNode, local: Set<string>, waits: ReachedCall[]): boolean {
   if (!["for_statement", "while_statement", "repeat_statement"].includes(loop.type)) return false;
 
   const last = loop.namedChildren.filter((child) => child.type === "block").at(-1)?.namedChildren.at(-1);
-  const waitsBefore = waits.some((entry) => (entry.via[0] ?? entry.call).endIndex <= loop.startIndex);
+  const waitsBefore = waits.some((entry) => waitSite(entry).endIndex <= loop.startIndex);
 
   return Boolean(last && !waitsBefore && leavesWhenOutdated(context, last, local, ["return_statement"]));
 }
@@ -304,6 +306,10 @@ function readsLiveProperty(context: RuleContext, setter: SyntaxNode): boolean {
 
   while (root?.type === "dot_index_expression") root = root.namedChildren[0];
   return Boolean(root && (globalPath(root, moduleScope(context)) === "workspace" || isService(root, "Workspace", context)));
+}
+
+function setterCalls(context: RuleContext, callback: FunctionInfo, setter: string): number {
+  return [...context.walk(callback.node)].filter((node) => node.type === "function_call" && context.getCallPath(node) === setter).length;
 }
 
 function isGuarded(context: RuleContext, setter: SyntaxNode, fn: FunctionInfo, local: Set<string>, waits: ReachedCall[]): boolean {
@@ -326,6 +332,8 @@ function isGuarded(context: RuleContext, setter: SyntaxNode, fn: FunctionInfo, l
 
     for (const sibling of parent.namedChildren) {
       if (sibling.startIndex >= current.startIndex) break;
+      // Waiting again after the check makes it old news
+      if (waits.some((entry) => waitSite(entry).startIndex >= sibling.endIndex && waitSite(entry).endIndex <= setter.startIndex)) continue;
       if (leavesWhenOutdated(context, sibling, local) || loopEndsWithCheck(context, sibling, local, waits)) return true;
     }
   }
@@ -380,7 +388,9 @@ export const noUnguardedAsyncSetState: RuleDefinition = {
 
           const wait = waits.find((entry) => (entry.via[0] ?? entry.call).endIndex <= node.startIndex);
 
-          if (!wait || isGuarded(context, node, fn, local, waits) || readsLiveProperty(context, node)) continue;
+          if (!wait || isGuarded(context, node, fn, local, waits)) continue;
+          // With a second write, such as one that turns it off, a late one still undoes the newer
+          if (readsLiveProperty(context, node) && setterCalls(context, callback, setter) === 1) continue;
 
           reported.add(node.id);
 

@@ -494,8 +494,10 @@ function staticModuleTables(context: RuleContext): Set<string> {
       }
       declarations.add(name);
       const expression = expressions[index];
-      // A table a call returned while the module loaded, which the uses below only ever read
-      if (expression && (tableConstructorHasStableArity(expression) || unwrapExpression(expression).type === "function_call"))
+      const called = expression && unwrapExpression(expression);
+      // A table a call returned while the module loaded, which the uses below only ever read. A required
+      // table belongs to its own module, which can still change it
+      if (expression && (tableConstructorHasStableArity(expression) || (called?.type === "function_call" && context.getCallPath(called) !== "require")))
         candidates.add(name);
     });
   }
@@ -1263,7 +1265,8 @@ function callbackReceiver(context: RuleContext, fnNode: SyntaxNode): string | nu
 
 function isUncalledTableFunction(context: RuleContext, fnNode: SyntaxNode): boolean {
   const field = fnNode.parent?.type === "field" ? fieldName(fnNode.parent) : null;
-  return Boolean(field) && !context.findCalls().some((call) => context.getCallPath(call)?.split(/[.:]/).at(-1) === field);
+  return Boolean(field) && ![...context.walk(context.root)].some((node) =>
+    (node.type === "dot_index_expression" || node.type === "method_index_expression") && node.namedChildren.at(-1)?.text === field);
 }
 
 function nestedCallbackDiagnostic(

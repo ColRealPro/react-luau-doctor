@@ -222,8 +222,11 @@ function dependencyRoot(origin: RequireOrigin): string | null {
 
   let root = scanned;
   for (let directory = path.resolve(scanned); ; directory = path.dirname(directory)) {
-    if (isFile(path.join(directory, "default.project.json"))) root = directory;
-    if (root === directory || path.dirname(directory) === directory) break;
+    if (isFile(path.join(directory, "default.project.json"))) {
+      root = directory;
+      break;
+    }
+    if (path.dirname(directory) === directory) break;
   }
 
   rootsByScan.set(scanned, root);

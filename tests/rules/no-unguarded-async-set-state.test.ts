@@ -103,6 +103,40 @@ ruleTester("react-luau/no-unguarded-async-set-state", {
   ],
   invalid: [
     {
+      name: "a check followed by another wait, and a live value that a newer event turned off",
+      code: dedent`
+        local function Panel(props)
+          local value, setValue = React.useState(nil)
+          local target, setTarget = React.useState(nil)
+          React.useEffect(function()
+            local latest = 0
+            local changed = props.changed:Connect(function(id)
+              latest += 1
+              local version = latest
+              task.wait(0.1)
+              if version ~= latest then return end
+              setValue(workspace.Load:InvokeServer(id))
+              local result = workspace.Load:InvokeServer(id)
+              setValue(result)
+            end)
+            local spectate = props.spectate:Connect(function(enabled)
+              if not enabled then
+                setTarget(nil)
+                return
+              end
+              task.wait(1)
+              setTarget(workspace.CurrentCamera.CameraSubject)
+            end)
+            return function()
+              changed:Disconnect()
+              spectate:Disconnect()
+            end
+          end, {})
+        end
+      `,
+      errors: [{ line: 13 }, { line: 21 }],
+    },
+    {
       name: "handler sets state after waiting",
       code: dedent`
         local function useTarget(store)

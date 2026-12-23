@@ -405,6 +405,34 @@ ruleTester("react-luau/no-side-effects-in-render", {
   ],
   invalid: [
     {
+      name: "sorting a field of what a readable function returns",
+      files: {
+        "Panel.luau": dedent`
+          local React = require(script.Parent.React)
+          local getFirst = require(script.Parent.getFirst)
+          local function Panel()
+            return React.createElement("TextLabel", { Text = getFirst() })
+          end
+          return Panel
+        `,
+        "getFirst.luau": dedent`
+          local store = require(script.Parent.store)
+          return function()
+            local items = store:getState().items
+            table.sort(items)
+            return items[1]
+          end
+        `,
+        "store.luau": dedent`
+          local state = { items = { 3, 1, 2 } }
+          local store = {}
+          function store:getState() return state end
+          return store
+        `,
+      },
+      errors: [{ file: "Panel.luau", line: 4 }],
+    },
+    {
       name: "a function in a module's returned table that changes module state",
       files: {
         "Component.luau": dedent`

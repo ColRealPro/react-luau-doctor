@@ -809,6 +809,39 @@ test("a byte order mark at the start of a component or the config is ignored", a
   expect(report.diagnostics.map(({ rule, location }) => [rule, location.line, location.column])).toEqual([["react-luau/rules-of-hooks", 7, 16]]);
 });
 
+test("scanning a folder below the Rojo project follows its packages", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "doctor-rojo-"));
+  onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+  const write = (file: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  };
+  write("default.project.json", JSON.stringify({ name: "game", tree: { $className: "DataModel", ReplicatedStorage: { Packages: { $path: "vendor" } } } }));
+  write("vendor/Bag.luau", dedent`
+    local Bag = {}
+    Bag.__index = Bag
+    function Bag.new() return setmetatable({ items = {} }, Bag) end
+    function Bag:Add(item) table.insert(self.items, item) end
+    function Bag:Reset() table.clear(self.items) end
+    function Bag:Clean() for _, item in self.items do item:Disconnect() end end
+    return Bag
+  `);
+  write("src/Component.luau", dedent`
+    local React = require(script.Parent.React)
+    local Bag = require(game.ReplicatedStorage.Packages.Bag)
+    return function()
+      React.useEffect(function()
+        local bag = Bag.new()
+        bag:Add(workspace.Changed:Connect(print))
+        return function() bag:Reset() end
+      end, {})
+      return React.createElement("Frame")
+    end
+  `);
+  const report = await scanPath(path.join(root, "src"), { cache: false, parallel: false });
+  expect(report.diagnostics.map((diagnostic) => diagnostic.rule)).toEqual(["react-luau/effect-needs-cleanup"]);
+});
+
 test("a file nested too deeply to parse is reported instead of skipped", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "doctor-nesting-"));
   onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));

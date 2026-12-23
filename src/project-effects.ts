@@ -337,6 +337,13 @@ function rootNode(input: SyntaxNode | null | undefined): SyntaxNode | null {
   }
 }
 
+// The call `store:getState().items` reads from
+function indexedCall(input: SyntaxNode): SyntaxNode | null {
+  let node = unwrapExpression(input);
+  while (["dot_index_expression", "bracket_index_expression"].includes(node.type) && node.namedChildren[0]) node = unwrapExpression(node.namedChildren[0]);
+  return node.type === "function_call" ? node : null;
+}
+
 function rootIdentifier(input: SyntaxNode | null | undefined): string | null {
   const root = rootNode(input);
   return root && nameOf(root);
@@ -1078,13 +1085,12 @@ function analyzeFunction(
       if (root && refLocals.has(root) && compactText(expression) === `${root}.current`) refContents.set(name, root);
       const parameterOrigin = root ? parameterOrigins.get(root) : undefined;
       // A call's first result follows the callee's returned value instead of the callee name
-      const target = !createsOwnedValue && index === 0 && expressions[index] && expression.type === "function_call"
-        ? callTarget(expression)
-        : null;
+      const called = !createsOwnedValue && index === 0 && expressions[index] ? indexedCall(expression) : null;
+      const target = called && callTarget(called);
       if (target) {
         resultRoots.set(name, {
           targetId: target.targetId,
-          argumentRoots: callArguments(expression).map((argument) => rootIdentifier(argument)),
+          argumentRoots: callArguments(called).map((argument) => rootIdentifier(argument)),
         });
       } else if (!createsOwnedValue && root && parameterOrigin !== undefined) {
         // Keep argument/receiver mutation conditional. A caller may pass a fresh

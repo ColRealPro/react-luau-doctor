@@ -915,7 +915,10 @@ function declaredWith(name: string, callback: FunctionInfo, context: RuleContext
 function instanceResource(call: SyntaxNode, variable: string | null, context: RuleContext, callback: FunctionInfo): Resource | null {
   const path = context.resolveCallPath(context.getCallPath(call) ?? "");
   const created = path === "Instance.new" ? context.callArguments(call)[1]?.text.trim() : undefined;
-  const local = variable && /^[A-Za-z_][A-Za-z0-9_]*$/.test(variable) ? variable : null;
+  // `fx.sound` when a local table made in the effect holds it
+  const holder = variable?.match(/^([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*$/)?.[1];
+  const slot = holder && [...context.walk(callback.body ?? callback.node)].some((node) => node.type === "variable_declaration" && declarationNames(node).includes(holder)) ? holder : null;
+  const local = variable && (slot || /^[A-Za-z_][A-Za-z0-9_]*$/.test(variable)) ? variable : null;
   if (variable && !local) return null;
 
   const bodyText = callback.body?.text ?? "";
@@ -928,7 +931,7 @@ function instanceResource(call: SyntaxNode, variable: string | null, context: Ru
   // A child of an Instance the effect made goes away with it, so only the outermost one is checked
   if (insideCreatedInstance(parent, callback, context)) return null;
   if (local && destroysItself(local, callback, context)) return null;
-  if (local && instanceEscapes(local, call, callback, context)) return null;
+  if (local && instanceEscapes(slot ?? local, call, callback, context)) return null;
   if (local && new RegExp(`:\\s*AddItem\\s*\\(\\s*${escapeRegExp(local)}\\b`).test(bodyText)) return null;
 
   // React destroys the component's own host Instances on unmount, so a run-once effect may leave its children to that
@@ -941,6 +944,7 @@ function instanceResource(call: SyntaxNode, variable: string | null, context: Ru
     variable: local,
     cleanupMatches(text, name) {
       if (name && (cleanupDestroysExpression(text, name) || cleanupIteratesAndReleases(text, name, destroys))) return true;
+      if (slot && cleanupIteratesAndReleases(text, slot, destroys)) return true;
       if (name && new RegExp(`(?:^|[^A-Za-z0-9_.:])${escapeRegExp(name)}\\s*\\.\\s*Parent\\s*=\\s*nil\\b`).test(text)) return true;
       return [parent, ...declaredWith(parent, callback, context).flatMap((other) => [other, ...pathsHolding(other, callback.node, callback, context)])]
         .some((path) => cleanupDestroysExpression(text, path));

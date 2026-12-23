@@ -800,6 +800,28 @@ ruleTester("react-luau/rules-of-hooks", {
   ],
   invalid: [
     {
+      name: "loops over bounds and lists that change after the module loads, and a hook in a handler table",
+      code: dedent`
+        local players = require(script.Parent.Roster)
+        local count = 0
+        game.Players.PlayerAdded:Connect(function() count += 1 end)
+        local function makeActions()
+          return { click = function() print(React.useContext(Theme)) end }
+        end
+        local actions = makeActions()
+        local function List()
+          for i = 1, count do
+            React.useState(i)
+          end
+          for _, player in players do
+            React.useState(player)
+          end
+          return React.createElement("TextButton", { [React.Event.Activated] = actions.click })
+        end
+      `,
+      errors: [{ line: 5 }, { line: 10 }, { line: 13 }],
+    },
+    {
       name: "a hook read from an unknown module",
       code: dedent`
         local Hooks = require(script.Parent.Unknown)

@@ -27,6 +27,21 @@ const store = dedent`
 ruleTester("react-luau/effect-needs-cleanup", {
   valid: [
     {
+      name: "Instances kept in a table that cleanup destroys",
+      code: dedent`
+        local function Sound(props)
+          React.useEffect(function()
+            local effects = { sound = Instance.new("Sound", workspace) }
+            return function() effects.sound:Destroy() end
+          end, { props.id })
+          React.useEffect(function()
+            local effects = { sound = Instance.new("Sound", workspace) }
+            return function() for _, effect in effects do effect:Destroy() end end
+          end, { props.id })
+        end
+      `,
+    },
+    {
       name: "a component function that releases a ref",
       code: dedent`
         local function Clock(props)
@@ -1024,6 +1039,22 @@ ruleTester("react-luau/effect-needs-cleanup", {
     },
   ],
   invalid: [
+    {
+      name: "a parented Instance kept in a table next to a released connection",
+      code: dedent`
+        local function Sound(props)
+          React.useEffect(function()
+            local effects = {
+              sound = Instance.new("Sound", workspace),
+              connection = workspace.Changed:Connect(print),
+            }
+            effects.sound:Play()
+            return function() effects.connection:Disconnect() end
+          end, { props.id })
+        end
+      `,
+      errors: [{ line: 4, message: "Effect creates parented Instance without cleaning it up" }],
+    },
     {
       name: "a component function that releases another ref",
       code: dedent`

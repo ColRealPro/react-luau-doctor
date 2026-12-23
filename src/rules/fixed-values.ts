@@ -94,7 +94,7 @@ export function moduleInvariantVariables(context: RuleContext): Set<string> {
 
     // Assignments while the module loads finish before any render reads the value
     if (
-      node.type !== "assignment_statement" ||
+      (node.type !== "assignment_statement" && node.type !== "update_statement") ||
       node.parent?.type === "variable_declaration" ||
       !owner
     )
@@ -179,7 +179,7 @@ function unstableLocalNames(fn: FunctionInfo, context: RuleContext): Set<string>
       }
     }
     if (
-      node.type !== "assignment_statement" ||
+      (node.type !== "assignment_statement" && node.type !== "update_statement") ||
       node.parent?.type === "variable_declaration"
     )
       continue;
