@@ -138,7 +138,14 @@ export function loadConfigWithSource(root: string): LoadedConfig {
 
   if (!fs.existsSync(candidate)) return { config: {}, filename: null };
 
-  const parsed = JSON.parse(fs.readFileSync(candidate, "utf8")) as DoctorConfig;
+  let parsed: DoctorConfig;
+
+  try {
+    parsed = JSON.parse(fs.readFileSync(candidate, "utf8").replace(/^\uFEFF/, ""));
+  } catch (error) {
+    throw new Error(`${candidate}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
   validateConfig(parsed, candidate);
 
   return { config: parsed, filename: candidate };

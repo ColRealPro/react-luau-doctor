@@ -789,6 +789,26 @@ test("installing or editing a package does not reuse results from before the cha
   expect(await cleanupFindings()).toHaveLength(1);
 });
 
+test("a byte order mark at the start of a component or the config is ignored", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "doctor-bom-"));
+  onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, "react-luau-doctor.config.json"), `\uFEFF${JSON.stringify({ rules: { "react-luau/no-prop-mutation": "off" } })}`);
+  fs.writeFileSync(path.join(root, "Card.luau"), `\uFEFF${dedent`
+    local React = require(script.Parent.React)
+    local function Card(props)
+      props.title = "Card"
+      if props.hidden then
+        return nil
+      end
+      local open = React.useState(false)
+      return React.createElement("Frame", { Visible = open })
+    end
+    return Card
+  `}`);
+  const report = await scanPath(root, { cache: false, parallel: false });
+  expect(report.diagnostics.map(({ rule, location }) => [rule, location.line, location.column])).toEqual([["react-luau/rules-of-hooks", 7, 16]]);
+});
+
 test("a file nested too deeply to parse is reported instead of skipped", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "doctor-nesting-"));
   onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));

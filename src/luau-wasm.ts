@@ -32,7 +32,8 @@ export class LuauParser {
   }
 
   parse(source: string): LuauParseOutput {
-    const encoded = encoder.encode(source);
+    // Luau rejects a byte order mark, and three spaces take up the same three bytes
+    const encoded = encoder.encode(source.replace(/^\uFEFF/, "   "));
     const pointer = this.exports.luau_alloc(encoded.length + 1);
 
     try {

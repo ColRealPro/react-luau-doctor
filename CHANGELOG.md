@@ -75,6 +75,7 @@
 - Files that take hooks out of React on one line, like `local useEffect, useState = React.useEffect, React.useState`, are now checked by the hook rules
 - Components written as `return function(props)` or stored in a table, like `Views.Card`, are recognized
 - Packages like `react-ripple`, and modules inside a folder called `React`, are no longer mistaken for React
+- Files and configs saved with a byte order mark, which Windows PowerShell adds by default, no longer fail with a parse error
 - `why` accepts `file:line:column`, so you can paste a location straight from a scan
 - `rules-of-hooks` catches hooks after an early return on a `boolean` parameter
 - `rules-of-hooks` allows hooks behind `if game:GetFastFlag("Name") then`, since the flag can't change while the game runs
