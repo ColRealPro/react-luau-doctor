@@ -1,13 +1,24 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import packageJson from "../package.json";
 import { cacheBaseDirectory } from "./cache";
 
 export const UPDATE_CHECK_INTERVAL_MS = 2 * 60 * 60 * 1000;
 const UPDATE_REQUEST_TIMEOUT_MS = 5_000;
-const UPDATE_CACHE_FILENAME = "update-check.json";
-const CHANGELOG_URL = "https://raw.githubusercontent.com/ColRealPro/react-luau-doctor/refs/heads/main/CHANGELOG.md";
+const CHANGELOG_URLS = {
+  latest: "https://raw.githubusercontent.com/ColRealPro/react-luau-doctor/refs/heads/main/CHANGELOG.md",
+  next: "https://raw.githubusercontent.com/ColRealPro/react-luau-doctor/refs/heads/next/CHANGELOG.md",
+};
+
+export type UpdateChannel = keyof typeof CHANGELOG_URLS;
+
+export interface AvailableVersion {
+  version: string;
+  /** The npm tag that has this version */
+  tag: UpdateChannel;
+}
 
 interface UpdateCache {
   checkedAt: number;
@@ -31,13 +42,52 @@ export interface ChangelogRelease {
   notes: string;
 }
 
-function updateCacheFilename(): string {
-  return path.join(cacheBaseDirectory(), UPDATE_CACHE_FILENAME);
+export function parseUpdateChannel(value: unknown): UpdateChannel | null {
+  return value === "latest" || value === "next" ? value : null;
 }
 
-function readUpdateCache(): UpdateCache | null {
+// Kept out of the cache folder, since clearing the cache should not move anyone to another channel
+function settingsFilename(): string {
+  const { LOCALAPPDATA, XDG_CONFIG_HOME, REACT_LUAU_DOCTOR_CACHE_DIR } = process.env;
+  const home = os.homedir();
+  const directory = REACT_LUAU_DOCTOR_CACHE_DIR
+    ?? path.join(
+      process.platform === "win32"
+        ? LOCALAPPDATA ?? path.join(home, "AppData", "Local")
+        : process.platform === "darwin"
+          ? path.join(home, "Library", "Application Support")
+          : XDG_CONFIG_HOME ?? path.join(home, ".config"),
+      "react-luau-doctor",
+    );
+
+  return path.join(directory, "settings.json");
+}
+
+/** The channel the user picked, otherwise the one the installed version came from */
+export function updateChannel(currentVersion: string): UpdateChannel {
   try {
-    const parsed = JSON.parse(fs.readFileSync(updateCacheFilename(), "utf8")) as Partial<UpdateCache>;
+    const saved = parseUpdateChannel(JSON.parse(fs.readFileSync(settingsFilename(), "utf8")).channel);
+    if (saved) return saved;
+  } catch {
+    // Nothing was picked yet
+  }
+
+  return parseVersion(currentVersion)?.prerelease.length ? "next" : "latest";
+}
+
+export function saveUpdateChannel(channel: UpdateChannel): void {
+  const filename = settingsFilename();
+  fs.mkdirSync(path.dirname(filename), { recursive: true });
+  fs.writeFileSync(filename, `${JSON.stringify({ channel })}\n`);
+}
+
+function updateCacheFilename(channel: UpdateChannel): string {
+  return path.join(cacheBaseDirectory(), channel === "latest" ? "update-check.json" : `update-check-${channel}.json`);
+}
+
+function readUpdateCache(channel: UpdateChannel): UpdateCache | null {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(updateCacheFilename(channel), "utf8")) as Partial<UpdateCache>;
     if (typeof parsed.checkedAt !== "number" || !Number.isFinite(parsed.checkedAt)) return null;
     if (parsed.latest !== undefined && typeof parsed.latest !== "string") return null;
     return {
@@ -49,9 +99,9 @@ function readUpdateCache(): UpdateCache | null {
   }
 }
 
-function writeUpdateCache(cache: UpdateCache): void {
+function writeUpdateCache(channel: UpdateChannel, cache: UpdateCache): void {
   try {
-    const filename = updateCacheFilename();
+    const filename = updateCacheFilename(channel);
     fs.mkdirSync(path.dirname(filename), { recursive: true });
     fs.writeFileSync(filename, `${JSON.stringify(cache)}\n`);
   } catch {
@@ -104,28 +154,30 @@ export function compareVersions(left: string, right: string): number | null {
   return comparePrerelease(a.prerelease, b.prerelease);
 }
 
-function updateRegistryUrl(): string {
+function updateRegistryUrl(tag: UpdateChannel): string {
   const registry = process.env.REACT_LUAU_DOCTOR_UPDATE_REGISTRY
     ?? process.env.npm_config_registry
     ?? process.env.NPM_CONFIG_REGISTRY
     ?? "https://registry.npmjs.org/";
   const base = registry.endsWith("/") ? registry : `${registry}/`;
-  return new URL(`${encodeURIComponent(packageJson.name)}/latest`, base).toString();
+  return new URL(`${encodeURIComponent(packageJson.name)}/${tag}`, base).toString();
 }
 
-function changelogUrl(): string {
-  return process.env.REACT_LUAU_DOCTOR_CHANGELOG_URL ?? CHANGELOG_URL;
+function changelogUrl(tag: UpdateChannel): string {
+  return process.env.REACT_LUAU_DOCTOR_CHANGELOG_URL ?? CHANGELOG_URLS[tag];
 }
 
-async function fetchLatestVersion(): Promise<string> {
+async function fetchTaggedVersion(tag: UpdateChannel): Promise<string | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), UPDATE_REQUEST_TIMEOUT_MS);
   timer.unref?.();
   try {
-    const response = await fetch(updateRegistryUrl(), {
+    const response = await fetch(updateRegistryUrl(tag), {
       headers: { accept: "application/json" },
       signal: controller.signal,
     });
+    // There may be nothing to try out right now
+    if (response.status === 404 && tag === "next") return null;
     if (!response.ok) throw new Error(`npm registry returned HTTP ${response.status}`);
     const body = await response.json() as { version?: unknown };
     if (typeof body.version !== "string" || compareVersions(body.version, body.version) === null) {
@@ -135,6 +187,13 @@ async function fetchLatestVersion(): Promise<string> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// The next channel also gets stable releases, so nobody on it is left on an old release candidate
+async function fetchAvailableVersion(channel: UpdateChannel): Promise<AvailableVersion> {
+  const [latest, next] = await Promise.all([fetchTaggedVersion("latest"), channel === "next" ? fetchTaggedVersion("next") : null]);
+  if (next && (compareVersions(next, latest!) ?? 0) >= 0) return { version: next, tag: "next" };
+  return { version: latest!, tag: "latest" };
 }
 
 export function changelogReleasesBetween(markdown: string, currentVersion: string, latestVersion: string): ChangelogRelease[] {
@@ -166,43 +225,43 @@ export function changelogReleasesBetween(markdown: string, currentVersion: strin
   return releases;
 }
 
-export async function fetchChangelogReleases(currentVersion: string, latestVersion: string): Promise<ChangelogRelease[]> {
+export async function fetchChangelogReleases(currentVersion: string, { version, tag }: AvailableVersion): Promise<ChangelogRelease[]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), UPDATE_REQUEST_TIMEOUT_MS);
   timer.unref?.();
   try {
-    const response = await fetch(changelogUrl(), {
+    const response = await fetch(changelogUrl(tag), {
       headers: { accept: "text/markdown, text/plain;q=0.9, */*;q=0.1" },
       signal: controller.signal,
     });
     if (!response.ok) throw new Error(`changelog returned HTTP ${response.status}`);
-    return changelogReleasesBetween(await response.text(), currentVersion, latestVersion);
+    return changelogReleasesBetween(await response.text(), currentVersion, version);
   } finally {
     clearTimeout(timer);
   }
 }
 
-export function updateCacheIsStale(now = Date.now()): boolean {
-  const cache = readUpdateCache();
+export function updateCacheIsStale(channel: UpdateChannel, now = Date.now()): boolean {
+  const cache = readUpdateCache(channel);
   return !cache || now - cache.checkedAt >= UPDATE_CHECK_INTERVAL_MS;
 }
 
-export async function refreshUpdateCache(options: { silent?: boolean; now?: number } = {}): Promise<string | null> {
+export async function refreshUpdateCache(channel: UpdateChannel, options: { silent?: boolean; now?: number } = {}): Promise<AvailableVersion | null> {
   const now = options.now ?? Date.now();
   try {
-    const latest = await fetchLatestVersion();
-    writeUpdateCache({ checkedAt: now, latest });
-    return latest;
+    const available = await fetchAvailableVersion(channel);
+    writeUpdateCache(channel, { checkedAt: now, latest: available.version });
+    return available;
   } catch (error) {
-    const previous = readUpdateCache();
-    writeUpdateCache({ checkedAt: now, latest: previous?.latest });
+    const previous = readUpdateCache(channel);
+    writeUpdateCache(channel, { checkedAt: now, latest: previous?.latest });
     if (options.silent) return null;
     throw error;
   }
 }
 
-export function startBackgroundUpdateRefresh(): void {
-  if (!updateCacheIsStale()) return;
+export function startBackgroundUpdateRefresh(currentVersion: string): void {
+  if (!updateCacheIsStale(updateChannel(currentVersion))) return;
   const script = process.argv[1];
   if (!script) return;
   try {
@@ -219,17 +278,17 @@ export function startBackgroundUpdateRefresh(): void {
 }
 
 export function getCachedUpdateNotice(currentVersion: string): UpdateNotice | null {
-  const cache = readUpdateCache();
+  const cache = readUpdateCache(updateChannel(currentVersion));
   if (!cache?.latest) return null;
   const comparison = compareVersions(cache.latest, currentVersion);
   if (comparison === null || comparison <= 0) return null;
   return { current: currentVersion, latest: cache.latest };
 }
 
-export async function checkForUpdatesNow(currentVersion: string): Promise<{ latest: string; updateAvailable: boolean }> {
-  const latest = await refreshUpdateCache();
-  if (!latest) throw new Error("Could not check npm for updates");
-  const comparison = compareVersions(latest, currentVersion);
-  if (comparison === null) throw new Error(`Could not compare installed version ${currentVersion} with ${latest}`);
-  return { latest, updateAvailable: comparison > 0 };
+export async function checkForUpdatesNow(currentVersion: string, channel: UpdateChannel): Promise<{ available: AvailableVersion; updateAvailable: boolean }> {
+  const available = await refreshUpdateCache(channel);
+  if (!available) throw new Error("Could not check npm for updates");
+  const comparison = compareVersions(available.version, currentVersion);
+  if (comparison === null) throw new Error(`Could not compare installed version ${currentVersion} with ${available.version}`);
+  return { available, updateAvailable: comparison > 0 };
 }

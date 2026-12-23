@@ -7,6 +7,8 @@ import {
   checkForUpdatesNow,
   refreshUpdateCache,
   getCachedUpdateNotice,
+  saveUpdateChannel,
+  updateChannel,
 } from "../src/update-check";
 
 function withUpdateCache(): string {
@@ -64,7 +66,7 @@ test("cached update notices remain visible until the installed version catches u
     else process.env.REACT_LUAU_DOCTOR_UPDATE_REGISTRY = previousRegistry;
   });
 
-  await refreshUpdateCache();
+  await refreshUpdateCache("latest");
   expect(getCachedUpdateNotice("0.18.1")).toEqual({ current: "0.18.1", latest: "0.18.2" });
   expect(getCachedUpdateNotice("0.18.1")).toEqual({ current: "0.18.1", latest: "0.18.2" });
   expect(getCachedUpdateNotice("0.18.2")).toBe(null);
@@ -82,8 +84,43 @@ test("manual update checks force a registry refresh without consuming the cached
     else process.env.REACT_LUAU_DOCTOR_UPDATE_REGISTRY = previousRegistry;
   });
 
-  const result = await checkForUpdatesNow("0.18.1");
-  expect(result).toEqual({ latest: "0.18.3", updateAvailable: true });
+  const result = await checkForUpdatesNow("0.18.1", "latest");
+  expect(result).toEqual({ available: { version: "0.18.3", tag: "latest" }, updateAvailable: true });
   expect(requests).toBe(1);
   expect(getCachedUpdateNotice("0.18.1")).toEqual({ current: "0.18.1", latest: "0.18.3" });
+});
+
+test("the next channel follows whichever tag is newer and is remembered", async () => {
+  withUpdateCache();
+  const previousRegistry = process.env.REACT_LUAU_DOCTOR_UPDATE_REGISTRY;
+  let tags: Record<string, string> = { latest: "1.0.0", next: "1.1.0-rc.1" };
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(request) {
+      const version = tags[new URL(request.url).pathname.split("/").at(-1)!];
+      return version ? Response.json({ version }) : new Response(null, { status: 404 });
+    },
+  });
+  process.env.REACT_LUAU_DOCTOR_UPDATE_REGISTRY = server.url.toString();
+  onTestFinished(() => {
+    server.stop(true);
+    if (previousRegistry === undefined) delete process.env.REACT_LUAU_DOCTOR_UPDATE_REGISTRY;
+    else process.env.REACT_LUAU_DOCTOR_UPDATE_REGISTRY = previousRegistry;
+  });
+
+  expect(updateChannel("1.0.0")).toBe("latest");
+  expect(updateChannel("1.0.0-rc.1")).toBe("next");
+  saveUpdateChannel("next");
+  expect(updateChannel("1.0.0")).toBe("next");
+
+  expect((await checkForUpdatesNow("1.0.0", "next")).available).toEqual({ version: "1.1.0-rc.1", tag: "next" });
+  expect(getCachedUpdateNotice("1.0.0")?.latest).toBe("1.1.0-rc.1");
+  tags = { latest: "1.1.0", next: "1.1.0-rc.1" };
+  expect((await checkForUpdatesNow("1.0.0", "next")).available).toEqual({ version: "1.1.0", tag: "latest" });
+  tags = { latest: "1.1.0" };
+  expect((await checkForUpdatesNow("1.0.0", "next")).available).toEqual({ version: "1.1.0", tag: "latest" });
+
+  saveUpdateChannel("latest");
+  expect(updateChannel("1.0.0-rc.1")).toBe("latest");
 });

@@ -87,6 +87,24 @@ Use `--base` to choose the Git baseline. Add `--include-untracked` to include ne
 
 `--staged` checks the staged file contents. Other files in the working tree still provide project context
 
+## Update
+
+```bash
+react-luau-doctor update --check
+react-luau-doctor update
+```
+
+`--check` shows what's new without updating
+
+To try release candidates before they are stable, switch to the `next` channel. Doctor remembers it, and also gives you stable releases when they are newer
+
+```bash
+react-luau-doctor update --channel next
+react-luau-doctor update --channel latest
+```
+
+`--channel latest` takes you back to stable
+
 ## Agent skill
 
 ```bash

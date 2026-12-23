@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `react-luau-doctor update --channel next` switches you to release candidates and keeps you on them, and `--channel latest` takes you back to stable
+
 ## 1.0.0-rc.1
 
 ### Highlights

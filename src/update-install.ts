@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import packageJson from "../package.json";
+import type { UpdateChannel } from "./update-check";
 
 export interface UpdateInstallCommand {
   manager: "bun" | "npm";
@@ -13,9 +14,9 @@ function normalizedPath(filename: string): string {
   return filename.replaceAll("\\", "/");
 }
 
-export function updateInstallCommandForPath(filename: string): UpdateInstallCommand | null {
+export function updateInstallCommandForPath(filename: string, tag: UpdateChannel = "latest"): UpdateInstallCommand | null {
   const normalized = normalizedPath(filename);
-  const spec = `${packageJson.name}@latest`;
+  const spec = `${packageJson.name}@${tag}`;
 
   if (normalized.includes("/.bun/install/global/node_modules/")) {
     return {
@@ -40,8 +41,8 @@ export function updateInstallCommandForPath(filename: string): UpdateInstallComm
   return null;
 }
 
-export function currentUpdateInstallCommand(): UpdateInstallCommand | null {
-  return updateInstallCommandForPath(fileURLToPath(import.meta.url));
+export function currentUpdateInstallCommand(tag: UpdateChannel): UpdateInstallCommand | null {
+  return updateInstallCommandForPath(fileURLToPath(import.meta.url), tag);
 }
 
 export function installLatestVersion(command: UpdateInstallCommand): void {

@@ -21,9 +21,13 @@ import {
   checkForUpdatesNow,
   fetchChangelogReleases,
   getCachedUpdateNotice,
+  parseUpdateChannel,
   refreshUpdateCache,
+  saveUpdateChannel,
   startBackgroundUpdateRefresh,
+  updateChannel,
   type ChangelogRelease,
+  type UpdateChannel,
 } from "./update-check";
 
 import {
@@ -164,6 +168,7 @@ CI commands:
 Update commands:
   update                                 Update the global installation to the latest release
   update --check                         Check npm and show release notes without updating
+  update --channel <next|latest>         Switch to release candidates or back to stable, and stay there
 
 Rules commands:
   rules list [--category <name>] [--configured] [--json]
@@ -195,9 +200,14 @@ function automaticUpdateNoticeEnabled(
   );
 }
 
+function renderChannel(channel: UpdateChannel, colorized: boolean): string {
+  return channel === "latest" ? "" : ` ${whyPaint(colorized, `(channel: ${channel})`, WHY_ANSI.dim)}`;
+}
+
 function renderUpdateHeader(
   current: string,
   latest: string,
+  channel: UpdateChannel,
   colorized: boolean,
 ): string {
   const label = whyPaint(
@@ -210,7 +220,7 @@ function renderUpdateHeader(
   const oldVersion = whyPaint(colorized, `v${current}`, WHY_ANSI.dim);
   const newVersion = whyPaint(colorized, `v${latest}`, WHY_ANSI.bold);
 
-  return `${label} ${oldVersion} → ${newVersion}`;
+  return `${label} ${oldVersion} → ${newVersion}${renderChannel(channel, colorized)}`;
 }
 
 function renderUpdateNotice(
@@ -218,7 +228,7 @@ function renderUpdateNotice(
   latest: string,
   colorized: boolean,
 ): string {
-  return `${renderUpdateHeader(current, latest, colorized)}\nRun \`react-luau-doctor update --check\` to see what's new`;
+  return `${renderUpdateHeader(current, latest, updateChannel(current), colorized)}\nRun \`react-luau-doctor update --check\` to see what's new`;
 }
 
 function renderChangelogInline(
@@ -274,10 +284,12 @@ function renderUpdateCheck(
   latest: string,
   releases: ChangelogRelease[],
   releaseNotesUnavailable: boolean,
+  updateCommand: string,
+  channel: UpdateChannel,
   colorized: boolean,
 ): string {
   const lines = [
-    renderUpdateHeader(current, latest, colorized),
+    renderUpdateHeader(current, latest, channel, colorized),
     "",
     whyPaint(colorized, "What's new", WHY_ANSI.bold),
   ];
@@ -295,54 +307,81 @@ function renderUpdateCheck(
     }
   }
 
-  lines.push("", "Run `react-luau-doctor update` to update");
+  lines.push("", `Run \`${updateCommand}\` to update`);
 
   return lines.join("\n");
 }
 
 async function runUpdateCommand(argv: string[]): Promise<void> {
+  const usage = "Usage: react-luau-doctor update [--check] [--channel <next|latest>]";
+
   if (argv.includes("--help") || argv.includes("-h")) {
-    process.stdout.write("Usage: react-luau-doctor update [--check]\n");
+    process.stdout.write(`${usage}\n`);
 
     return;
   }
 
-  if (argv.length > 1 || (argv.length === 1 && argv[0] !== "--check")) {
-    throw new Error("Usage: react-luau-doctor update [--check]");
+  let checkOnly = false;
+  let requested: UpdateChannel | null = null;
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const { name, inlineValue } = splitLongOption(argv[index]);
+
+    if (name === "--check" && inlineValue === undefined) checkOnly = true;
+    else if (name === "--channel") {
+      const parsed = requiredValue(argv, index, name, inlineValue);
+      requested = parseUpdateChannel(parsed.value);
+      index = parsed.nextIndex;
+
+      if (!requested) throw new Error("--channel must be next or latest");
+    } else throw new Error(usage);
   }
 
-  const result = await checkForUpdatesNow(VERSION);
+  const channel = requested ?? updateChannel(VERSION);
+  const { available, updateAvailable } = await checkForUpdatesNow(VERSION, channel);
+  // Asking for stable while on a release candidate goes back to it, even though it is older
+  const goesBack = requested === "latest" && !updateAvailable && available.version !== VERSION;
 
-  if (!result.updateAvailable) {
-    process.stdout.write(`React-Luau Doctor v${VERSION} is up to date.\n`);
+  if (!updateAvailable && !goesBack) {
+    if (requested && !checkOnly) saveUpdateChannel(requested);
+
+    process.stdout.write(`React-Luau Doctor v${VERSION} is up to date${renderChannel(channel, shouldUseColor(false, false))}\n`);
 
     return;
   }
 
   const colorized = shouldUseColor(false, false);
 
-  if (argv[0] === "--check") {
+  if (checkOnly) {
+    const updateCommand = `react-luau-doctor update${requested ? ` --channel ${requested}` : ""}`;
+
+    if (goesBack) {
+      process.stdout.write(`The newest stable version is v${available.version}, which is older than v${VERSION}\nRun \`${updateCommand}\` to go back to it\n`);
+
+      return;
+    }
+
     let releases: ChangelogRelease[] = [];
     let releaseNotesUnavailable = false;
 
     try {
-      releases = await fetchChangelogReleases(VERSION, result.latest);
+      releases = await fetchChangelogReleases(VERSION, available);
     } catch {
       releaseNotesUnavailable = true;
     }
 
     process.stdout.write(
-      `${renderUpdateCheck(VERSION, result.latest, releases, releaseNotesUnavailable, colorized)}\n`,
+      `${renderUpdateCheck(VERSION, available.version, releases, releaseNotesUnavailable, updateCommand, channel, colorized)}\n`,
     );
 
     return;
   }
 
-  const command = currentUpdateInstallCommand();
+  const command = currentUpdateInstallCommand(available.tag);
 
   if (!command) {
     throw new Error(
-      `Could not determine the global package manager for this installation. Run \`npm install -g ${packageJson.name}@latest\` manually`,
+      `Could not determine the global package manager for this installation. Run \`npm install -g ${packageJson.name}@${available.tag}\` manually`,
     );
   }
 
@@ -354,14 +393,15 @@ async function runUpdateCommand(argv: string[]): Promise<void> {
   );
 
   const oldVersion = whyPaint(colorized, `v${VERSION}`, WHY_ANSI.dim);
-  const newVersion = whyPaint(colorized, `v${result.latest}`, WHY_ANSI.bold);
+  const newVersion = whyPaint(colorized, `v${available.version}`, WHY_ANSI.bold);
 
   process.stdout.write(
     `${label} ${oldVersion} → ${newVersion}\nUsing \`${command.display}\`\n\n`,
   );
 
   installLatestVersion(command);
-  process.stdout.write(`\nUpdated React-Luau Doctor to v${result.latest}.\n`);
+  if (requested) saveUpdateChannel(requested);
+  process.stdout.write(`\nUpdated React-Luau Doctor to v${available.version}${requested ? ` and switched to the ${requested} channel` : ""}\n`);
 }
 
 function splitLongOption(arg: string): { name: string; inlineValue?: string } {
@@ -1368,7 +1408,7 @@ async function main(): Promise<void> {
     const argv = process.argv.slice(2);
 
     if (argv[0] === "__update-cache") {
-      await refreshUpdateCache({ silent: true });
+      await refreshUpdateCache(updateChannel(VERSION), { silent: true });
 
       return;
     }
@@ -1469,7 +1509,7 @@ async function main(): Promise<void> {
       machineReadable,
     );
 
-    if (updateNoticeEnabled) startBackgroundUpdateRefresh();
+    if (updateNoticeEnabled) startBackgroundUpdateRefresh(VERSION);
 
     const progress = createProgressRenderer({
       enabled: Boolean(
