@@ -16,6 +16,7 @@ import type {
   RuleDefinition,
 } from "../types";
 import { dependencyExpressions } from "./helpers";
+import { operatorOf } from "./or-default-after-arithmetic";
 
 const DERIVING_HOOKS = new Set([
   "React.useEffect",
@@ -43,6 +44,8 @@ const PREVIEW_PARENTS = new Set([
   "function_call",
 ]);
 
+const PLAIN_OPERATORS = new Set(["==", "~=", "<", ">", "<=", ">=", "+", "-", "*", "/", "//", "%", "^", "..", "not", "#"]);
+
 interface DerivedValue {
   // useState call id to the name the hook used for that state
   sources: Map<number, string>;
@@ -57,7 +60,7 @@ interface DerivedValue {
 function isValueRead(node: SyntaxNode): boolean {
   const parent = node.parent;
 
-  if (node.type !== "identifier" || !parent) return false;
+  if (node.type !== "identifier" || !parent || parent.type === "variable_list") return false;
 
   if (
     parent.type === "dot_index_expression" &&
@@ -239,6 +242,58 @@ function derivedValues(context: RuleContext): Map<number, DerivedValue> {
   }
 
   return derived;
+}
+
+// `count >= MAX` or `#items`, which only says something about the state. Something
+// looked up in the state, such as the selected item, is often meant to be the rendered one
+function isPlainResult(expression: SyntaxNode): boolean {
+  const node = unwrapExpression(expression);
+  const operator = operatorOf(node) ?? "";
+
+  if (node.type === "unary_expression") return PLAIN_OPERATORS.has(operator);
+  if (node.type !== "binary_expression") return false;
+
+  return PLAIN_OPERATORS.has(operator) || node.namedChildren.every(isPlainResult);
+}
+
+// The states a value calculated during render, such as `local full = count >= MAX`, comes from
+function renderedValue(
+  context: RuleContext,
+  value: SyntaxNode,
+  seen = new Set<number>(),
+): DerivedValue | null {
+  if (seen.has(value.id) || !isPlainResult(value)) return null;
+  seen.add(value.id);
+
+  const sources = new Map<number, string>();
+
+  for (const node of context.walk(value)) {
+    if (!isValueRead(node)) continue;
+
+    const resolved = resolveLocalValue(context, node);
+    if (!resolved || resolved.returnIndex !== 0) continue;
+
+    if (reactApiPath(context, resolved.value) === "React.useState") sources.set(resolved.value.id, node.text);
+    else for (const [id, name] of renderedValue(context, resolved.value, seen)?.sources ?? []) sources.set(id, name);
+  }
+
+  return sources.size > 0 ? { sources, expression: value, callback: value, complete: true } : null;
+}
+
+// `if previous ~= count then` checks whether the state moved on since the render, and
+// `items[1].id` is about the item that was on screen
+function meansRenderedState(context: RuleContext, node: SyntaxNode, updater: FunctionInfo): boolean {
+  const parent = node.parent;
+  if (!parent) return false;
+  if (["dot_index_expression", "bracket_index_expression", "method_index_expression"].includes(parent.type)) return true;
+
+  return (
+    parent.type === "binary_expression" &&
+    ["==", "~="].includes(operatorOf(parent) ?? "") &&
+    parent.namedChildren.some((side) =>
+      !sameNode(side, node) &&
+      [...context.walk(side)].some((child) => child.type === "identifier" && updater.parameters.includes(child.text)))
+  );
 }
 
 function declaredNames(root: SyntaxNode, context: RuleContext): Set<string> {
@@ -449,7 +504,16 @@ export const noDerivedStateInUpdater: RuleDefinition = {
         const resolved = resolveLocalValue(context, node);
 
         if (!resolved || resolved.returnIndex !== 0) continue;
-        if (!derived.get(resolved.value.id)?.sources.has(state.id)) continue;
+
+        const valueId = resolved.value.id;
+        if (valueId === state.id && meansRenderedState(context, node, updater)) continue;
+        if (!derived.has(valueId) && !contains(updater.node, resolved.value)) {
+          const rendered = valueId === state.id
+            ? { sources: new Map([[state.id, node.text]]), expression: node, callback: node, complete: true }
+            : renderedValue(context, resolved.value);
+          if (rendered) derived.set(valueId, rendered);
+        }
+        if (!derived.get(valueId)?.sources.has(state.id)) continue;
 
         const existing = reads.get(resolved.value.id);
 
@@ -487,9 +551,11 @@ export const noDerivedStateInUpdater: RuleDefinition = {
         diagnostics.push({
           node,
           message: `${read} is out of date inside this updater`,
-          explanation: `React can run several ${setter} updates before the next render. Each one receives the newest ${source}, but ${read} was calculated during the last render, so it ignores the updates before it`,
+          explanation: `React can run several ${setter} updates before the next render. Each one receives the newest ${source}, but ${valueId === state.id ? `the ${read} read here is still the one` : `${read} was calculated`} ${valueId === state.id ? "from" : "during"} the last render, so it ignores the updates before it`,
           help: replacement
-            ? `Calculate it from ${previous}: ${inlined}`
+            ? valueId === state.id
+              ? `Use ${previous} instead`
+              : `Calculate it from ${previous}: ${inlined}`
             : previous
               ? `Calculate it from ${previous} inside the updater`
               : `Give the updater an argument and calculate ${read} from it`,

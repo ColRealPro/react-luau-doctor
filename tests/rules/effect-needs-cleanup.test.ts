@@ -27,6 +27,32 @@ const store = dedent`
 ruleTester("react-luau/effect-needs-cleanup", {
   valid: [
     {
+      name: "a component function that releases a ref",
+      code: dedent`
+        local function Clock(props)
+          local connection = React.useRef(nil)
+          local thread = React.useRef(nil)
+          local function stop()
+            if connection.current then
+              connection.current:Disconnect()
+              connection.current = nil
+            end
+          end
+          local cancel = React.useCallback(function()
+            if thread.current then task.cancel(thread.current) end
+          end, {})
+          React.useEffect(function()
+            connection.current = RunService.Heartbeat:Connect(props.step)
+            return stop
+          end, { props.step })
+          React.useEffect(function()
+            thread.current = task.delay(5, props.hide)
+            return function() cancel() end
+          end, { props.hide })
+        end
+      `,
+    },
+    {
       name: "a connection kept in a ref or a table in a ref is released through it",
       code: dedent`
         local function Component(props)
@@ -998,6 +1024,21 @@ ruleTester("react-luau/effect-needs-cleanup", {
     },
   ],
   invalid: [
+    {
+      name: "a component function that releases another ref",
+      code: dedent`
+        local function Clock(props)
+          local connection = React.useRef(nil)
+          local other = React.useRef(nil)
+          local function stop() other.current:Disconnect() end
+          React.useEffect(function()
+            connection.current = RunService.Heartbeat:Connect(props.step)
+            return stop
+          end, { props.step })
+        end
+      `,
+      errors: [{ line: 6 }],
+    },
     {
       name: "a mounted flag set by another effect does not stop the task of an earlier run",
       code: dedent`

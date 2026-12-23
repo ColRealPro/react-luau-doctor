@@ -3,6 +3,25 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/rules-of-hooks", {
   valid: [
     {
+      name: "actions on objects from context, props, a service locator or an unknown module",
+      code: dedent`
+        local Services = require(script.Parent.Unknown)
+        local function Slot(props)
+          local inventory = React.useContext(InventoryContext)
+          local controller = props.controller
+          return React.createElement("TextButton", {
+            [React.Event.Activated] = function()
+              inventory.useItem(props.id)
+              controller:useItem(props.id)
+              props.hotbar.useSlot(1)
+              Services.Get("Inventory"):useItem(props.id)
+              Services:useItem(props.id)
+            end,
+          })
+        end
+      `,
+    },
+    {
       name: "a component written inline in createElement can use hooks",
       code: dedent`
         local children = {
@@ -780,6 +799,18 @@ ruleTester("react-luau/rules-of-hooks", {
     },
   ],
   invalid: [
+    {
+      name: "a hook read from an unknown module",
+      code: dedent`
+        local Hooks = require(script.Parent.Unknown)
+        local function Slot(props)
+          return React.createElement("TextButton", {
+            [React.Event.Activated] = function() Hooks.useItem(props.id) end,
+          })
+        end
+      `,
+      errors: [{ line: 4 }],
+    },
     {
       name: "a loop over a module table that a function changes",
       code: dedent`

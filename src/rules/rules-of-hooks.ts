@@ -90,24 +90,38 @@ function hookModuleImports(context: RuleContext): {
 }
 
 // `props.useItem(id)` is a callback from the parent, as in React's own rule, and
-// `Inventory:useItem(id)` is an action when the required module calls no hooks
+// `Inventory:useItem(id)` is an action when the required module calls no hooks. An object
+// made during render, such as one from a context, holds actions too
+function isPlainObject(context: RuleContext, object: SyntaxNode | undefined, isMethod: boolean, seen = new Set<number>()): boolean {
+  let root = object && unwrapExpression(object);
+  while (root && ["dot_index_expression", "method_index_expression", "function_call"].includes(root.type)) root = root.namedChildren[0];
+  if (root?.type !== "identifier" || seen.has(root.id)) return false;
+  seen.add(root.id);
+
+  const value = resolveLocalValue(context, root)?.value;
+  if (value?.type === "function_call") {
+    const target = context.getCallPath(value) === "require" ? context.callArguments(value)[0] : null;
+    if (target) {
+      const callsHooks = resolveModuleReference(normalizeRequireTarget(target.text, context), context.project.reactHookModules);
+      // Hooks belong to no object, so a method of a module that cannot be read is an action
+      return callsHooks === false || (isMethod && callsHooks !== true);
+    }
+    const owner = context.nearestFunction(value);
+    return Boolean(owner?.isComponent || owner?.isHook);
+  }
+  if (value) return value.type === "dot_index_expression" && isPlainObject(context, value, isMethod, seen);
+
+  for (let fn = context.nearestFunction(root); fn; fn = context.nearestFunction(fn.node)) {
+    if (fn.parameters.includes(root.text)) return fn.isComponent && fn.parameters[0] === root.text;
+  }
+  return false;
+}
+
 function isPlainMember(context: RuleContext, call: SyntaxNode): boolean {
   const callee = call.namedChildren[0];
   if (callee?.type !== "dot_index_expression" && callee?.type !== "method_index_expression") return false;
 
-  const object = callee.namedChildren[0];
-  if (object?.type !== "identifier") return false;
-
-  const value = resolveLocalValue(context, object)?.value;
-  if (value) {
-    const target = value.type === "function_call" && context.getCallPath(value) === "require" ? context.callArguments(value)[0] : null;
-    return Boolean(target) && resolveModuleReference(normalizeRequireTarget(target!.text, context), context.project.reactHookModules) === false;
-  }
-
-  for (let fn = context.nearestFunction(call); fn; fn = context.nearestFunction(fn.node)) {
-    if (fn.parameters.includes(object.text)) return fn.isComponent && fn.parameters[0] === object.text;
-  }
-  return false;
+  return isPlainObject(context, callee.namedChildren[0], callee.type === "method_index_expression");
 }
 
 // The function a table in this file defines once for `Inventory:useItem` or `Inventory.useItem`

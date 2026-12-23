@@ -21,6 +21,20 @@ ruleTester("react-luau/no-false-host-prop", {
   ],
   invalid: [
     {
+      name: "text and numbers calculated for the prop",
+      code: dedent`
+        local function Badge(props)
+          return React.createElement("TextLabel", {
+            Text = props.count > 1 and tostring(props.count),
+            Name = props.count > 1 and "x" .. props.count,
+            ToolTip = props.count > 1 and string.format("%d", props.count),
+            TextSize = props.count > 1 and #props.items * 2,
+          })
+        end
+      `,
+      errors: [{ line: 3 }, { line: 4 }, { line: 5 }, { line: 6 }],
+    },
+    {
       name: "boolean state and comparisons gate non-boolean values",
       code: dedent`
         local SELECTED = Color3.fromRGB(255, 0, 0)

@@ -3,6 +3,27 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-derived-state-in-updater", {
   valid: [
     {
+      name: "updaters about the rendered item, and locals that reuse its name",
+      code: dedent`
+        local function List()
+          local current, setCurrent = React.useState(nil)
+          local items, setItems = React.useState({})
+          if current then
+            local shown = current
+            task.defer(function()
+              setCurrent(function(state) return if state and state.id == shown.id then nil else state end)
+              setCurrent(function(state) return if state == current then nil else state end)
+            end)
+          end
+          setItems(function(state)
+            local items = table.clone(state)
+            table.insert(items, 1)
+            return items
+          end)
+        end
+      `,
+    },
+    {
       name: "deriving from the previous state",
       files: {
         "Component.luau": dedent`
@@ -108,6 +129,25 @@ ruleTester("react-luau/no-derived-state-in-updater", {
     },
   ],
   invalid: [
+    {
+      name: "state and plain values calculated from it during render",
+      code: dedent`
+        local function Counter()
+          local count, setCount = React.useState(0)
+          local full = count >= 5
+          local function add()
+            setCount(function(previous)
+              if full then return previous end
+              return previous + 1
+            end)
+            setCount(function(previous)
+              return if count < 5 then previous + 1 else previous
+            end)
+          end
+        end
+      `,
+      errors: [{ line: 6, help: "Calculate it from previous: previous >= 5" }, { line: 10, message: "count is out of date inside this updater", help: "Use previous instead" }],
+    },
     {
       name: "state synced from the updated state by an effect",
       files: {

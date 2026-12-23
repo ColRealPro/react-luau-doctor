@@ -1,4 +1,5 @@
 import type { SyntaxNode } from "./syntax";
+import { unwrapExpression } from "./ast/local-values";
 import { variableListTargets } from "./ast/walk";
 import type { RuleContext } from "./types";
 
@@ -234,12 +235,13 @@ function expressionHasRobloxOrigin(
   seen: Set<string>,
 ): boolean {
   if (!expression) return false;
-  const normalized = expression.text.replace(/\s+/g, "");
+  const value = unwrapExpression(expression);
+  const normalized = value.text.replace(/\s+/g, "");
   if (/^(?:game|workspace|script)(?:[.:]|$)/.test(normalized) || /^Instance\.new\(/.test(normalized)) return true;
 
   const root = normalized.match(/^([A-Za-z_][A-Za-z0-9_]*)/)?.[1];
   if (!root || root === "require" || seen.has(root)) return false;
-  if (expression.type !== "identifier" && expression.type !== "function_call") return false;
+  if (!["identifier", "function_call", "dot_index_expression"].includes(value.type)) return false;
 
   seen.add(root);
   return expressionHasRobloxOrigin(visibleInitializer(root, from, context), from, context, seen);
@@ -422,6 +424,10 @@ export function knownYieldReason(path: string, call?: SyntaxNode, context?: Rule
   if (!call || !context) return null;
   // The deprecated global wait, unless a local function of that name replaces it
   if (normalized === "wait" && visibleInitializer("wait", call, context) === undefined) return "wait";
+
+  // `pcall(Players.GetNameFromUserIdAsync, Players, id)` waits like calling it does
+  const passed = normalized === "pcall" || normalized === "xpcall" ? context.callArguments(call)[0] : undefined;
+  if (passed) return passed.type === "dot_index_expression" ? knownYieldReason(passed.text, call, context) : null;
 
   const member = finalCallMember(normalized);
   // Only Instances have WaitForChild, and `object.Event:Wait()` waits on a signal,

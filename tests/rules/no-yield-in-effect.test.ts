@@ -3,6 +3,15 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-yield-in-effect", {
   valid: [
     {
+      name: "a function of the same name on an object from a prop",
+      code: dedent`
+        local function Shop(props)
+          local api = props.api
+          React.useEffect(function() print(api.stock:GetAsync(), pcall(api.GetAsync, api)) end, { api })
+        end
+      `,
+    },
+    {
       name: "yields in threads, handlers and cleanup run outside the effect body",
       code: dedent`
         local function useHumanoid(player)
@@ -26,6 +35,23 @@ ruleTester("react-luau/no-yield-in-effect", {
     },
   ],
   invalid: [
+    {
+      name: "remotes reached through a local, a cast, a player or pcall",
+      code: dedent`
+        local ReplicatedStorage = game:GetService("ReplicatedStorage")
+        local Players = game:GetService("Players")
+        local Remotes = ReplicatedStorage.Remotes
+        local getProfile = Remotes.GetProfile :: RemoteFunction
+        local LocalPlayer = Players.LocalPlayer
+        local function Shop(props)
+          React.useEffect(function() print(Remotes.GetStock:InvokeServer()) end, {})
+          React.useEffect(function() print(getProfile:InvokeServer()) end, {})
+          React.useEffect(function() print(LocalPlayer:GetFriendsOnlineAsync()) end, {})
+          React.useEffect(function() print(pcall(Players.GetNameFromUserIdAsync, Players, props.id)) end, { props.id })
+        end
+      `,
+      errors: [{ line: 7 }, { line: 8 }, { line: 9 }, { line: 10, message: "Players.GetNameFromUserIdAsync yields inside an effect" }],
+    },
     {
       name: "effect body waits on a signal and a child",
       code: dedent`

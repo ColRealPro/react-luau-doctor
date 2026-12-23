@@ -343,6 +343,14 @@ const VALUE_FUNCTIONS =
   /^(?:tostring|tonumber|math\.\w+|string\.\w+|(?:UDim2|UDim|Vector2|Vector3|Vector2int16|Vector3int16|Color3|CFrame|NumberRange|NumberSequence|NumberSequenceKeypoint|ColorSequence|ColorSequenceKeypoint|Rect|BrickColor|TweenInfo|Font|PhysicalProperties|Region3)\.\w+)$/;
 
 const BINDING_MEMBERS = new Set(["map", "getValue"]);
+const CONDITIONAL = new Set(["if_statement", "elseif_statement", "if_expression", "elseif_clause"]);
+const CHECKS_BINDING = "checks the binding";
+
+// `if binding then binding:map(...)` only makes sure the binding exists
+function usedWhenPresent(context: RuleContext, node: SyntaxNode): boolean {
+  return node.parent!.namedChildren.some((child) => child.id !== node.id &&
+    [...context.walk(child)].some((other) => other.type === "identifier" && other.text === node.text));
+}
 
 function plainUse(context: RuleContext, node: SyntaxNode): string | null {
   const parent = node.parent;
@@ -353,6 +361,7 @@ function plainUse(context: RuleContext, node: SyntaxNode): string | null {
 
     if (ARITHMETIC.has(operator)) return operator === ".." ? "joins the binding into a string" : "does arithmetic with the binding";
     if (ORDERING.has(operator)) return "compares the binding";
+    if (operator === "and" && parent.childForFieldName("left")?.id === node.id) return CHECKS_BINDING;
 
     if (operator === "==" || operator === "~=") {
       const other = parent.namedChildren.find((child) => child.id !== node.id);
@@ -362,6 +371,8 @@ function plainUse(context: RuleContext, node: SyntaxNode): string | null {
     return null;
   }
 
+  if (parent.type === "unary_expression" && operatorOf(parent) === "not") return CHECKS_BINDING;
+  if (CONDITIONAL.has(parent.type)) return parent.childForFieldName("condition")?.id === node.id ? CHECKS_BINDING : null;
   if (parent.type === "unary_expression") return ["-", "#"].includes(operatorOf(parent)) ? "does arithmetic with the binding" : null;
 
   if (parent.type === "interpolation") return "formats the binding into a string";
@@ -401,6 +412,7 @@ export const noBindingAsValue: RuleDefinition = {
 
       const use = plainUse(context, node);
       if (!use || !isBindingName(context, node)) continue;
+      if (use === CHECKS_BINDING && (!isBinding(context, node) || usedWhenPresent(context, node))) continue;
 
       const insideMap = enclosingMapCallback(context, node) !== null;
       const isWrite = node.parent?.parent?.type === "variable_list";
@@ -408,6 +420,7 @@ export const noBindingAsValue: RuleDefinition = {
       diagnostics.push({
         node,
         message: `${node.text} is a binding, so this ${use} instead of its value`,
+        ...(use === CHECKS_BINDING ? { explanation: "A binding is an object that holds a value, so it always counts as true, even when the value inside it is false. The result never changes" } : {}),
         help: isWrite
           ? `Change the value with the setter that came with ${node.text}`
           : insideMap

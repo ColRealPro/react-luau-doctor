@@ -1,7 +1,7 @@
 import type { SyntaxNode } from "../syntax";
 import type { CleanupClassSummary, DiagnosticInput, FixPreview, FunctionInfo, RuleContext, RuleDefinition, Severity } from "../types";
 import { calledHookSummary } from "../ast/hook-returns";
-import { resolveLocalValue, unwrapExpression } from "../ast/local-values";
+import { reactApiPath, resolveLocalValue, unwrapExpression } from "../ast/local-values";
 import { sameNode } from "../ast/walk";
 import { isPropertyName } from "../ast/captures";
 import { moduleCleanupClass } from "../ast/cleanup-class";
@@ -359,8 +359,19 @@ function localFunctionByName(callback: FunctionInfo, name: string, context: Rule
 function functionArgument(expression: SyntaxNode | undefined, callback: FunctionInfo, context: RuleContext): SyntaxNode | null {
   const node = expression && unwrapExpression(expression);
   if (node?.type === "function_definition") return node;
-  if (node?.type === "identifier") return localFunctionByName(callback, node.text, context);
+  if (node?.type === "identifier") return localFunctionByName(callback, node.text, context) ?? outerFunction(node, context);
   return null;
+}
+
+// A function the component or module declares, also when it is wrapped in `useCallback`
+function outerFunction(name: SyntaxNode, context: RuleContext): SyntaxNode | null {
+  const resolved = resolveLocalValue(context, name);
+  if (resolved?.returnIndex !== 0) return null;
+
+  const value = resolved.value.type === "function_call" && reactApiPath(context, resolved.value) === "React.useCallback"
+    ? unwrapExpression(context.callArguments(resolved.value)[0] ?? resolved.value)
+    : resolved.value;
+  return value.type === "function_definition" || value.type === "function_declaration" ? value : null;
 }
 
 function ownerCleanupMethods(owner: SyntaxNode, cleanup: string[], callback: FunctionInfo, context: RuleContext): string[] {
@@ -381,8 +392,10 @@ function expandCleanupFunctions(functions: SyntaxNode[], callback: FunctionInfo,
   const included = new Set(functions.map((fn) => fn.id));
 
   for (let index = 0; index < expanded.length && expanded.length < 32; index += 1) {
-    for (const [, name] of expanded[index]!.text.matchAll(/(?:^|[^A-Za-z0-9_.:])([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
-      const fn = localFunctionByName(callback, name!, context);
+    for (const call of context.walk(expanded[index]!)) {
+      const name = call.type === "function_call" ? call.namedChildren[0] : undefined;
+      if (name?.type !== "identifier") continue;
+      const fn = localFunctionByName(callback, name.text, context) ?? outerFunction(name, context);
       if (!fn || included.has(fn.id)) continue;
       included.add(fn.id);
       expanded.push(fn);

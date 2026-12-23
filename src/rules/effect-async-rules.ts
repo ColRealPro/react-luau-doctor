@@ -51,7 +51,7 @@ function yieldReason(context: RuleContext, call: SyntaxNode): string | null {
   const path = context.resolveCallPath(context.getCallPath(call) ?? "");
   const known = knownYieldReason(path, call, context);
 
-  if (known) return path;
+  if (known) return /^x?pcall$/.test(path) ? context.callArguments(call)[0]!.text : path;
 
   return /:(?:expect|await)$/.test(path) ? path : null;
 }

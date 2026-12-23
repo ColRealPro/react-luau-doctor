@@ -4,6 +4,15 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/exhaustive-deps", {
   valid: [
     {
+      name: "a value only read through the call that is listed",
+      code: dedent`
+        local function Label(props)
+          React.useEffect(function() print(tostring(props.id)) end, { tostring(props.id) })
+          React.useEffect(function() print(math.floor(props.size.X)) end, { math.floor(props.size.X) })
+        end
+      `,
+    },
+    {
       name: "a call that gives plain text or a number can be listed",
       code: dedent`
         local function Component(props)
@@ -491,6 +500,15 @@ ruleTester("react-luau/exhaustive-deps", {
     },
   ],
   invalid: [
+    {
+      name: "a value also read outside the call that is listed",
+      code: dedent`
+        local function Label(props)
+          React.useEffect(function() print(tostring(props.id), props.id) end, { tostring(props.id) })
+        end
+      `,
+      errors: [{ line: 2 }],
+    },
     {
       name: "writing a property needs its object, not the property",
       code: dedent`

@@ -3,12 +3,22 @@ import { dedent, ruleTester } from "../helpers/rule-tester";
 ruleTester("react-luau/no-binding-as-value", {
   valid: [
     {
+      name: "checking that a binding exists before using it",
+      code: dedent`
+        local function Sheet(props)
+          local height = React.useBinding(0)
+          local size = if height then height:map(tostring) else nil
+          return React.createElement("TextLabel", { Text = size, TextSize = height and height:map(math.floor) })
+        end
+      `,
+    },
+    {
       name: "values read through map, nil checks and bindings passed as props",
       code: dedent`
         local function Component(props)
           local scale, setScale = React.useBinding(1)
           local optional = props.enabled and scale or nil
-          if scale then
+          if props.scale then
             print("has binding")
           end
           local same = scale == props.other
@@ -21,6 +31,20 @@ ruleTester("react-luau/no-binding-as-value", {
     },
   ],
   invalid: [
+    {
+      name: "conditions that are always true",
+      code: dedent`
+        local function Button(props)
+          local hovered, setHovered = React.useBinding(false)
+          return React.createElement("TextButton", {
+            BackgroundTransparency = if hovered then 0 else 1,
+            TextSize = hovered and 20 or 14,
+            Active = not hovered,
+          })
+        end
+      `,
+      errors: [{ line: 4, column: 33, message: "hovered is a binding, so this checks the binding instead of its value" }, { line: 5 }, { line: 6 }],
+    },
     {
       name: "arithmetic, formatting and value constructors on bindings",
       code: dedent`

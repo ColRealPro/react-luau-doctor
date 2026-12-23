@@ -512,6 +512,37 @@ function membersListedForHelper(
   return passed;
 }
 
+function computesPlainValue(call: SyntaxNode, context: RuleContext): boolean {
+  if (call.type !== "function_call") return false;
+  const path = context.resolveCallPath(normalizeExpressionText(context.getCallPath(call) ?? ""));
+  return PLAIN_VALUE_CALL.test(path) || isPureCallPath(path);
+}
+
+// `{ tostring(id) }` covers a callback that only ever reads `tostring(id)`
+function readOnlyInListedCalls(callback: SyntaxNode, capture: string, tables: SyntaxNode[], context: RuleContext): boolean {
+  const listed = new Set(tables.flatMap((table) => dependencyExpressions(table))
+    .map(unwrapExpression)
+    .filter((expression) => computesPlainValue(expression, context))
+    .map((expression) => normalizeExpressionText(expression.text)));
+  const root = listed.size > 0 && rootIdentifier(capture);
+  if (!root) return false;
+
+  let read = false;
+  for (const node of runtimeDescendants(callback)) {
+    if (node.type !== "identifier" && node.type !== "dot_index_expression") continue;
+    const path = normalizeExpressionText(node.text);
+    if ((path !== capture && !path.startsWith(`${capture}.`)) || !outermostDotPath(node)) continue;
+    const rootNode = node.type === "identifier" ? node : rootIdentifierNode(node, root);
+    if (!rootNode || isPropertyName(rootNode) || isLocallyBoundOccurrence(rootNode, callback, root)) continue;
+
+    let current = node.parent;
+    while (current && current.id !== callback.id && !listed.has(normalizeExpressionText(current.text))) current = current.parent;
+    if (!current || current.id === callback.id) return false;
+    read = true;
+  }
+  return read;
+}
+
 function minimalMissingDependencies(captured: Iterable<string>, dependencies: Set<string>): string[] {
   const missing = [...captured]
     .filter((name) => !dependencySatisfies(name, dependencies))
@@ -807,7 +838,7 @@ export const exhaustiveDeps: RuleDefinition = {
       const missing = minimalMissingDependencies(captured.keys(), dependencies)
         .filter((dependency) => !reportedAsCalls.has(dependency) && !byContract(dependency))
         .filter((dependency) => captured.get(dependency) !== undefined
-          || !membersListedForHelper(callback, dependency, dependencies, context));
+          || !(membersListedForHelper(callback, dependency, dependencies, context) || readOnlyInListedCalls(callback, dependency, tables, context)));
       if (missing.length === 0) return;
 
       if (dynamicUnpack) {

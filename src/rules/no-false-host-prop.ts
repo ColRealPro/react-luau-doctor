@@ -7,7 +7,12 @@ import { operatorOf } from "./or-default-after-arithmetic";
 
 const COMPARISONS = new Set(["==", "~=", "<", ">", "<=", ">="]);
 
+const ARITHMETIC = new Set(["+", "-", "*", "/", "//", "%", "^", ".."]);
+
+// Everything these hold gives a datatype, a string or a number
 const DATATYPES = new Set([
+  "string",
+  "math",
   "UDim",
   "UDim2",
   "Vector2",
@@ -164,6 +169,10 @@ function isNonBooleanValue(context: RuleContext, expression: SyntaxNode, seen = 
 
   if (node.type === "number" || node.type === "string") return true;
 
+  const operator = operatorOf(node);
+  if (node.type === "binary_expression") return Boolean(operator && ARITHMETIC.has(operator));
+  if (node.type === "unary_expression") return operator === "-" || operator === "#";
+
   if (node.type === "dot_index_expression") {
     const path = normalizeExpressionText(node.text);
     const root = node.namedChildren[0];
@@ -172,6 +181,7 @@ function isNonBooleanValue(context: RuleContext, expression: SyntaxNode, seen = 
 
   if (node.type === "function_call") {
     const name = node.childForFieldName("name");
+    if (name?.type === "identifier") return /^(?:tostring|tonumber)$/.test(name.text) && isUnboundIdentifier(context, name);
     const namespace = name?.type === "dot_index_expression" ? name.namedChildren[0] : null;
     return Boolean(namespace && DATATYPES.has(namespace.text) && isUnboundIdentifier(context, namespace));
   }
