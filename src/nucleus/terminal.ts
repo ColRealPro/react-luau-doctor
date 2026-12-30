@@ -3,8 +3,8 @@ import os from "node:os";
 import { formatScanProgressLines, type ProgressRenderer } from "../progress";
 import { renderFindings, renderHeader, renderNotes, renderSummary, renderTextReport, renderTitle, scorePaint } from "../reporter";
 import type { ScanProgress, ScanReport } from "../types";
-import { drawMascot } from "./art";
-import { mascotDimensions, REACTION_TICKS, type Frame, type Glyphs, type MascotSize, type Mood } from "./shared";
+import { drawNucleus } from "./art";
+import { nucleusDimensions, REACTION_TICKS, type Frame, type Glyphs, type NucleusSize, type Mood } from "./shared";
 
 const RESET = "\u001b[0m";
 const REVERSE = "\u001b[7m";
@@ -32,9 +32,9 @@ interface TerminalOutput {
   write(value: string): unknown;
 }
 
-export interface Mascot {
+export interface Nucleus {
   output: TerminalOutput;
-  size: MascotSize;
+  size: NucleusSize;
   glyphs: Glyphs;
   trueColor: boolean;
 }
@@ -49,12 +49,12 @@ function supportsSextants(env: NodeJS.ProcessEnv): boolean {
   return Boolean(env.WT_SESSION || env.VTE_VERSION || /kitty|ghostty|foot/.test(env.TERM ?? ""));
 }
 
-export function selectMascot(output: TerminalOutput, env: NodeJS.ProcessEnv = process.env): Mascot | null {
+export function selectNucleus(output: TerminalOutput, env: NodeJS.ProcessEnv = process.env): Nucleus | null {
   const colorDepth = output.getColorDepth?.() ?? 1;
   if (colorDepth < 8 || env.TERM === "dumb" || env.TERM === "linux") return null;
 
   const size = (["big", "small"] as const).find((candidate) => {
-    const { columns, rows } = mascotDimensions(candidate);
+    const { columns, rows } = nucleusDimensions(candidate);
     return (
       (output.columns ?? 0) >= MARGIN + columns + GAP + TEXT_COLUMNS && (output.rows ?? 0) >= rows + SPARE_ROWS
     );
@@ -91,12 +91,12 @@ function renderRow(row: Frame[number], trueColor: boolean): string {
   return active ? line + RESET : line;
 }
 
-function renderBesideMascot(mascot: Mascot, frame: Frame, text: string[]): string[] {
-  const { columns, rows } = mascotDimensions(mascot.size);
+function renderBesideNucleus(nucleus: Nucleus, frame: Frame, text: string[]): string[] {
+  const { columns, rows } = nucleusDimensions(nucleus.size);
   const top = Math.max(0, Math.min(Math.floor((rows - TEXT_ROWS) / 2), rows - text.length));
 
   return Array.from({ length: Math.max(rows, text.length) }, (_, index) => {
-    const art = index < rows ? renderRow(frame[index], mascot.trueColor) : " ".repeat(columns);
+    const art = index < rows ? renderRow(frame[index], nucleus.trueColor) : " ".repeat(columns);
     return `${" ".repeat(MARGIN)}${art}${" ".repeat(GAP)}${text[index - top] ?? ""}`;
   });
 }
@@ -171,14 +171,14 @@ function reactionFor(score: number): { mood: Mood; line: string; sparkles: boole
   return { mood: "panicked", line: moodLine("AAAAA"), sparkles: false };
 }
 
-export interface MascotHeader extends ProgressRenderer {
+export interface NucleusHeader extends ProgressRenderer {
   report(report: ScanReport, verbose: boolean): Promise<void>;
 }
 
-export function createMascotHeader(mascot: Mascot): MascotHeader {
-  const { output, size, glyphs } = mascot;
-  const mascotSpace = MARGIN + mascotDimensions(size).columns + GAP;
-  const scanTextWidth = (output.columns ?? 0) - mascotSpace;
+export function createNucleusHeader(nucleus: Nucleus): NucleusHeader {
+  const { output, size, glyphs } = nucleus;
+  const nucleusSpace = MARGIN + nucleusDimensions(size).columns + GAP;
+  const scanTextWidth = (output.columns ?? 0) - nucleusSpace;
   const block = createLiveBlock(output, () => drawScan(true));
 
   let latest: ScanProgress | null = null;
@@ -199,8 +199,8 @@ export function createMascotHeader(mascot: Mascot): MascotHeader {
       `${CYAN}${moodLine("taking a peek")}${RESET}`,
     ];
 
-    const frame = drawMascot({ mood: "scanning", time: scannedFor(), resting }, size, glyphs);
-    block.draw(renderBesideMascot(mascot, frame, text));
+    const frame = drawNucleus({ mood: "scanning", time: scannedFor(), resting }, size, glyphs);
+    block.draw(renderBesideNucleus(nucleus, frame, text));
   };
 
   const drawScanWhenDue = (): void => {
@@ -235,13 +235,13 @@ export function createMascotHeader(mascot: Mascot): MascotHeader {
       const isStuck = block.isStuck();
       const columns = output.columns ?? 0;
       const rows = output.rows ?? 0;
-      const textWidth = columns - mascotSpace;
+      const textWidth = columns - nucleusSpace;
       const { mood, line, sparkles } = reactionFor(report.score);
       const notes = renderNotes(report, true, columns);
       const findings = [...renderFindings(report, true, verbose, columns), ...(notes.length > 0 ? ["", ...notes] : [])];
       const summary = [...renderSummary(report, true, true, textWidth), ""];
 
-      const summaryRows = Math.max(mascotDimensions(size).rows, summary.length + 1);
+      const summaryRows = Math.max(nucleusDimensions(size).rows, summary.length + 1);
       const summaryFits =
         summaryRows < rows && summary.every((summaryLine) => Bun.stringWidth(summaryLine) <= textWidth);
 
@@ -256,7 +256,7 @@ export function createMascotHeader(mascot: Mascot): MascotHeader {
 
       const headerText = [...renderHeader(report, true, textWidth), ...summary];
 
-      const headerRows = Math.max(mascotDimensions(size).rows, headerText.length + 1);
+      const headerRows = Math.max(nucleusDimensions(size).rows, headerText.length + 1);
       const fits =
         headerRows + 1 + findings.length < rows &&
         findings.every((finding) => Bun.stringWidth(finding) <= columns);
@@ -268,8 +268,8 @@ export function createMascotHeader(mascot: Mascot): MascotHeader {
 
       const drawReaction = (time: number): boolean => {
         const typed = scorePaint(report.score, line.slice(0, Math.floor(time) * 2));
-        const frame = drawMascot({ mood, time, scannedFor: scanned, sparkles }, size, glyphs);
-        const header = renderBesideMascot(mascot, frame, [...(fits ? headerText : summary), typed]);
+        const frame = drawNucleus({ mood, time, scannedFor: scanned, sparkles }, size, glyphs);
+        const header = renderBesideNucleus(nucleus, frame, [...(fits ? headerText : summary), typed]);
         return block.draw(fits ? [...header, "", ...findings] : header);
       };
 

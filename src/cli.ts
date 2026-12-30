@@ -39,7 +39,7 @@ import {
   WHY_ANSI, WHY_THEME, whyPaint, whySectionTitle, wrapWhyWords,
   renderWhyFixPreview, renderWhyDiagnostic,
 } from "./why";
-import { createMascotHeader, selectMascot } from "./mascot/terminal";
+import { createNucleusHeader, selectNucleus } from "./nucleus/terminal";
 import { createProgressRenderer, type ProgressRenderer } from "./progress";
 import { createInlineSuppressionChecker } from "./inline-disables";
 
@@ -1518,15 +1518,15 @@ async function main(): Promise<void> {
 
     if (updateNoticeEnabled) startBackgroundUpdateRefresh(VERSION);
 
-    const mascot =
+    const nucleus =
       colorized && !options.noAnimation && !options.debug && !process.env.CI
-        ? selectMascot(process.stdout)
+        ? selectNucleus(process.stdout)
         : null;
 
-    const mascotHeader = mascot && createMascotHeader(mascot);
+    const nucleusHeader = nucleus && createNucleusHeader(nucleus);
 
     progress =
-      mascotHeader ??
+      nucleusHeader ??
       createProgressRenderer({
         enabled: Boolean(
           process.stdout.isTTY && !process.env.CI && !machineReadable,
@@ -1566,8 +1566,8 @@ async function main(): Promise<void> {
       const annotations = renderAnnotations(report);
 
       if (annotations) process.stdout.write(`${annotations}\n`);
-    } else if (mascotHeader && showScore)
-      await mascotHeader.report(report, verbose);
+    } else if (nucleusHeader && showScore)
+      await nucleusHeader.report(report, verbose);
     else {
       progress.clear();
       process.stdout.write(

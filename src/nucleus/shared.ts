@@ -1,5 +1,5 @@
 export type Mood = "scanning" | "happy" | "unsure" | "panicked";
-export type MascotSize = "big" | "small";
+export type NucleusSize = "big" | "small";
 
 export type Glyphs = "sextants" | "quadrants";
 
@@ -25,7 +25,7 @@ export interface SizeSpec {
   turn: number;
 }
 
-export const SIZES: Record<MascotSize, SizeSpec> = {
+export const SIZES: Record<NucleusSize, SizeSpec> = {
   big: {
     columns: 30,
     rows: 14,
@@ -52,7 +52,7 @@ export const SIZES: Record<MascotSize, SizeSpec> = {
   },
 };
 
-export function mascotDimensions(size: MascotSize): { columns: number; rows: number } {
+export function nucleusDimensions(size: NucleusSize): { columns: number; rows: number } {
   const { columns, rows } = SIZES[size];
   return { columns, rows };
 }

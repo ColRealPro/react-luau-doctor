@@ -2,7 +2,7 @@ import { drawOrbits } from "./orbits";
 import { blendPoses, poseFor, RESTING } from "./pose";
 import {
   CELL_HEIGHT, CELL_WIDTH, CYAN, ease, GREEN, PINK, REACTION_TICKS, RED, SIZES, TURN_TICKS, windDown, YELLOW,
-  type Cell, type Frame, type Glyphs, type MascotSize, type Mood,
+  type Cell, type Frame, type Glyphs, type NucleusSize, type Mood,
 } from "./shared";
 import { drawCell, drawTile, SLIVER } from "./tile";
 
@@ -15,7 +15,7 @@ const SPARKLES: Array<[number, number, number]> = [
   [28, 12, GREEN],
 ];
 
-export interface MascotState {
+export interface NucleusState {
   mood: Mood;
   time: number;
   scannedFor?: number;
@@ -23,7 +23,7 @@ export interface MascotState {
   resting?: boolean;
 }
 
-export function drawMascot(state: MascotState, size: MascotSize, glyphs: Glyphs): Frame {
+export function drawNucleus(state: NucleusState, size: NucleusSize, glyphs: Glyphs): Frame {
   const { mood, scannedFor = 0 } = state;
   const reacting = mood !== "scanning";
   const time = reacting ? windDown(state.time) : state.time;

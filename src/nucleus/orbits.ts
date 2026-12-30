@@ -1,6 +1,6 @@
 import {
   BLOCK_ROWS, BLOCK_WIDTH, blockCharacter, CELL_HEIGHT, CYAN, ease, GREEN, mix, modulo, PINK, radians, REACTION_TICKS, RED,
-  SIZES, TAU, TURN_TICKS, WHITE, windDown, YELLOW, type Cell, type Glyphs, type MascotSize, type Mood, type SizeSpec,
+  SIZES, TAU, TURN_TICKS, WHITE, windDown, YELLOW, type Cell, type Glyphs, type NucleusSize, type Mood, type SizeSpec,
 } from "./shared";
 
 const ORBIT = 0x3f68ff;
@@ -156,7 +156,7 @@ function measureSlack(spec: SizeSpec, glyphs: Glyphs, orbit: number, owners: Int
 
 const weaves = new Map<string, Weave>();
 
-function weaveOrbits(size: MascotSize, glyphs: Glyphs, broken: boolean): Weave {
+function weaveOrbits(size: NucleusSize, glyphs: Glyphs, broken: boolean): Weave {
   const key = `${size}/${glyphs}/${broken}`;
   const existing = weaves.get(key);
   if (existing) return existing;
@@ -288,7 +288,7 @@ function createPalette(mood: Mood, flow: number, arrival: number, trailLength: n
   return { colorAt, hotColor };
 }
 
-export function drawOrbits(mood: Mood, time: number, scannedFor: number, size: MascotSize, glyphs: Glyphs): Array<Cell | undefined> {
+export function drawOrbits(mood: Mood, time: number, scannedFor: number, size: NucleusSize, glyphs: Glyphs): Array<Cell | undefined> {
   const spec = SIZES[size];
   const flow = mood === "scanning" ? time : windDown(time);
   const arrival = mood === "scanning" ? 0 : ease(time / TURN_TICKS);

@@ -1,7 +1,7 @@
 import { REST_ANGLE, type Pose } from "./pose";
 import {
   BLOCK_ROWS, BLOCK_WIDTH, blockCharacter, CELL_HEIGHT, CELL_WIDTH, mix, QUADRANTS, radians, SHARED_SEXTANTS, SIZES, WHITE,
-  type Cell, type Glyphs, type MascotSize, type Mood, type SizeSpec,
+  type Cell, type Glyphs, type NucleusSize, type Mood, type SizeSpec,
 } from "./shared";
 
 const { sin, cos, abs, floor, round, max, min } = Math;
@@ -21,7 +21,7 @@ interface Feature {
   shape: string[] | "bar" | "wide bar" | "shocked eyes";
 }
 
-function faceFor(mood: Mood, time: number, size: MascotSize, glyphs: Glyphs): Feature[] {
+function faceFor(mood: Mood, time: number, size: NucleusSize, glyphs: Glyphs): Feature[] {
   const tick = floor(time);
   const blinking = (mood === "scanning" || (mood === "unsure" && tick >= 14)) && [12, 13].includes(tick % 19);
   const grinning = tick % 8 < 4;
@@ -134,7 +134,7 @@ function placeTile(pose: Pose, spec: SizeSpec): Placement {
   };
 }
 
-export function drawTile(mood: Mood, time: number, pose: Pose, size: MascotSize, glyphs: Glyphs): Uint8Array {
+export function drawTile(mood: Mood, time: number, pose: Pose, size: NucleusSize, glyphs: Glyphs): Uint8Array {
   const spec = SIZES[size];
   const width = spec.columns * CELL_WIDTH;
   const height = spec.rows * CELL_HEIGHT;
