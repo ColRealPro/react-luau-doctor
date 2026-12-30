@@ -39,7 +39,8 @@ import {
   WHY_ANSI, WHY_THEME, whyPaint, whySectionTitle, wrapWhyWords,
   renderWhyFixPreview, renderWhyDiagnostic,
 } from "./why";
-import { createProgressRenderer } from "./progress";
+import { createMascotHeader, selectMascot } from "./mascot/terminal";
+import { createProgressRenderer, type ProgressRenderer } from "./progress";
 import { createInlineSuppressionChecker } from "./inline-disables";
 
 import {
@@ -93,6 +94,7 @@ interface CliOptions {
   respectInlineDisables?: boolean;
   warnings?: boolean;
   noColor: boolean;
+  noMascot: boolean;
   noCache: boolean;
   noParallel: boolean;
   noUpdateCheck: boolean;
@@ -149,6 +151,7 @@ Scan options:
   --warnings / --no-warnings             Show warnings (default) or errors only
   --annotations                          Emit GitHub Actions workflow annotations
   --no-color                             Disable automatic ANSI colors
+  --no-mascot                            Hide the animated mascot
   --no-cache                             Disable the persistent OS-level analysis cache
   --no-parallel                          Disable parallel file analysis
   --no-update-check                      Disable the automatic update notice
@@ -467,6 +470,7 @@ function parseArgs(argv: string[]): CliOptions {
     staged: false,
     annotations: false,
     noColor: false,
+    noMascot: false,
     noCache: false,
     noParallel: false,
     noUpdateCheck: false,
@@ -496,6 +500,7 @@ function parseArgs(argv: string[]): CliOptions {
     else if (arg === "--warnings") options.warnings = true;
     else if (arg === "--no-warnings") options.warnings = false;
     else if (arg === "--no-color") options.noColor = true;
+    else if (arg === "--no-mascot") options.noMascot = true;
     else if (arg === "--no-cache") options.noCache = true;
     else if (arg === "--no-parallel") options.noParallel = true;
     else if (arg === "--no-update-check") options.noUpdateCheck = true;
@@ -1404,6 +1409,8 @@ async function runScan(
 }
 
 async function main(): Promise<void> {
+  let progress: ProgressRenderer | null = null;
+
   try {
     const argv = process.argv.slice(2);
 
@@ -1511,25 +1518,28 @@ async function main(): Promise<void> {
 
     if (updateNoticeEnabled) startBackgroundUpdateRefresh(VERSION);
 
-    const progress = createProgressRenderer({
-      enabled: Boolean(
-        process.stdout.isTTY && !process.env.CI && !machineReadable,
-      ),
+    const mascot =
+      colorized && !options.noMascot && !options.debug && !process.env.CI
+        ? selectMascot(process.stdout)
+        : null;
 
-      colorized,
-    });
+    const mascotHeader = mascot && createMascotHeader(mascot);
 
-    let report: ScanReport;
+    progress =
+      mascotHeader ??
+      createProgressRenderer({
+        enabled: Boolean(
+          process.stdout.isTTY && !process.env.CI && !machineReadable,
+        ),
+
+        colorized,
+      });
 
     if (options.timings) enableTimings();
 
-    try {
-      report = await runScan(options, (scanProgress) =>
-        progress.update(scanProgress),
-      );
-    } finally {
-      progress.clear();
-    }
+    const report = await runScan(options, (scanProgress) =>
+      progress?.update(scanProgress),
+    );
 
     const compactJson = options.jsonCompact;
     const json = `${serializeReport(report, compactJson)}\n`;
@@ -1556,10 +1566,14 @@ async function main(): Promise<void> {
       const annotations = renderAnnotations(report);
 
       if (annotations) process.stdout.write(`${annotations}\n`);
-    } else
+    } else if (mascotHeader && showScore)
+      await mascotHeader.report(report, verbose);
+    else {
+      progress.clear();
       process.stdout.write(
         `${renderTextReport(report, showScore, colorized, verbose, process.stdout.columns ?? 120)}\n`,
       );
+    }
 
     if (options.timings)
       process.stderr.write(`
@@ -1583,6 +1597,7 @@ ${renderTimings(takeTimings(), shouldUseColor(options.noColor, false))}
     // Files that were never scanned can't pass a check
     if ((report.partial && blocking !== "none") || shouldBlock(report, blocking)) process.exitCode = 1;
   } catch (error) {
+    progress?.clear();
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`react-luau-doctor: ${message}\n`);
     process.exitCode = 2;

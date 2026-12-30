@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A mascot now watches the scan with you and reacts to your score. Use `--no-mascot` to hide it
+
 ## 1.0.0-rc.2
 
 ### Added

@@ -29,6 +29,7 @@ import {
   type ReactFileAnalysisResult,
 } from "./file-analysis";
 
+import { letInterruptThrough } from "./interrupt";
 import { AnalysisWorkerPool, analysisWorkerCount } from "./parallel";
 import { addStageTiming, phaseTimer, timeStage } from "./timings";
 
@@ -651,6 +652,7 @@ export async function scanPath(
         progress("scan", scanLabel, processedCandidates, scanCandidates.length);
       } else {
         for (const entry of prepared) {
+          await letInterruptThrough();
           applyResult(await analyzeReactFile(entry.input, entry.tree));
           processedCandidates += 1;
 
@@ -669,6 +671,8 @@ export async function scanPath(
         candidateIndex < scanCandidates.length;
         candidateIndex += 1
       ) {
+        await letInterruptThrough();
+
         const candidate = scanCandidates[candidateIndex];
 
         const relativePath = normalizeRelative(

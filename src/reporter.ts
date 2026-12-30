@@ -38,7 +38,7 @@ export function scoreLabel(score: number): string {
   return "Critical";
 }
 
-function scorePaint(score: number, value: string): string {
+export function scorePaint(score: number, value: string): string {
   if (score >= 75) return paint(value, ANSI.bold, ANSI.green);
   if (score >= 50) return paint(value, ANSI.bold, ANSI.yellow);
   return paint(value, ANSI.bold, ANSI.red);
@@ -206,15 +206,19 @@ function rootCauseSummary(report: ScanReport): string | null {
   return `${findings} findings come from ${shared.length} root cause${shared.length === 1 ? "" : "s"}, each counted once in the score`;
 }
 
-function renderHeader(report: ScanReport, colorized: boolean): string[] {
-  const title = colorized
+export function renderTitle(colorized: boolean): string {
+  return colorized
     ? `${paint("React-Luau Doctor", ANSI.bold, ANSI.magenta)} ${paint(`v${VERSION}`, ANSI.dim)}`
     : `React-Luau Doctor v${VERSION}`;
+}
+
+export function renderHeader(report: ScanReport, colorized: boolean, width = Infinity): string[] {
   const scopeSuffix = report.scope && report.scope !== "full" ? ` (${report.scope} scope)` : "";
-  const lines = [title, `Scanned ${report.scannedFiles} React-Luau files in ${report.durationMs.toFixed(2)}ms${scopeSuffix}`];
+  const scanned = `Scanned ${report.scannedFiles} React-Luau files in ${report.durationMs.toFixed(2)}ms${scopeSuffix}`;
+  const lines = [renderTitle(colorized), ...wrapWords(scanned, width)];
   if (report.partial) {
     const message = `Partial scan: ${(report.skippedFiles ?? []).length} candidate files skipped after the time budget`;
-    lines.push(colorized ? severityPaint("warning", message) : message);
+    for (const line of wrapWords(message, width)) lines.push(colorized ? severityPaint("warning", line) : line);
   }
   return lines;
 }
@@ -334,6 +338,30 @@ function renderCompactDiagnostics(report: ScanReport, colorized: boolean, width:
   return lines;
 }
 
+export function renderFindings(report: ScanReport, colorized: boolean, verbose: boolean, outputWidth: number): string[] {
+  const width = terminalWidth(outputWidth);
+  return verbose ? renderVerboseDiagnostics(report, colorized, width) : renderCompactDiagnostics(report, colorized, width);
+}
+
+export function renderSummary(report: ScanReport, showScore: boolean, colorized: boolean, width = Infinity): string[] {
+  const lines = [renderCounts(report, colorized)];
+  const rootCauses = rootCauseSummary(report);
+  if (rootCauses)
+    for (const line of wrapWords(rootCauses, width))
+      lines.push(colorized ? paint(line, ANSI.dim) : line);
+  if (showScore) {
+    const score = `Score: ${report.score}/100 (${scoreLabel(report.score)})`;
+    lines.push(colorized ? scorePaint(report.score, score) : score);
+  }
+  return lines;
+}
+
+export function renderNotes(report: ScanReport, colorized: boolean, outputWidth: number): string[] {
+  return (report.notes ?? [])
+    .flatMap((note) => wrapWords(`Note: ${note}`, terminalWidth(outputWidth)))
+    .map((line) => (colorized ? paint(line, ANSI.dim) : line));
+}
+
 export function renderTextReport(
   report: ScanReport,
   showScore = true,
@@ -341,25 +369,15 @@ export function renderTextReport(
   verbose = true,
   outputWidth = 120,
 ): string {
-  const width = terminalWidth(outputWidth);
-  const lines = renderHeader(report, colorized);
-  lines.push("");
-  lines.push(...(verbose ? renderVerboseDiagnostics(report, colorized, width) : renderCompactDiagnostics(report, colorized, width)));
-  lines.push("");
-  lines.push(renderCounts(report, colorized));
-  const rootCauses = rootCauseSummary(report);
-  if (rootCauses) lines.push(colorized ? paint(rootCauses, ANSI.dim) : rootCauses);
-  if (showScore) {
-    const score = `Score: ${report.score}/100 (${scoreLabel(report.score)})`;
-    lines.push(colorized ? scorePaint(report.score, score) : score);
-  }
-  if (report.notes && report.notes.length > 0) {
-    lines.push("");
-    for (const note of report.notes) {
-      const wrapped = wrapWords(`Note: ${note}`, width);
-      for (const line of wrapped) lines.push(colorized ? paint(line, ANSI.dim) : line);
-    }
-  }
+  const lines = [
+    ...renderHeader(report, colorized),
+    "",
+    ...renderFindings(report, colorized, verbose, outputWidth),
+    "",
+    ...renderSummary(report, showScore, colorized),
+  ];
+  const notes = renderNotes(report, colorized, outputWidth);
+  if (notes.length > 0) lines.push("", ...notes);
   return lines.join("\n");
 }
 
