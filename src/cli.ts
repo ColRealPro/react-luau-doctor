@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isMainThread } from "node:worker_threads";
 import packageJson from "../package.json";
 
 import {
@@ -52,10 +53,11 @@ import {
 
 import { enableTimings, takeTimings } from "./timings";
 
+import { scanProjects, type ProjectScanRequest } from "./project-scan";
 import { rules } from "./rules";
+import { runScanThread, scanProjectsInThread } from "./scan-thread";
 import { scanPath } from "./scanner";
 import { runSkillCommand } from "./skill";
-import { aggregateReports, scanProjectWithScope } from "./scope";
 
 import type {
   BlockingLevel,
@@ -1250,7 +1252,8 @@ function pathIsInside(parent: string, child: string): boolean {
 
 async function runScan(
   options: CliOptions,
-  onProgress?: (progress: ScanProgress) => void,
+  onProgress: (progress: ScanProgress) => void,
+  scan: typeof scanProjectsInThread,
 ): Promise<ScanReport> {
   const commandRoot = process.cwd();
   const target = path.resolve(commandRoot, options.target);
@@ -1321,74 +1324,26 @@ async function runScan(
   const respectInlineDisables =
     options.respectInlineDisables ?? config.respectInlineDisables ?? true;
 
-  const deadlineAt =
-    options.maxDurationSeconds !== undefined
-      ? performance.now() + options.maxDurationSeconds * 1000
-      : undefined;
+  const request: ProjectScanRequest = {
+    displayRoot,
+    projectTargets,
+    maxDurationSeconds: options.maxDurationSeconds,
+    options: {
+      scope,
+      base: resolvedScope.base,
+      includeUntracked: options.includeUntracked,
+      staged: options.staged,
+      changedFilesFrom: options.changedFilesFrom,
+      config,
+      minSeverity,
+      categories,
+      respectInlineDisables,
+      cache: !options.noCache,
+      parallel: !options.noParallel,
+    },
+  };
 
-  const reports: Array<{ projectRoot: string; report: ScanReport }> = [];
-
-  for (const { projectRoot, targetRoot } of projectTargets) {
-    let report: ScanReport;
-
-    const projectName =
-      projectTargets.length > 1
-        ? path.relative(displayRoot, projectRoot) || "."
-        : undefined;
-
-    const projectProgress = onProgress
-      ? (progress: ScanProgress) =>
-          onProgress({
-            ...progress,
-
-            phase:
-              [projectName, progress.phase].filter(Boolean).join(":") ||
-              undefined,
-
-            label:
-              projectName && progress.label
-                ? `${projectName}: ${progress.label}`
-                : progress.label,
-          })
-      : undefined;
-
-    if (targetStat.isFile()) {
-      report = await scanPath(targetRoot, {
-        projectRoot,
-        config,
-        minSeverity,
-        categories,
-        respectInlineDisables,
-        deadlineAt,
-        onProgress: projectProgress,
-        cache: !options.noCache,
-        parallel: !options.noParallel,
-      });
-
-      report.scope = "full";
-    } else {
-      report = await scanProjectWithScope(projectRoot, {
-        targetRoot,
-        scope,
-        base: resolvedScope.base,
-        includeUntracked: options.includeUntracked,
-        staged: options.staged,
-        changedFilesFrom: options.changedFilesFrom,
-        config,
-        minSeverity,
-        categories,
-        respectInlineDisables,
-        deadlineAt,
-        onProgress: projectProgress,
-        cache: !options.noCache,
-        parallel: !options.noParallel,
-      });
-    }
-
-    reports.push({ projectRoot, report });
-  }
-
-  const report = aggregateReports(displayRoot, reports);
+  const report = await scan(request, onProgress);
 
   if (options.debug) {
     const debugLines = [
@@ -1537,8 +1492,10 @@ async function main(): Promise<void> {
 
     if (options.timings) enableTimings();
 
-    const report = await runScan(options, (scanProgress) =>
-      progress?.update(scanProgress),
+    const report = await runScan(
+      options,
+      (scanProgress) => progress?.update(scanProgress),
+      nucleusHeader ? scanProjectsInThread : scanProjects,
     );
 
     const compactJson = options.jsonCompact;
@@ -1604,4 +1561,4 @@ ${renderTimings(takeTimings(), shouldUseColor(options.noColor, false))}
   }
 }
 
-void main();
+void (isMainThread ? main() : runScanThread());

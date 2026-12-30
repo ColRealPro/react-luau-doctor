@@ -15,7 +15,6 @@ import {
 import { scannedModuleCleanupClass } from "./dependency-modules";
 import { apiFunctionReference, apiInstanceMethodReference, ENGINE_LOOKUPS } from "./api-reference";
 import { parseLuau } from "./parser";
-import { letInterruptThrough } from "./interrupt";
 import type { AnalysisWorkerPool } from "./parallel";
 import type { BindingReturnSummary, CleanupClassSummary, HookReturnSummary, ScanFileInput, SourceEffectModuleSummary, SourceEffectStep } from "./types";
 
@@ -1711,7 +1710,6 @@ export async function buildProjectSourceEffects(
       const imported: string[] = [];
 
       for (const identity of frontier) {
-        await letInterruptThrough();
         const { candidate, relativePath } = identity;
         try {
           if (!dirtyIds.has(identity.id)) {
@@ -1749,7 +1747,6 @@ export async function buildProjectSourceEffects(
     const functionsByModule = new Map<string, FunctionRecord[]>();
 
     for (const identity of identities) {
-      await letInterruptThrough();
       const record = rawRecords.get(identity.id);
       if (record) {
         const functions = topLevelFunctionRecords(record);
@@ -1816,7 +1813,6 @@ export async function buildProjectSourceEffects(
     onProgress?.({ phase: "analyze-calls", current: 0, total: callAnalysisTotal });
     let analyzedModuleCount = 0;
     for (const [moduleId, record] of rawRecords) {
-      await letInterruptThrough();
       const localFunctions = new Map<string, string>();
       const memberFunctions = new Map<string, string>();
       const functions = functionsByModule.get(moduleId) ?? [];
