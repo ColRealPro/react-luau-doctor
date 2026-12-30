@@ -4,7 +4,7 @@
 
 ### Added
 
-- A mascot now watches the scan with you and reacts to your score. Use `--no-mascot` to hide it
+- Added a little guy to keep you company when scanning, beware it may freak out when seeing bad react code...
 
 ## 1.0.0-rc.2
 
