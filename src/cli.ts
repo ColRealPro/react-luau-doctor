@@ -94,7 +94,7 @@ interface CliOptions {
   respectInlineDisables?: boolean;
   warnings?: boolean;
   noColor: boolean;
-  noMascot: boolean;
+  noAnimation: boolean;
   noCache: boolean;
   noParallel: boolean;
   noUpdateCheck: boolean;
@@ -151,7 +151,7 @@ Scan options:
   --warnings / --no-warnings             Show warnings (default) or errors only
   --annotations                          Emit GitHub Actions workflow annotations
   --no-color                             Disable automatic ANSI colors
-  --no-mascot                            Hide the animated mascot
+  --no-animation                         Hide the animated little guy
   --no-cache                             Disable the persistent OS-level analysis cache
   --no-parallel                          Disable parallel file analysis
   --no-update-check                      Disable the automatic update notice
@@ -470,7 +470,7 @@ function parseArgs(argv: string[]): CliOptions {
     staged: false,
     annotations: false,
     noColor: false,
-    noMascot: false,
+    noAnimation: false,
     noCache: false,
     noParallel: false,
     noUpdateCheck: false,
@@ -500,7 +500,7 @@ function parseArgs(argv: string[]): CliOptions {
     else if (arg === "--warnings") options.warnings = true;
     else if (arg === "--no-warnings") options.warnings = false;
     else if (arg === "--no-color") options.noColor = true;
-    else if (arg === "--no-mascot") options.noMascot = true;
+    else if (arg === "--no-animation") options.noAnimation = true;
     else if (arg === "--no-cache") options.noCache = true;
     else if (arg === "--no-parallel") options.noParallel = true;
     else if (arg === "--no-update-check") options.noUpdateCheck = true;
@@ -1519,7 +1519,7 @@ async function main(): Promise<void> {
     if (updateNoticeEnabled) startBackgroundUpdateRefresh(VERSION);
 
     const mascot =
-      colorized && !options.noMascot && !options.debug && !process.env.CI
+      colorized && !options.noAnimation && !options.debug && !process.env.CI
         ? selectMascot(process.stdout)
         : null;
 
