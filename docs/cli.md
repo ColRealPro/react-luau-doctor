@@ -127,6 +127,4 @@ By default, errors make the CLI exit with a nonzero code. `--blocking warning` a
 
 To narrow the output, use `--category Hooks`, `--min-severity warning`, or `--no-warnings` for errors only
 
-In a terminal, a little guy keeps you company during the scan and reacts to your score. The findings print right away, and any key skips the reaction. Use `--no-animation` to hide it. It never shows in CI, piped output, small terminals, with `--debug`, or without color
-
 Run `react-luau-doctor --help` for the full option list
